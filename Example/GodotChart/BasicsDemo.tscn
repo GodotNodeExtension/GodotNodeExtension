@@ -1864,6 +1864,89 @@ SizeField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
+[node name="Geo graph" type="VBoxContainer" parent="Scroll/Layout/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo graph"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]Geo graph[/b] · GeoGraphMark · rows with a coordinate are the nodes, rows with a source and a target are the edges: a network drawn in its own layout, the base layer a bubble or flow layer goes on"
+fit_content = true
+scroll_active = false
+
+[node name="GeoGraphChart" type="Control" parent="Scroll/Layout/Grid/Geo graph"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("1_chart")
+Kind = 30
+Title = "Network"
+Rows = Array[Dictionary]([{
+"id": "lis",
+"lat": 38.7,
+"lon": -9.1,
+"name": "Lisbon"
+}, {
+"id": "par",
+"lat": 48.85,
+"lon": 2.35,
+"name": "Paris"
+}, {
+"id": "ber",
+"lat": 52.5,
+"lon": 13.4,
+"name": "Berlin"
+}, {
+"id": "mad",
+"lat": 40.42,
+"lon": -3.7,
+"name": "Madrid"
+}, {
+"id": "rom",
+"lat": 41.9,
+"lon": 12.5,
+"name": "Rome"
+}, {
+"id": "dub",
+"lat": 53.35,
+"lon": -6.26,
+"name": "Dublin"
+}, {
+"source": "lis",
+"target": "par",
+"value": 42
+}, {
+"source": "par",
+"target": "ber",
+"value": 30
+}, {
+"source": "par",
+"target": "dub",
+"value": 22
+}, {
+"source": "mad",
+"target": "par",
+"value": 18
+}, {
+"source": "mad",
+"target": "rom",
+"value": 14
+}, {
+"source": "ber",
+"target": "rom",
+"value": 9
+}])
+XField = "lon"
+YField = "lat"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
 [node name="Reference lines" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1326034234]
 layout_mode = 2
 size_flags_horizontal = 3

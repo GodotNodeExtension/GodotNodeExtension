@@ -71,7 +71,7 @@ public partial class GeoDemoPageIntegrationTest
 
             var views = new List<ChartView>();
             Collect(instance, views);
-            AssertThat(views.Count).IsEqual(7);
+            AssertThat(views.Count).IsEqual(10);
 
             var problems = new List<string>();
             var report = new List<string>();
@@ -160,7 +160,8 @@ public partial class GeoDemoPageIntegrationTest
 
                 // A field section is a colour map: it has to show a ramp, not one flat colour (a density map
                 // drawn in the fallback colour is the bug this catches - the field mark colours itself).
-                if (index >= 5)
+                if (instance is ChartGeoDemo page
+                    && (ReferenceEquals(view, page.HeatMap) || ReferenceEquals(view, page.Contours)))
                 {
                     // A ramp is many distinct shades over the field; one flat colour (the bug this catches) is
                     // one. The counts are printed, so a section that fails says how flat it is.

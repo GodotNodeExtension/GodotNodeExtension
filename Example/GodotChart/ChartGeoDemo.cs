@@ -51,6 +51,15 @@ public partial class ChartGeoDemo : Control
     /// <summary>The same density field with its isolines: bands and the lines through them.</summary>
     [Export] public ChartView Contours { get; set; } = null!;
 
+    /// <summary>The cities binned into a hexagonal grid: the density the bubbles cannot show.</summary>
+    [Export] public ChartView Hexbins { get; set; } = null!;
+
+    /// <summary>The routes as plain lines, widened by their volume.</summary>
+    [Export] public ChartView Paths { get; set; } = null!;
+
+    /// <summary>The cities and routes as a graph: the network itself, drawn in the map's frame.</summary>
+    [Export] public ChartView Network { get; set; } = null!;
+
     /// <summary>
     /// Renders the page's field with a shader, or null (a scene without the node, a device without shader
     /// support) to let the field marks raster it themselves. The node is wired in the scene, like every other
@@ -133,6 +142,16 @@ public partial class ChartGeoDemo : Control
         Layers.SetValues(values);
         AddLayer(Layers, LayerBubbles(), xField: "lon", yField: "lat");
         AddLayer(Layers, LayerFlows(), xField: null, yField: null);
+
+        // Density, lines and the network: the same twelve cities and seven routes, three more readings of them.
+        Configure(Hexbins, shade: false);
+        AddLayer(Hexbins, LayerHexbins(), xField: "lon", yField: "lat");
+
+        Configure(Paths, shade: false);
+        AddLayer(Paths, LayerPaths(), xField: null, yField: null);
+
+        Configure(Network, shade: false);
+        AddLayer(Network, LayerNetwork(), xField: null, yField: null);
 
         // The field sections are the expensive ones (a metre-long list of samples, a raster, a coverage mask),
         // and they sit below the fold: their layers are wired the first time the section is actually on screen, so
@@ -239,6 +258,9 @@ public partial class ChartGeoDemo : Control
         yield return Layers;
         yield return HeatMap;
         yield return Contours;
+        yield return Hexbins;
+        yield return Paths;
+        yield return Network;
     }
 
     /// <summary>
@@ -454,6 +476,53 @@ public partial class ChartGeoDemo : Control
     private static GeoFlowMark LayerFlows()
         => new() { Data = RouteRows(), MinWidth = 1.5f, MaxWidth = 6f, Curvature = 0.18f };
 
+    /// <summary>The hexbin layer of a section: the twelve cities counted into hexagonal cells.</summary>
+    private static GeoHexbinMark LayerHexbins()
+        => new() { Data = CityRows(), Radius = 0.035f, StrokeWidth = 0f, Aggregate = GeoHexbinAggregate.Count };
+
+    /// <summary>
+    /// The path layer of a section: the seven routes as plain lines. A path mark draws the lines of the geometry
+    /// it is handed and joins each one to a row by name, so the routes are turned into geometry here - the city
+    /// names in the table are what a line is matched on.
+    /// </summary>
+    private static GeoPathMark LayerPaths()
+    {
+        var builder = new GeoGeometryBuilder();
+        var features = new List<GeoFeature>();
+        foreach (var row in RouteRows())
+        {
+            var start = (row.Get<double>("start_lon"), row.Get<double>("start_lat"));
+            var end = (row.Get<double>("end_lon"), row.Get<double>("end_lat"));
+            features.Add(builder.Line(start, end).Feature(row.Get<string>("route"), row.Get<string>("route")));
+        }
+        return new GeoPathMark
+        {
+            Data = RouteRows(),
+            Features = features,
+            RowField = "route",
+            KeyComparer = GeoDataJoiner.LooseKeys,
+            Missing = GeoJoinMissing.Silent,
+            MinWidth = 1.5f,
+            MaxWidth = 6f,
+        };
+    }
+
+    /// <summary>
+    /// The network layer of a section: the same cities and routes as a graph. A graph mark is a geometry layer -
+    /// it draws the nodes and the edges and answers no pointer - which is what a map of connections is.
+    /// </summary>
+    private static GeoGraphMark LayerNetwork()
+    {
+        var builder = new GeoGraphBuilder();
+        foreach (var row in CityRows())
+            builder.Node(row.Get<string>("city"), row.Get<double>("lon"), row.Get<double>("lat"),
+                         row.Get<string>("city"));
+        foreach (var row in RouteRows())
+            builder.Edge(row.Get<string>("from"), row.Get<string>("to"), row.Get<double>("value"));
+
+        return new GeoGraphMark { Graph = builder.Build(), NodeRadius = 4f, EdgeWidth = 1.6f };
+    }
+
     /// <summary>Twelve cities with a magnitude, as the bubble and flow sections' table.</summary>
     private static List<DataRow> CityRows() =>
     [
@@ -490,8 +559,11 @@ public partial class ChartGeoDemo : Control
     {
         var start = Find(from);
         var end = Find(to);
-        return new DataRow(5)
+        // The two city names travel with the row: a path layer joins its geometry to a route by name, and a graph
+        // layer needs the two node ids an edge connects.
+        return new DataRow(7)
             .Set("route", $"{from} - {to}")
+            .Set("from", from).Set("to", to)
             .Set("start_lon", start.Lon).Set("start_lat", start.Lat)
             .Set("end_lon", end.Lon).Set("end_lat", end.Lat)
             .Set("value", value);

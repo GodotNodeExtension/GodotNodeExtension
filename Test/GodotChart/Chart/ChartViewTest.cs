@@ -231,6 +231,7 @@ public partial class ChartViewTest
         (ChartKind.GeoHexbin, typeof(GeoHexbinMark)),
         (ChartKind.GeoFieldFill, typeof(GeoFieldFillMark)),
         (ChartKind.GeoContour, typeof(GeoContourMark)),
+        (ChartKind.GeoGraph, typeof(GeoGraphMark)),
     ];
 
     [TestCase]

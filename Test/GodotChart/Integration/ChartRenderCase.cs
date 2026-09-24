@@ -266,6 +266,23 @@ public sealed record ChartRenderCase(
         new ChartRenderCase(ChartKind.GeoFieldFill, "lon", "lat", "", Cities(), SizeField: "value"),
         new ChartRenderCase(ChartKind.GeoContour, "lon", "lat", "", Cities(), SizeField: "value",
                             MinInkRatio: 0.01f),
+        // A topological graph: the rows that carry a coordinate are the nodes, the rows that carry a source and a
+        // target are the edges, so one table describes a network - and the mark draws the lines and the stops.
+        new ChartRenderCase(ChartKind.GeoGraph, "lon", "lat", "", new[]
+        {
+            Row(("id", "lis"), ("lon", -9.1), ("lat", 38.7), ("name", "Lisbon")),
+            Row(("id", "par"), ("lon", 2.35), ("lat", 48.85), ("name", "Paris")),
+            Row(("id", "ber"), ("lon", 13.4), ("lat", 52.5), ("name", "Berlin")),
+            Row(("id", "mad"), ("lon", -3.7), ("lat", 40.42), ("name", "Madrid")),
+            Row(("id", "rom"), ("lon", 12.5), ("lat", 41.9), ("name", "Rome")),
+            Row(("id", "dub"), ("lon", -6.26), ("lat", 53.35), ("name", "Dublin")),
+            Row(("source", "lis"), ("target", "par"), ("value", 42.0)),
+            Row(("source", "par"), ("target", "ber"), ("value", 30.0)),
+            Row(("source", "par"), ("target", "dub"), ("value", 22.0)),
+            Row(("source", "mad"), ("target", "par"), ("value", 18.0)),
+            Row(("source", "mad"), ("target", "rom"), ("value", 14.0)),
+            Row(("source", "ber"), ("target", "rom"), ("value", 9.0)),
+        }, MinInkRatio: 0.01f),
     };
 
     /// <summary>

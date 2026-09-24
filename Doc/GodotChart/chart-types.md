@@ -2,7 +2,7 @@
 
 # Chart Types
 
-GodotChart supports 29 chart kinds (`ChartKind`) backed by 27 `Mark` classes (the annotation mark
+GodotChart supports 30 chart kinds (`ChartKind`) backed by 28 `Mark` classes (the annotation mark
 `SectionMark` is the 21st subclass and backs no kind), grouped below by
 coordinate system. The last group holds the waffle, which is a **Cartesian** mark that only turns the axes
 off (`UsesAxes => false`) - it is listed separately because it draws a grid instead of a scale. This guide
@@ -49,6 +49,7 @@ they can be renamed through the matching property, not through a channel.
 | Geographic hexbins (`GeoHexbinMark`) | one hexagonal grid cell over the points | `X` longitude, `Y` latitude, `Size`, `Color` |
 | A geographic field (`GeoFieldFillMark`) | a value for every point of the map | `X` longitude, `Y` latitude, `Size` as the value |
 | Geographic isolines (`GeoContourMark`) | one level of the same field | `X` longitude, `Y` latitude, `Size` as the value |
+| A geographic graph (`GeoGraphMark`) | one node, or one edge between two nodes | `id` + `X`/`Y` for a node, `source`/`target` for an edge |
 
 ---
 
@@ -1105,6 +1106,14 @@ painting to a geometry - the land, for a weather map - with a vector clip where 
 would rather have the GPU paint the field hands the mark a `GodotFieldRasterizer` (see
 [Advanced Features](advanced.md#shader-rendered-fields)): the ramp then comes from a `Gradient`, and setting its
 interpolation mode to `Constant` turns the same field into the flat bands of a printed weather map.
+
+**A graph is its own geometry.** `GeoGraphMark` draws a `GeoGraph` - a point at each node's coordinate and a
+line for each edge between two of them - which is the base layer of a map whose geometry is the connection
+rather than an outline: a metro network, a star chart, a supply chain. A directed edge gets an arrow head, and
+like every geometry-layer mark the graph itself is not hit-tested: the bubbles on its nodes and the paths or
+flows along its edges are what a reader interacts with. A `ChartView` of kind `GeoGraph` builds the graph from
+one table - the rows that carry the position fields are the nodes (with `id`, and `name` when they carry one),
+the rows that carry `source` and `target` are the edges - so a network goes into a scene like any other table.
 
 **Two layers, one mark.** With a colour channel bound the mark is the data layer. With `Shade = false` it draws
 outlines only - no fill, no legend entry - which is the base map a bubble or flow layer is laid on. The geographic demo page (`Example/GodotChart/ChartGeoDemo.tscn`) draws exactly that: one GeoJSON file,

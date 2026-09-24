@@ -103,6 +103,9 @@ public enum ChartKind
 
     /// <summary>Geographic isolines: the level lines through a field the rows are interpolated into.</summary>
     GeoContour = 29,
+
+    /// <summary>A topological graph in a geographic frame: a point at each node's coordinate, a line per edge.</summary>
+    GeoGraph = 30,
 }
 
 /// <summary>
@@ -1626,6 +1629,7 @@ public partial class ChartView : Control
             ChartKind.GeoHexbin => new GeoHexbinMark(),
             ChartKind.GeoFieldFill => new GeoFieldFillMark(),
             ChartKind.GeoContour => new GeoContourMark(),
+            ChartKind.GeoGraph => new GeoGraphMark(),
             _ => new IntervalMark(),
         };
         if (mark is LineMark decimated) decimated.Decimate = _decimate;
@@ -1707,6 +1711,12 @@ public partial class ChartView : Control
             return;
         }
 
+        if (mark is GeoGraphMark graph)
+        {
+            FrameGraphCoordinates(chart, graph);
+            return;
+        }
+
         if (mark is GeoFlowMark flow)
         {
             FrameFlowCoordinates(chart, flow);
@@ -1757,6 +1767,41 @@ public partial class ChartView : Control
         path.Features = features;
         path.RowField = XFieldName();
         FrameGrid(chart, columns, rows);
+    }
+
+    /// <summary>
+    /// Give a graph mark the graph its rows describe when the page handed it none, and frame it. One table is
+    /// what a page has, and a graph wants two: the rows that carry the position fields are the node table (a node
+    /// is its id, its coordinate and optionally its name), and the rows that carry a <c>source</c> and a
+    /// <c>target</c> are the edge table (an edge is two node ids and optionally the <c>value</c> it measures).
+    /// A row that carries both is both, which is how one table describes a network.
+    /// </summary>
+    private void FrameGraphCoordinates(Chart chart, GeoGraphMark mark)
+    {
+        if (mark.Graph.Nodes.Count == 0)
+        {
+            string xField = XFieldName();
+            string yField = YFieldName();
+            var nodes = new List<DataRow>();
+            var edges = new List<DataRow>();
+            foreach (var row in _rowsData)
+            {
+                if (row.Has(xField) && row.Has(yField)) nodes.Add(row);
+                if (row.Has("source") && row.Has("target")) edges.Add(row);
+            }
+            if (nodes.Count == 0) return;
+
+            mark.Graph = GeoGraphBuilder.FromRows(nodes, edges, idField: "id", xField: xField, yField: yField,
+                                           nameField: "name", weightField: "value");
+        }
+
+        // A page that framed the map itself keeps its view; the graph's own extent is the fallback a table with
+        // no viewport gets.
+        if (chart.GeoViewport is not null) return;
+        if (mark.Graph.Bounds is not { } bounds) return;
+
+        chart.SetGeoFrame(GeoFrames.Wgs84());
+        chart.FitGeoBounds(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY, EstimatedPlot(chart), 0.1f);
     }
 
     /// <summary>

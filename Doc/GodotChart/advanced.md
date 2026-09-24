@@ -646,6 +646,33 @@ BinTransform output fields:
 
 When neither `BinCount` nor `BinWidth` is specified, Sturges' rule is used automatically.
 
+### GroupAggregateTransform
+
+Reduces a table to one row per group, which is what a chart of "the mean per region" or "one bar per category"
+wants:
+
+```csharp compile
+chart.Data(monthlySales);   // the table this section's example uses
+chart.Transform(new GroupAggregateTransform
+{
+    GroupField = "region",                 // one group per distinct value, in the order the values appear
+    Aggregates =
+    [
+        new GroupAggregate(GroupAggregateKind.Sum),        // writes Sum_value
+        new GroupAggregate(GroupAggregateKind.Mean, "value", OutputField: "average"),
+        new GroupAggregate(GroupAggregateKind.Count),      // writes Count_value: how many rows the group has
+    ],
+});
+chart.Mark(new IntervalMark());
+chart.Encode(Channel.X, "region").Encode(Channel.Y, "Sum_value");
+```
+
+A group's **first** row is the row that survives, so its labels and coordinates travel with the computed fields;
+`Count` counts every row, while the other aggregates read the numbers they can and skip the rest - a row whose
+value is missing or not a number simply does not join the mean, and a group with no readable value leaves the
+field unset (which a mark reads as "no data"). `Min`, `Max` and `First` work the same way as `Sum` and `Mean`,
+and a page that wants only the distinct keys leaves `Aggregates` empty.
+
 ### Custom Transforms
 
 Implement the `IDataTransform` interface for custom transforms:

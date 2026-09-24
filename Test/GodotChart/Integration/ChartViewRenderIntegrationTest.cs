@@ -244,7 +244,9 @@ public class ChartViewRenderIntegrationTest
                     content = measured.Content;
                     ratio = measured.Total == 0 ? 0f : (float)measured.Content / measured.Total;
 
-                    if (ratio < MinContentRatio)
+                    // A line layer paints far less of its surface than a filled one: the case says how much is
+                    // enough for the kind, and a kind that draws nothing is caught by the baseline comparison.
+                    if (ratio < c.MinInkRatio)
                         problems.Add($"{c.Label}: only {ratio:P2} of the surface is drawn");
                     if (ratio < baseline + MinContentOverBaseline)
                         problems.Add($"{c.Label}: marks add nothing over the empty chart ({ratio:P2} vs baseline {baseline:P2})");
@@ -390,6 +392,7 @@ public class ChartViewRenderIntegrationTest
                     ChartKind.GeoHexbin   => CheckGeoShades(probe, "hexagon cells", 2),
                     ChartKind.GeoFieldFill => CheckGeoShades(probe, "field ramp", 6),
                     ChartKind.GeoContour  => CheckGeoLines(probe, "isolines"),
+                    ChartKind.GeoGraph    => CheckGeoLines(probe, "graph edges"),
                     _ => Unprobed(probe),
                 };
                 report.Add($"{c.Label,-12} {summary}");

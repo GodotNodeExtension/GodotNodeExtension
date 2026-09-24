@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
 [ext_resource type="Script" path="res://Component/GodotChart/Geo/GodotFieldRasterizer.cs" id="3_rasteriser"]
 
-[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours", "FieldRasterizer")]
+[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours", "Hexbins", "Paths", "Network", "FieldRasterizer")]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -20,6 +20,9 @@ Flows = NodePath("Scroll/Column/Flows/Map")
 Layers = NodePath("Scroll/Column/Layers/Map")
 HeatMap = NodePath("Scroll/Column/HeatMap/Map")
 Contours = NodePath("Scroll/Column/Contours/Map")
+Hexbins = NodePath("Scroll/Column/Hexbins/Map")
+Paths = NodePath("Scroll/Column/Paths/Map")
+Network = NodePath("Scroll/Column/Network/Map")
 FieldRasterizer = NodePath("FieldRasterizer")
 
 [node name="Scroll" type="ScrollContainer" parent="."]
@@ -251,6 +254,90 @@ Legend = 4
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
+
+[node name="Hexbins" type="VBoxContainer" parent="Scroll/Column"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Hexbins"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]8 · Where the cities cluster — hexagons[/b]\n[i]GeoHexbinMark[/i] · the same twelve cities as section 3, but binned into a hexagonal grid and counted: a cloud of overlapping dots cannot say where the data is dense, a grid of cells can. The grid is built in the projected world, so the cells stay regular on screen, and [i]Aggregate[/i] chooses what a cell's value is."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/Hexbins"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "Cities per cell"
+XField = "lon"
+YField = "lat"
+Legend = 1
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Paths" type="VBoxContainer" parent="Scroll/Column"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Paths"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]9 · The same routes as plain lines — paths[/b]\n[i]GeoPathMark[/i] · the seven routes of section 4 drawn as straight lines whose width is the volume, on the same base map. A path mark draws the lines of the geometry handed to it and joins each one to a row by name, so a road, a river or a rail line is a layer of its own - and a curve between two ends is what the flow layer is for."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/Paths"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "Routes by volume"
+XField = "lon"
+YField = "lat"
+Legend = 1
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Network" type="VBoxContainer" parent="Scroll/Column"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Network"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]10 · The network itself — a topological graph[/b]\n[i]GeoGraphMark[/i] · the twelve cities as nodes and the seven routes as edges: a map whose geometry is the connection rather than an outline. The nodes are placed in the same frame as everything above, and the mark is a geometry layer - it draws and answers no pointer, which is what the layers over it are for."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/Network"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "Network"
+XField = "lon"
+YField = "lat"
+Legend = 0
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
 
 [node name="FieldRasterizer" type="Node" parent="."]
 script = ExtResource("3_rasteriser")

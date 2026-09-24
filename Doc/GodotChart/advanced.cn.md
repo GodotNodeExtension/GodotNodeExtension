@@ -601,6 +601,30 @@ BinTransform 输出字段：
 
 当 `BinCount` 和 `BinWidth` 均未指定时，使用 Sturges 规则自动计算。
 
+### GroupAggregateTransform — 分组聚合变换
+
+把一张表压成「每组一行」，这正是「每个区域的平均值」「每个分类一根柱子」要的：
+
+```csharp compile
+chart.Data(monthlySales);   // 用本节示例里的那张表
+chart.Transform(new GroupAggregateTransform
+{
+    GroupField = "region",                 // 每个不同取值一组，按取值第一次出现的顺序
+    Aggregates =
+    [
+        new GroupAggregate(GroupAggregateKind.Sum),        // 写入 Sum_value
+        new GroupAggregate(GroupAggregateKind.Mean, "value", OutputField: "average"),
+        new GroupAggregate(GroupAggregateKind.Count),      // 写入 Count_value：该组有多少行
+    ],
+});
+chart.Mark(new IntervalMark());
+chart.Encode(Channel.X, "region").Encode(Channel.Y, "Sum_value");
+```
+
+每组**第一行**是留下的那一行，所以它的标签与坐标会跟着算出来的字段一起走；`Count` 数的是全部行，其余聚合只读能读到的数字、
+跳过其余的 —— 值缺失或不是数字的行只是不参与平均，而一组里一个可读值都没有时字段就留空（mark 会读成「无数据」）。`Min`、
+`Max`、`First` 与 `Sum`/`Mean` 同理；只想要去重的键时把 `Aggregates` 留空即可。
+
 ### 自定义变换
 
 实现 `IDataTransform` 接口创建自定义变换：
