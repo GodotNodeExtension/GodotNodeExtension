@@ -3,6 +3,7 @@ namespace GodotNodeExtension.Tests.GodotChart;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
@@ -13,9 +14,15 @@ using static GdUnit4.Assertions;
 /// The geographic example page on a real rendering device: it is one section per feature, one chart each, and
 /// every one of them has to <b>draw a map</b> - ink on the surface, framed on the map file's own extent (a
 /// section whose layer is framed on its own points draws bubbles or curves over empty space, which is the
-/// mistake this suite exists for). The other example suites check that the scene loads, that its
-/// exports are wired and that its kinds appear - none of which notices a page whose charts are framed by the
-/// page's own code (the map extent, on a chart that does not exist yet) and end up blank.
+/// mistake this suite exists for). The other example suites check that the scene loads, that its exports are
+/// wired and that its kinds appear - none of which notices a page whose charts are framed by the page's own code
+/// (the map extent, on a chart that does not exist yet) and end up blank.
+/// <para>
+/// The page is read the way a reader meets it: the engine lays it out (the window sizes the page, the page sizes
+/// its sections), the test scrolls to a section before it measures it, and a section below the fold wires its
+/// layers when it comes on screen - so what is measured is what the page really shows, at the size it really
+/// gives, and not a size a test chose for it.
+/// </para>
 /// </summary>
 [TestSuite]
 [RequireGodotRuntime]
@@ -38,41 +45,52 @@ public partial class GeoDemoPageIntegrationTest
     /// <summary>Room for the fit's padding: the visible window is meant to be <i>larger</i> than the map.</summary>
     private const double BoundsTolerance = 0.5;
 
+    /// <summary>Window the page is laid out in: wide enough for a section to be a map, tall enough for the fold.</summary>
+    private static readonly Vector2I WindowSize = new(1000, 700);
+
     [TestCase]
-    public void EverySectionOfTheGeographicPageDrawsItsMap()
+    public async Task EverySectionOfTheGeographicPageDrawsItsMap()
     {
-        if (ChartRenderHarness.NoRenderingDevice(nameof(EverySectionOfTheGeographicPageDrawsItsMap))) return;
+        const string Case = nameof(EverySectionOfTheGeographicPageDrawsItsMap);
+        if (ChartRenderHarness.NoRenderingDevice(Case)) return;
 
         var scene = GD.Load<PackedScene>(ScenePath);
         AssertThat(scene is not null).IsTrue();
 
-        var root = ((SceneTree)Engine.GetMainLoop()).Root;
+        var tree = (SceneTree)Engine.GetMainLoop();
+        var window = tree.Root;
+        Vector2I previousWindowSize = window.Size;
         Node instance = scene!.Instantiate();
-        root.AddChild(instance);
+        window.AddChild(instance);
         try
         {
+            // A page sizes its sections from the window it is in, so the window is what this test sets - once -
+            // and everything after that is the page's own layout.
+            window.Size = WindowSize;
+            await FramesAsync(tree, 3);
+
             var views = new List<ChartView>();
             Collect(instance, views);
             AssertThat(views.Count).IsEqual(7);
 
             var problems = new List<string>();
             var report = new List<string>();
+            var scroll = FindScroll(instance);
 
-            // A section frames its map in the page's own _Process: a title and a legend reserve room while the
-            // chart is being built, so the plot rectangle is only exact once the chart has laid itself out. The
-            // engine gives the page a frame every tick, and so does this test before it measures.
-            foreach (var view in views) view.Size = new Vector2(720f, 420f);
-            for (int frame = 0; frame < 5; frame++)
+            for (int index = 0; index < views.Count; index++)
             {
-                foreach (var view in views) ChartRenderHarness.Pump(view, 1);
+                var view = views[index];
+
+                // The sections below the fold wire their layers when they come on screen, which is what a reader
+                // does by scrolling to them: the test scrolls, and gives the engine a frame to wire them.
+                if (scroll is not null)
+                {
+                    scroll.EnsureControlVisible(view);
+                    await FramesAsync(tree, 2);
+                }
                 if (instance is ChartGeoDemo demo) demo._Process(1.0 / 60.0);
-            }
-            // The page lays its charts out in a scroll column; a test pump drives the surface, not the
-            // container, so the size a page gives a section is set here before anything is measured.
-            foreach (var view in views)
-            {
-                view.Size = new Vector2(720f, 420f);
                 ChartRenderHarness.Pump(view, 3);
+
                 var image = ChartRenderHarness.Pixels(view);
                 if (image is null)
                 {
@@ -82,6 +100,7 @@ public partial class GeoDemoPageIntegrationTest
 
                 var (content, total) = ChartRenderHarness.Measure(image);
                 float ratio = (float)content / Math.Max(1, total);
+                string size = $"{view.Size.X:F0}x{view.Size.Y:F0}";
 
                 // Hovering must not resize a chart: the minimum size it reports is the container's input, and a
                 // hover that changes it makes the page jump under the pointer.
@@ -141,10 +160,10 @@ public partial class GeoDemoPageIntegrationTest
 
                 // A field section is a colour map: it has to show a ramp, not one flat colour (a density map
                 // drawn in the fallback colour is the bug this catches - the field mark colours itself).
-                if (views.IndexOf(view) >= 5)
+                if (index >= 5)
                 {
-                    // Colours that cover real area (an edge pixel of a shape is not a band): a ramp needs at
-                    // least three of them, and one flat colour - the bug - has one.
+                    // A ramp is many distinct shades over the field; one flat colour (the bug this catches) is
+                    // one. The counts are printed, so a section that fails says how flat it is.
                     var areas = new Dictionary<Color, int>();
                     int sampled = 0;
                     for (int y = 0; y < image.GetHeight(); y += 3)
@@ -155,11 +174,6 @@ public partial class GeoDemoPageIntegrationTest
                         if (ChartRenderHarness.IsBackground(pixel, ChartTheme.Dark().BackgroundColor)) continue;
                         areas[pixel] = areas.GetValueOrDefault(pixel) + 1;
                     }
-                    // The bands of a density field are rings around its hills, so each one covers only a small
-                    // share of the surface: the threshold says "an area, not an edge", and three of them make a
-                    // ramp. The shares are printed, so a section that fails says how flat it is.
-                    // A ramp is many distinct shades over the field; one flat colour (the bug this catches) is
-                    // one. The counts are printed, so a section that fails says how flat it is.
                     int bands = areas.Count;
                     if (bands < 8)
                         problems.Add($"{view.Kind}: the field section shows {bands} colour(s), want a ramp");
@@ -168,7 +182,7 @@ public partial class GeoDemoPageIntegrationTest
                         .Select(entry => $"{entry.Key.ToHtml()} {100.0 * entry.Value / sampled:F1}%")));
                 }
 
-                report.Add($"{view.Kind}: {image.GetWidth()}x{image.GetHeight()}, content {ratio:P1}, {framed}");
+                report.Add($"{view.Kind}: {size}, content {ratio:P1}, {framed}");
                 if (ratio <= MinContentRatio)
                     problems.Add($"{view.Kind}: only {ratio:P1} of its surface carries anything");
             }
@@ -180,7 +194,15 @@ public partial class GeoDemoPageIntegrationTest
         {
             instance.GetParent()?.RemoveChild(instance);
             instance.Free();
+            window.Size = previousWindowSize;
         }
+    }
+
+    /// <summary>Let the engine run <paramref name="frames"/> of its own: the page is laid out between them.</summary>
+    private static async Task FramesAsync(SceneTree tree, int frames)
+    {
+        for (int frame = 0; frame < frames; frame++)
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
     }
 
     private static void Collect(Node node, List<ChartView> views)
@@ -188,5 +210,14 @@ public partial class GeoDemoPageIntegrationTest
         if (node is ChartView view) views.Add(view);
         foreach (var child in node.GetChildren())
             Collect(child, views);
+    }
+
+    /// <summary>The page's scroll container, or null when it has none: what a reader scrolls the sections with.</summary>
+    private static ScrollContainer? FindScroll(Node node)
+    {
+        if (node is ScrollContainer scroll) return scroll;
+        foreach (var child in node.GetChildren())
+            if (FindScroll(child) is { } found) return found;
+        return null;
     }
 }

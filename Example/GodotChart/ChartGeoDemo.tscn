@@ -1,9 +1,10 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://Example/GodotChart/ChartGeoDemo.cs" id="1_demo"]
 [ext_resource type="Script" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
+[ext_resource type="Script" path="res://Component/GodotChart/Geo/GodotFieldRasterizer.cs" id="3_rasteriser"]
 
-[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours")]
+[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours", "FieldRasterizer")]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -19,6 +20,7 @@ Flows = NodePath("Scroll/Column/Flows/Map")
 Layers = NodePath("Scroll/Column/Layers/Map")
 HeatMap = NodePath("Scroll/Column/HeatMap/Map")
 Contours = NodePath("Scroll/Column/Contours/Map")
+FieldRasterizer = NodePath("FieldRasterizer")
 
 [node name="Scroll" type="ScrollContainer" parent="."]
 layout_mode = 2
@@ -198,7 +200,7 @@ layout_mode = 2
 bbcode_enabled = true
 autowrap_mode = 3
 text = "[b]6 · A field over the map — January temperature[/b]
-[i]GeoFieldFillMark[/i] · the layer is a value for every point: the January mean 2 m air temperature at twenty-four US cities (ERA5 reanalysis via the Open-Meteo historical API, 2019-2023, CC BY 4.0 — Copernicus Climate Change Service / ECMWF), read at runtime and interpolated between the stations. The field is painted pixel by pixel, so the colour map is continuous and its edges are the field's own — the same layer draws a rainfall, pressure or density map. Field marks need a continuous space, which is why a chart of regions and a chart of a graph cannot use them. The states are drawn again as outlines [b]over[/b] the field - the same geometry, one layer up - because a translucent colour over thin borders leaves the borders barely there."
+[i]GeoFieldFillMark[/i] · the layer is a value for every point: the January mean 2 m air temperature at twenty-four US cities (ERA5 reanalysis via the Open-Meteo historical API, 2019-2023, CC BY 4.0 — Copernicus Climate Change Service / ECMWF), read at runtime and interpolated between the stations. The field is painted pixel by pixel, so the colour map is continuous and its edges are the field's own — the same layer draws a rainfall, pressure or density map. Field marks need a continuous space, which is why a chart of regions and a chart of a graph cannot use them. The states are drawn again as outlines [b]over[/b] the field - the same geometry, one layer up - because a translucent colour over thin borders leaves the borders barely there. The colour comes from [code]GodotFieldRasterizer[/code]: the page hands it the field and a [code]Gradient[/code], and the GPU paints the ramp, so nothing is read per pixel on the CPU."
 fit_content = true
 scroll_active = false
 
@@ -248,3 +250,7 @@ ColorField = "value"
 Legend = 4
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
+
+
+[node name="FieldRasterizer" type="Node" parent="."]
+script = ExtResource("3_rasteriser")

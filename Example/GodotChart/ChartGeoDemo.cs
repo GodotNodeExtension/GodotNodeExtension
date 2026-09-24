@@ -51,6 +51,20 @@ public partial class ChartGeoDemo : Control
     /// <summary>The same density field with its isolines: bands and the lines through them.</summary>
     [Export] public ChartView Contours { get; set; } = null!;
 
+    /// <summary>
+    /// Renders the page's field with a shader, or null (a scene without the node, a device without shader
+    /// support) to let the field marks raster it themselves. The node is wired in the scene, like every other
+    /// reference this page holds.
+    /// </summary>
+    [Export] public GodotFieldRasterizer? FieldRasterizer { get; set; }
+
+    /// <summary>
+    /// The ramp the rasteriser paints the field with: its stops say which colour a temperature gets, and its
+    /// interpolation mode says how - a constant one turns the same field into the bands of a printed map. Null
+    /// uses the page's own cold-to-warm default.
+    /// </summary>
+    [Export] public Gradient? FieldRamp { get; set; }
+
     /// <summary>The map file this page reads.</summary>
     private const string MapPath = "res://Example/GodotChart/Assets/geo-us-mainland.geojson";
 
@@ -125,7 +139,11 @@ public partial class ChartGeoDemo : Control
         // a page that opens on section 1 does not wait for a weather map nobody has scrolled to yet.
         WhenVisible(HeatMap, () =>
         {
-            AddLayer(HeatMap, new GeoFieldFillMark { Field = JanuaryField, Opacity = 0.7f, ClipFeatures = _states },
+            var field = PrepareFieldRasterizer();
+            AddLayer(HeatMap, new GeoFieldFillMark
+                     {
+                         Field = field, Opacity = 0.7f, ClipFeatures = _states, Rasterizer = FieldRasterizer,
+                     },
                      xField: null, yField: null);
             // The map's own outlines over the field: a translucent field over thin lines leaves the lines barely
             // there, and a weather map keeps its administrative borders on top of the colours.
@@ -139,7 +157,13 @@ public partial class ChartGeoDemo : Control
 
         WhenVisible(Contours, () =>
         {
-            AddLayer(Contours, new GeoFieldFillMark { Field = JanuaryField, Opacity = 0.7f, ClipFeatures = _states },
+            // The same field and the same rasteriser: the isolines are traced from the field either way, because
+            // a contour is geometry rather than a picture.
+            var field = PrepareFieldRasterizer();
+            AddLayer(Contours, new GeoFieldFillMark
+                     {
+                         Field = field, Opacity = 0.7f, ClipFeatures = _states, Rasterizer = FieldRasterizer,
+                     },
                      xField: null, yField: null);
             // The same base map as the section above, in the same place in the stack: the field, then the map's
             // borders, then the isolines - what a printed weather map does, the lines being the subject.
@@ -325,6 +349,38 @@ public partial class ChartGeoDemo : Control
     /// </para>
     /// </summary>
     private RasterField JanuaryField => _januaryField ??= BuildJanuaryField();
+
+    /// <summary>
+    /// The page's field, and the rasteriser ready to draw it: the node gets the field and the ramp once, and the
+    /// field marks are handed the node. The field comes back either way - without a rasteriser the marks draw it
+    /// themselves, which is the fallback and not an error.
+    /// </summary>
+    private RasterField PrepareFieldRasterizer()
+    {
+        var field = JanuaryField;
+        if (FieldRasterizer is { } rasteriser)
+        {
+            rasteriser.Ramp = FieldRamp ?? DefaultFieldRamp();
+            rasteriser.SetField(field);
+        }
+        return field;
+    }
+
+    /// <summary>The page's own ramp: a cold north, a warm south, the reading the temperature table is drawn with.</summary>
+    private static Gradient DefaultFieldRamp() => new()
+    {
+        // Both arrays, not SetOffset/SetColor: those edit the points a gradient already has, and a new one has
+        // two - a stop beyond them is an engine error, not a new colour.
+        Offsets = [0f, 0.38f, 0.62f, 0.82f, 1f],
+        Colors =
+        [
+            new Color(0.16f, 0.22f, 0.62f),
+            new Color(0.42f, 0.20f, 0.58f),
+            new Color(0.74f, 0.19f, 0.33f),
+            new Color(0.89f, 0.44f, 0.19f),
+            new Color(0.95f, 0.76f, 0.36f),
+        ],
+    };
 
     /// <summary>The temperature field as a raster: the station table, interpolated once onto a grid.</summary>
     private static RasterField BuildJanuaryField()
