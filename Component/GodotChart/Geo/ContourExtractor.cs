@@ -5,8 +5,9 @@ using System.Collections.Generic;
 using Godot;
 
 /// <summary>
-/// Reads isolines and value bands out of a <see cref="IScalarField"/>: the algorithm behind a contour map
-/// (elevation, pressure, temperature) and behind a banded colour map.
+/// Reads isolines out of a <see cref="IScalarField"/>: the algorithm behind a contour map (elevation, pressure,
+/// temperature). A banded colour map is not traced here - a flat band is a colour-ramp decision, which the
+/// shader-rendered field takes (see <see cref="GodotFieldRasterizer"/>).
 /// <para>
 /// Marching squares: the field is sampled on a regular grid, and every grid cell whose corners straddle a level
 /// contributes a segment, with the crossing point interpolated along the cell's edge. The extractor is pure
@@ -90,77 +91,6 @@ public static class ContourExtractor
         return result;
     }
 
-    /// <summary>
-    /// The cells of the sampling grid whose value falls inside each band: the fill behind a banded colour map.
-    /// </summary>
-    /// <param name="field">Field to read.</param>
-    /// <param name="breaks">Band boundaries, low to high; <c>n</c> boundaries make <c>n - 1</c> bands.</param>
-    /// <param name="resolution">Samples per axis.</param>
-    /// <returns>
-    /// One entry per band, with the quads of the grid that belong to it. The bands are the grid's cells, not
-    /// traced contours, so the edges are as smooth as <paramref name="resolution"/> allows (a later step may
-    /// trace them instead).
-    /// </returns>
-    public static IReadOnlyList<ContourBand> Bands(IScalarField field, IReadOnlyList<double> breaks,
-                                                   int resolution = DefaultResolution)
-    {
-        ArgumentNullException.ThrowIfNull(field);
-        ArgumentNullException.ThrowIfNull(breaks);
-        if (breaks.Count < 2) return [];
-
-        var (grid, columns, rows, stepX, stepY) = Sample(field, resolution);
-        var cells = new List<Rect2>[breaks.Count - 1];
-        for (int band = 0; band < cells.Length; band++) cells[band] = [];
-
-        for (int row = 0; row < rows - 1; row++)
-        {
-            for (int column = 0; column < columns - 1; column++)
-            {
-                // The cell's value is the average of the corners it has: a cell touching a hole is skipped, so
-                // "no data" stays a hole rather than becoming the lowest band.
-                double sum = 0;
-                int count = 0;
-                for (int dy = 0; dy <= 1; dy++)
-                for (int dx = 0; dx <= 1; dx++)
-                {
-                    if (!Has(grid, columns, column + dx, row + dy, out double value)) continue;
-                    sum += value;
-                    count++;
-                }
-                if (count < 4) continue;
-
-                double average = sum / 4.0;
-                int index = BandOf(breaks, average);
-                if (index < 0) continue;
-
-                var quad = new Rect2(
-                    (float)(field.Domain.Position.X + (column * stepX)),
-                    (float)(field.Domain.Position.Y + (row * stepY)),
-                    (float)stepX, (float)stepY);
-                cells[index].Add(quad);
-            }
-        }
-
-        var bands = new List<ContourBand>(cells.Length);
-        for (int band = 0; band < cells.Length; band++)
-            bands.Add(new ContourBand(breaks[band], breaks[band + 1], cells[band]));
-        return bands;
-    }
-
-    /// <summary>The band a value falls into, or -1 when it is outside every one of them.</summary>
-    private static int BandOf(IReadOnlyList<double> breaks, double value)
-    {
-        for (int i = 0; i < breaks.Count - 1; i++)
-        {
-            // The last band takes its upper boundary; the others are half-open so a value on a break belongs
-            // to the band above it, and no cell is counted twice.
-            bool last = i == breaks.Count - 2;
-            if (value < breaks[i]) continue;
-            if (value < breaks[i + 1] || (last && value <= breaks[i + 1])) return i;
-        }
-        return -1;
-    }
-
     /// <summary>Add the crossing of an edge, when the two values straddle the level.</summary>
     private static void AddCrossing(List<Vector2> crossings, double a, double b,
                                     double ax, double ay, double bx, double by, double level)
@@ -207,8 +137,3 @@ public static class ContourExtractor
 /// <param name="Segments">Its isoline, as segment pairs in frame coordinates.</param>
 public sealed record ContourLevel(double Value, IReadOnlyList<(Vector2 A, Vector2 B)> Segments);
 
-/// <summary>One band of a banded colour map, with the grid cells that belong to it.</summary>
-/// <param name="Low">Lower boundary of the band.</param>
-/// <param name="High">Upper boundary of the band.</param>
-/// <param name="Cells">The grid cells whose value falls in the band, in frame coordinates.</param>
-public sealed record ContourBand(double Low, double High, IReadOnlyList<Rect2> Cells);

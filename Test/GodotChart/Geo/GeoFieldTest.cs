@@ -163,21 +163,6 @@ public class GeoFieldTest
     }
 
     [TestCase]
-    public void BandsAreCutAtTheirBreaks()
-    {
-        var bands = ContourExtractor.Bands(PlaneField(), [0.0, 0.5, 1.0], resolution: 8);
-
-        // Two breaks make three boundaries and therefore two bands, each carrying the grid cells whose value
-        // falls inside it (the band's own value is the average of its cells' corners, so the partition is exact
-        // by construction - the count is the part of the contract a caller relies on).
-        AssertThat(bands.Count).IsEqual(2);
-        Approx(bands[0].Low, 0.0);
-        Approx(bands[0].High, 0.5);
-        Approx(bands[1].Low, 0.5);
-        Approx(bands[1].High, 1.0);
-    }
-
-    [TestCase]
     public void LevelsAreExtractedForEveryValueAskedFor()
     {
         var levels = ContourExtractor.Levels(PlaneField(), [0.25, 0.75], resolution: 8);
