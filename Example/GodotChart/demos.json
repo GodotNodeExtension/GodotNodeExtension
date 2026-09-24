@@ -88,7 +88,7 @@
     {
       "scene": "ChartGeoDemo.tscn",
       "title": "Geographic",
-      "description": "[b]A map file, drawn three ways[/b]. Assets/geo-regions.geojson - eight provinces read with [code]GeoJsonReader[/code] at runtime, no network - is joined to a small value table by name and shaded with a [code]SequentialColorScale[/code] in the first cell; the [b]same[/b] mark draws the [b]same[/b] features with [code]Shade = false[/code] as an outline-only base map in the second; and the third cell is the two-stage picture those two are for - that base map with a [code]GeoBubbleMark[/code] and a [code]GeoFlowMark[/code] over it, three layers reading three tables in one coordinate frame."
+      "description": "[b]One map file, five sections[/b]. Assets/geo-us-mainland.geojson - the contiguous United States (Alaska, Hawaii and Puerto Rico left out, because Mercator draws them far from the mainland and larger than life) from Natural Earth, read at runtime with [code]GeoJsonReader[/code], no network - drawn as a [code]choropleth[/code], as an outline-only geometry layer, and as a base map with a [code]GeoBubbleMark[/code] and a [code]GeoFlowMark[/code] (with arrow heads showing each route's direction) on top of it. Every section is one chart, one caption and one scroll page."
     }
   ]
 }

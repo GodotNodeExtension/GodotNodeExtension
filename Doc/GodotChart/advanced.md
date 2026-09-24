@@ -839,7 +839,46 @@ using (canvas.SaveScope())
     canvas.DrawRect(0, 0, 50, 50, paint);
 }
 // transforms auto-restored
+
+// A clip is saved state too, and lasts until the scope ends. `ClipRect` takes a rectangle; `ClipPath` takes any
+// shape, holes included - a field is confined to the land by clipping to the map's own outlines, which keeps its
+// edge a vector edge at every zoom.
+using (canvas.SaveScope())
+{
+    using var clip = canvas.CreatePath().Circle(100, 100, 60);
+    canvas.ClipPath(clip);
+    canvas.DrawRect(0, 0, 200, 200, paint);
+}
 ```
+
+---
+
+### Shader-Rendered Fields
+
+A field mark reads its field per pixel on the CPU, unless a page hands it a `GodotFieldRasterizer`: that node
+renders the field into a texture with the shipped shader (the GPU does the colour ramp and the magnification),
+and the mark draws that texture like any other image - so the per-pixel work leaves the CPU.
+
+```csharp compile
+var ramp = new Gradient();
+ramp.SetColor(0, Colors.Blue);
+ramp.SetColor(1, Colors.Red);
+
+var rasteriser = new GodotFieldRasterizer { Ramp = ramp, Resolution = 256 };
+IScalarField field = null!;                 // a RasterField of a model, or a ScatterField of stations
+rasteriser.SetField(field);
+
+var fill = new GeoFieldFillMark { Field = field, Rasterizer = rasteriser };
+chart.Mark(fill);
+```
+
+The gradient carries the look: `Linear` paints a continuous field, and `Constant` paints the flat bands a
+printed weather map is made of, which a CPU raster could only do by tracing the band outlines as polygons.
+`Resolution` is the field's own detail (the texture is magnified by the GPU, so it does not have to be the size
+it is drawn at); a field that already is a grid (`RasterField`) is published at **its** resolution instead, one
+sample per texel, so the filter reads between them exactly where the field's own bilinear reading would. A sample
+the field has no value for comes out transparent, so the map under the field stays visible in a hole. A device that cannot run shaders leaves `IsAvailable` false and the mark rasters the field
+itself.
 
 ---
 

@@ -63,6 +63,7 @@ carry the field simply contributes no value for that channel.
 | `XAxisRange` / `YAxisRange` | `Vector2` | `(0, 0)` | Pinned `(min, max)` domain of that axis; `(0, 0)` fits the data. Only a numeric axis is pinned - a category axis ignores it |
 | `YAxisAutoScaleMargin` | `float` | `0` | Fraction of the domain the auto-fit keeps as a margin, so small moves do not refit the axis (`0` refits whenever the data leaves the domain) |
 | `YAxisNiceDomain` | `bool` | `false` | Round the auto-fitted domain out to a `{1, 2, 5} x 10^n` step |
+| `AutoScalePadding` | `bool` | `false` | Leave room at both ends of a fitted axis so the **data** does not touch the axis line. A mark that draws a width out of its data position (a bubble, a lollipop dot, a milestone marker) gets that room whether or not this is on; a line, which has no width, only gets it when it is. Distinct from `YAxisAutoScaleMargin`, which keeps the *ticks* from jittering |
 | `YAxisMinLimit` / `YAxisMaxLimit` | `float` | `NaN` | Pin one end of the Y axis (`NaN` keeps it free); the other end still follows the data |
 | `SizeRange` | `Vector2` | `(0, 0)` | `(min, max)` radius in pixels for the size channel; `(0, 0)` uses `PointSizeMin`…`PointSizeMin + PointSizeRange` |
 | `OpacityRange` | `Vector2` | `(0, 0)` | `(min, max)` opacity for the opacity channel; `(0, 0)` maps onto the full `0…1` |
@@ -192,6 +193,7 @@ Every axis is configured through an `AxisConfig` (`chart.XAxis(...)`, `chart.YAx
 | `LabelRotation` | `float?` | `null` | Rotation of this axis' tick labels in degrees (X axis only) |
 | `AutoScaleMargin` | `float?` | `null` | Margin a sticky auto-scaled axis keeps around the data; inside it the domain does not move |
 | `NiceDomain` | `bool` | `false` | Round the fitted domain out to a {1, 2, 5} x 10^n step |
+| `AutoScalePadding` | `bool` | `false` | Per-axis form of the chart's own switch: `true` keeps the data off this axis' line (the room is computed, there is no number to set) |
 | `MinLimit` / `MaxLimit` | `double?` | `null` | Pin one end and keep fitting the other |
 
 ## Chart (Main Entry Point)
@@ -1815,6 +1817,7 @@ public interface ICanvas2D : IDisposable
     void Scale(float sx, float sy);
     void Rotate(float angle);
     void ClipRect(float x, float y, float w, float h);
+    void ClipPath(IPath2D path);         // clip to any shape, not just a rectangle
 
     void Tick();
     TextMetrics MeasureText(string text, FontSettings font);

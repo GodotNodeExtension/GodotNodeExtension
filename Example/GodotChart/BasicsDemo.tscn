@@ -11,29 +11,35 @@ theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 8
 
-[node name="Layout" type="VBoxContainer" parent="." unique_id=1717165472]
+[node name="Scroll" type="ScrollContainer" parent="."]
 layout_mode = 2
+anchor_right = 1.0
+anchor_bottom = 1.0
+horizontal_scroll_mode = 0
+[node name="Layout" type="VBoxContainer" parent="Scroll" unique_id=1717165472]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 6
 
-[node name="Header" type="Label" parent="Layout" unique_id=892339675]
+[node name="Header" type="Label" parent="Scroll/Layout" unique_id=892339675]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 text = "Basics - every chart kind the library ships, one cell at least each (bar fills four of them and area two, as variants of one kind), and every mark of the library is shown here, the reference-line mark included. Each cell is a ChartView node: its Kind, Rows (typed key/value dictionaries) and channel fields are set right here in the scene, so you can copy one and edit it. Knobs that need code live in the three mark-knob pages, and data transforms (a histogram, for instance) in the custom-charts page."
 autowrap_mode = 3
 
-[node name="Grid" type="GridContainer" parent="Layout" unique_id=2081446504]
+[node name="Grid" type="GridContainer" parent="Scroll/Layout" unique_id=2081446504]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 12
 columns = 3
 
-[node name="Bar" type="VBoxContainer" parent="Layout/Grid" unique_id=1190451910]
+[node name="Bar" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1190451910]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Bar" unique_id=1049484050]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Bar" unique_id=1049484050]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -41,8 +47,9 @@ text = "[b]Bar[/b] · IntervalMark"
 fit_content = true
 scroll_active = false
 
-[node name="BarChart" type="Control" parent="Layout/Grid/Bar" unique_id=1840626292]
+[node name="BarChart" type="Control" parent="Scroll/Layout/Grid/Bar" unique_id=1840626292]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -74,12 +81,12 @@ YAxisTitle = "Revenue"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Grouped bar" type="VBoxContainer" parent="Layout/Grid" unique_id=295974042]
+[node name="Grouped bar" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=295974042]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Grouped bar" unique_id=1009559055]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Grouped bar" unique_id=1009559055]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -87,8 +94,9 @@ text = "[b]Grouped bar[/b] · IntervalMark + GroupedBars"
 fit_content = true
 scroll_active = false
 
-[node name="Grouped barChart" type="Control" parent="Layout/Grid/Grouped bar" unique_id=165245488]
+[node name="Grouped barChart" type="Control" parent="Scroll/Layout/Grid/Grouped bar" unique_id=165245488]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -128,12 +136,12 @@ GroupedBars = true
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Stacked bar" type="VBoxContainer" parent="Layout/Grid" unique_id=572471670]
+[node name="Stacked bar" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=572471670]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Stacked bar" unique_id=1287013099]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Stacked bar" unique_id=1287013099]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -141,8 +149,9 @@ text = "[b]Stacked bar[/b] · IntervalMark + Stack = Stack"
 fit_content = true
 scroll_active = false
 
-[node name="Stacked barChart" type="Control" parent="Layout/Grid/Stacked bar" unique_id=292972805]
+[node name="Stacked barChart" type="Control" parent="Scroll/Layout/Grid/Stacked bar" unique_id=292972805]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -206,12 +215,12 @@ Stack = 1
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Line" type="VBoxContainer" parent="Layout/Grid" unique_id=1488297254]
+[node name="Line" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1488297254]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Line" unique_id=1264929789]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Line" unique_id=1264929789]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -219,8 +228,9 @@ text = "[b]Line[/b] · LineMark"
 fit_content = true
 scroll_active = false
 
-[node name="LineChart" type="Control" parent="Layout/Grid/Line" unique_id=23394922]
+[node name="LineChart" type="Control" parent="Scroll/Layout/Grid/Line" unique_id=23394922]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -253,12 +263,12 @@ YAxisTitle = "Revenue"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Area" type="VBoxContainer" parent="Layout/Grid" unique_id=1236284528]
+[node name="Area" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1236284528]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Area" unique_id=18901141]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Area" unique_id=18901141]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -266,8 +276,9 @@ text = "[b]Area[/b] · LineMark + ShowArea"
 fit_content = true
 scroll_active = false
 
-[node name="AreaChart" type="Control" parent="Layout/Grid/Area" unique_id=852550804]
+[node name="AreaChart" type="Control" parent="Scroll/Layout/Grid/Area" unique_id=852550804]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -300,12 +311,12 @@ YAxisTitle = "Revenue"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Stacked area" type="VBoxContainer" parent="Layout/Grid" unique_id=1614324574]
+[node name="Stacked area" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1614324574]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Stacked area" unique_id=1813028502]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Stacked area" unique_id=1813028502]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -313,8 +324,9 @@ text = "[b]Stacked area[/b] · LineMark + ShowArea + Stack = Stack"
 fit_content = true
 scroll_active = false
 
-[node name="Stacked areaChart" type="Control" parent="Layout/Grid/Stacked area" unique_id=1765304090]
+[node name="Stacked areaChart" type="Control" parent="Scroll/Layout/Grid/Stacked area" unique_id=1765304090]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -379,12 +391,12 @@ Stack = 1
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Bubble" type="VBoxContainer" parent="Layout/Grid" unique_id=1181624671]
+[node name="Bubble" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1181624671]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Bubble" unique_id=500112530]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Bubble" unique_id=500112530]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -392,8 +404,9 @@ text = "[b]Bubble[/b] · PointMark + SizeField"
 fit_content = true
 scroll_active = false
 
-[node name="BubbleChart" type="Control" parent="Layout/Grid/Bubble" unique_id=317671965]
+[node name="BubbleChart" type="Control" parent="Scroll/Layout/Grid/Bubble" unique_id=317671965]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -429,12 +442,12 @@ YAxisTitle = "Score"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Range area" type="VBoxContainer" parent="Layout/Grid" unique_id=813071149]
+[node name="Range area" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=813071149]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Range area" unique_id=420223069]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Range area" unique_id=420223069]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -442,8 +455,9 @@ text = "[b]Range area[/b] · RangeAreaMark"
 fit_content = true
 scroll_active = false
 
-[node name="Range areaChart" type="Control" parent="Layout/Grid/Range area" unique_id=1277559257]
+[node name="Range areaChart" type="Control" parent="Scroll/Layout/Grid/Range area" unique_id=1277559257]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -482,12 +496,12 @@ YAxisTitle = "Temperature °C"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Pie" type="VBoxContainer" parent="Layout/Grid" unique_id=243714870]
+[node name="Pie" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=243714870]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Pie" unique_id=1451190200]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Pie" unique_id=1451190200]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -495,8 +509,9 @@ text = "[b]Pie[/b] · PieMark"
 fit_content = true
 scroll_active = false
 
-[node name="PieChart" type="Control" parent="Layout/Grid/Pie" unique_id=1756476121]
+[node name="PieChart" type="Control" parent="Scroll/Layout/Grid/Pie" unique_id=1756476121]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -518,12 +533,12 @@ YField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Donut" type="VBoxContainer" parent="Layout/Grid" unique_id=257199948]
+[node name="Donut" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=257199948]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Donut" unique_id=722067826]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Donut" unique_id=722067826]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -531,8 +546,9 @@ text = "[b]Donut[/b] · PieMark + InnerRadius"
 fit_content = true
 scroll_active = false
 
-[node name="DonutChart" type="Control" parent="Layout/Grid/Donut" unique_id=67378899]
+[node name="DonutChart" type="Control" parent="Scroll/Layout/Grid/Donut" unique_id=67378899]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -554,12 +570,12 @@ YField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Radar" type="VBoxContainer" parent="Layout/Grid" unique_id=189849684]
+[node name="Radar" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=189849684]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Radar" unique_id=982042112]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Radar" unique_id=982042112]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -567,8 +583,9 @@ text = "[b]Radar[/b] · RadarMark"
 fit_content = true
 scroll_active = false
 
-[node name="RadarChart" type="Control" parent="Layout/Grid/Radar" unique_id=10041574]
+[node name="RadarChart" type="Control" parent="Scroll/Layout/Grid/Radar" unique_id=10041574]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -630,12 +647,12 @@ ColorField = "series"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Violin" type="VBoxContainer" parent="Layout/Grid" unique_id=1448993010]
+[node name="Violin" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1448993010]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Violin" unique_id=1918145125]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Violin" unique_id=1918145125]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -643,8 +660,9 @@ text = "[b]Violin[/b] · ViolinMark"
 fit_content = true
 scroll_active = false
 
-[node name="ViolinChart" type="Control" parent="Layout/Grid/Violin" unique_id=791212749]
+[node name="ViolinChart" type="Control" parent="Scroll/Layout/Grid/Violin" unique_id=791212749]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -731,12 +749,12 @@ YAxisTitle = "Score"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Box" type="VBoxContainer" parent="Layout/Grid" unique_id=510251879]
+[node name="Box" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=510251879]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Box" unique_id=1788890633]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Box" unique_id=1788890633]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -744,8 +762,9 @@ text = "[b]Box[/b] · BoxMark"
 fit_content = true
 scroll_active = false
 
-[node name="BoxChart" type="Control" parent="Layout/Grid/Box" unique_id=1453477180]
+[node name="BoxChart" type="Control" parent="Scroll/Layout/Grid/Box" unique_id=1453477180]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -794,12 +813,12 @@ YAxisTitle = "Score"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Candlestick" type="VBoxContainer" parent="Layout/Grid" unique_id=1541527421]
+[node name="Candlestick" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1541527421]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Candlestick" unique_id=953218056]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Candlestick" unique_id=953218056]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -807,8 +826,9 @@ text = "[b]Candlestick[/b] · CandlestickMark"
 fit_content = true
 scroll_active = false
 
-[node name="CandlestickChart" type="Control" parent="Layout/Grid/Candlestick" unique_id=738956816]
+[node name="CandlestickChart" type="Control" parent="Scroll/Layout/Grid/Candlestick" unique_id=738956816]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -870,12 +890,12 @@ YAxisTitle = "Price"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Heatmap" type="VBoxContainer" parent="Layout/Grid" unique_id=1132861371]
+[node name="Heatmap" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1132861371]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Heatmap" unique_id=1328157914]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Heatmap" unique_id=1328157914]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -883,8 +903,9 @@ text = "[b]Heatmap[/b] · HeatmapMark · [b]ChartView.HeatmapMaxCells[/b] = 64 (
 fit_content = true
 scroll_active = false
 
-[node name="HeatmapChart" type="Control" parent="Layout/Grid/Heatmap" unique_id=1698965551]
+[node name="HeatmapChart" type="Control" parent="Scroll/Layout/Grid/Heatmap" unique_id=1698965551]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -935,12 +956,12 @@ HeatmapMaxCells = 64
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Treemap" type="VBoxContainer" parent="Layout/Grid" unique_id=1289851633]
+[node name="Treemap" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1289851633]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Treemap" unique_id=1889134493]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Treemap" unique_id=1889134493]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -948,8 +969,9 @@ text = "[b]Treemap[/b] · TreemapMark · [b]ChartView.DiagramMaxNodes[/b] = 24 (
 fit_content = true
 scroll_active = false
 
-[node name="TreemapChart" type="Control" parent="Layout/Grid/Treemap" unique_id=1279552018]
+[node name="TreemapChart" type="Control" parent="Scroll/Layout/Grid/Treemap" unique_id=1279552018]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -995,12 +1017,12 @@ DiagramMaxNodes = 24
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Sunburst" type="VBoxContainer" parent="Layout/Grid" unique_id=1983312477]
+[node name="Sunburst" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1983312477]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Sunburst" unique_id=1296394688]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Sunburst" unique_id=1296394688]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1008,8 +1030,9 @@ text = "[b]Sunburst[/b] · SunburstMark"
 fit_content = true
 scroll_active = false
 
-[node name="SunburstChart" type="Control" parent="Layout/Grid/Sunburst" unique_id=1800615520]
+[node name="SunburstChart" type="Control" parent="Scroll/Layout/Grid/Sunburst" unique_id=1800615520]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1054,12 +1077,12 @@ YField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Sankey" type="VBoxContainer" parent="Layout/Grid" unique_id=573267069]
+[node name="Sankey" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=573267069]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Sankey" unique_id=1179305944]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Sankey" unique_id=1179305944]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1067,8 +1090,9 @@ text = "[b]Sankey[/b] · SankeyMark · [b]ChartView.DiagramMaxNodes[/b] = 24 (a 
 fit_content = true
 scroll_active = false
 
-[node name="SankeyChart" type="Control" parent="Layout/Grid/Sankey" unique_id=1595955513]
+[node name="SankeyChart" type="Control" parent="Scroll/Layout/Grid/Sankey" unique_id=1595955513]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1105,12 +1129,12 @@ DiagramMaxNodes = 24
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Chord" type="VBoxContainer" parent="Layout/Grid" unique_id=373458949]
+[node name="Chord" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=373458949]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Chord" unique_id=61360671]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Chord" unique_id=61360671]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1118,8 +1142,9 @@ text = "[b]Chord[/b] · ChordMark"
 fit_content = true
 scroll_active = false
 
-[node name="ChordChart" type="Control" parent="Layout/Grid/Chord" unique_id=290139015]
+[node name="ChordChart" type="Control" parent="Scroll/Layout/Grid/Chord" unique_id=290139015]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1155,12 +1180,12 @@ YField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Gauge" type="VBoxContainer" parent="Layout/Grid" unique_id=387489603]
+[node name="Gauge" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=387489603]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Gauge" unique_id=886591736]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Gauge" unique_id=886591736]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1168,8 +1193,9 @@ text = "[b]Gauge[/b] · GaugeMark"
 fit_content = true
 scroll_active = false
 
-[node name="GaugeChart" type="Control" parent="Layout/Grid/Gauge" unique_id=1888485326]
+[node name="GaugeChart" type="Control" parent="Scroll/Layout/Grid/Gauge" unique_id=1888485326]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1186,12 +1212,12 @@ YField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Funnel" type="VBoxContainer" parent="Layout/Grid" unique_id=829030758]
+[node name="Funnel" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=829030758]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Funnel" unique_id=1018076591]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Funnel" unique_id=1018076591]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1199,8 +1225,9 @@ text = "[b]Funnel[/b] · FunnelMark"
 fit_content = true
 scroll_active = false
 
-[node name="FunnelChart" type="Control" parent="Layout/Grid/Funnel" unique_id=1246085340]
+[node name="FunnelChart" type="Control" parent="Scroll/Layout/Grid/Funnel" unique_id=1246085340]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1225,12 +1252,12 @@ YField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Waffle" type="VBoxContainer" parent="Layout/Grid" unique_id=2129699158]
+[node name="Waffle" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=2129699158]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Waffle" unique_id=2065652301]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Waffle" unique_id=2065652301]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1238,8 +1265,9 @@ text = "[b]Waffle[/b] · WaffleMark"
 fit_content = true
 scroll_active = false
 
-[node name="WaffleChart" type="Control" parent="Layout/Grid/Waffle" unique_id=1022242763]
+[node name="WaffleChart" type="Control" parent="Scroll/Layout/Grid/Waffle" unique_id=1022242763]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1264,12 +1292,12 @@ YField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Timeline" type="VBoxContainer" parent="Layout/Grid" unique_id=1736523870]
+[node name="Timeline" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1736523870]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Timeline" unique_id=561289036]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Timeline" unique_id=561289036]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1277,8 +1305,9 @@ text = "[b]Timeline[/b] · TimelineMark"
 fit_content = true
 scroll_active = false
 
-[node name="TimelineChart" type="Control" parent="Layout/Grid/Timeline" unique_id=1625265021]
+[node name="TimelineChart" type="Control" parent="Scroll/Layout/Grid/Timeline" unique_id=1625265021]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1313,12 +1342,12 @@ YAxisTitle = "Lane"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Lollipop" type="VBoxContainer" parent="Layout/Grid" unique_id=505864307]
+[node name="Lollipop" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=505864307]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Lollipop" unique_id=1897335622]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Lollipop" unique_id=1897335622]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1326,8 +1355,9 @@ text = "[b]Lollipop[/b] · LollipopMark"
 fit_content = true
 scroll_active = false
 
-[node name="LollipopChart" type="Control" parent="Layout/Grid/Lollipop" unique_id=903375492]
+[node name="LollipopChart" type="Control" parent="Scroll/Layout/Grid/Lollipop" unique_id=903375492]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1360,12 +1390,12 @@ YAxisTitle = "Orders"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Milestone" type="VBoxContainer" parent="Layout/Grid" unique_id=853791727]
+[node name="Milestone" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=853791727]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Milestone" unique_id=438668859]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Milestone" unique_id=438668859]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1373,8 +1403,9 @@ text = "[b]Milestone[/b] · MilestoneMark"
 fit_content = true
 scroll_active = false
 
-[node name="MilestoneChart" type="Control" parent="Layout/Grid/Milestone" unique_id=1073479850]
+[node name="MilestoneChart" type="Control" parent="Scroll/Layout/Grid/Milestone" unique_id=1073479850]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1413,12 +1444,12 @@ YAxisTitle = "Lane"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Geo flow" type="VBoxContainer" parent="Layout/Grid" unique_id=1650427831]
+[node name="Geo flow" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1650427831]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Geo flow"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo flow"]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1426,8 +1457,9 @@ text = "[b]Geo flow[/b] · GeoFlowMark · a row per route: start/end lon & lat, 
 fit_content = true
 scroll_active = false
 
-[node name="GeoFlowChart" type="Control" parent="Layout/Grid/Geo flow"]
+[node name="GeoFlowChart" type="Control" parent="Scroll/Layout/Grid/Geo flow"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1477,12 +1509,12 @@ SizeField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Geo bubble" type="VBoxContainer" parent="Layout/Grid" unique_id=1650427821]
+[node name="Geo bubble" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1650427821]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Geo bubble" unique_id=1650427822]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo bubble" unique_id=1650427822]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1490,8 +1522,9 @@ text = "[b]Geo bubble[/b] · GeoBubbleMark · a row per bubble: lon, lat and a v
 fit_content = true
 scroll_active = false
 
-[node name="GeoBubbleChart" type="Control" parent="Layout/Grid/Geo bubble" unique_id=1650427823]
+[node name="GeoBubbleChart" type="Control" parent="Scroll/Layout/Grid/Geo bubble" unique_id=1650427823]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1531,12 +1564,12 @@ SizeField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Geo area" type="VBoxContainer" parent="Layout/Grid" unique_id=1650427813]
+[node name="Geo area" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1650427813]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Geo area" unique_id=1650427814]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo area" unique_id=1650427814]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
@@ -1544,8 +1577,9 @@ text = "[b]Geo area[/b] · GeoAreaMark · one grid cell per row, shaded by the v
 fit_content = true
 scroll_active = false
 
-[node name="GeoAreaChart" type="Control" parent="Layout/Grid/Geo area" unique_id=1650427815]
+[node name="GeoAreaChart" type="Control" parent="Scroll/Layout/Grid/Geo area" unique_id=1650427815]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1
@@ -1574,21 +1608,279 @@ ColorField = "value"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="Reference lines" type="VBoxContainer" parent="Layout/Grid" unique_id=1326034234]
+[node name="Geo path" type="VBoxContainer" parent="Scroll/Layout/Grid"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Grid/Reference lines" unique_id=565530603]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo path"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]Geo path[/b] · GeoPathMark · a line per row, joined by name (roads, rivers, borders); with a table and no map file the categories become the cells of a grid and each cell its outline"
+fit_content = true
+scroll_active = false
+
+[node name="GeoPathChart" type="Control" parent="Scroll/Layout/Grid/Geo path"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("1_chart")
+Kind = 26
+Title = "Network by value"
+Rows = Array[Dictionary]([{
+"value": 42,
+"zone": "North"
+}, {
+"value": 18,
+"zone": "East"
+}, {
+"value": 63,
+"zone": "South"
+}, {
+"value": 27,
+"zone": "West"
+}, {
+"value": 35,
+"zone": "Centre"
+}])
+XField = "zone"
+YField = "value"
+ColorField = "value"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Geo hexbin" type="VBoxContainer" parent="Scroll/Layout/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo hexbin"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]Geo hexbin[/b] · GeoHexbinMark · a row per point (lon, lat, value): the cells of a hexagonal grid take what falls in them"
+fit_content = true
+scroll_active = false
+
+[node name="GeoHexbinChart" type="Control" parent="Scroll/Layout/Grid/Geo hexbin"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("1_chart")
+Kind = 27
+Title = "Points binned"
+Rows = Array[Dictionary]([{
+"city": "Lisbon",
+"lat": 38.7,
+"lon": -9.1,
+"value": 42
+}, {
+"city": "Paris",
+"lat": 48.85,
+"lon": 2.35,
+"value": 78
+}, {
+"city": "Berlin",
+"lat": 52.5,
+"lon": 13.4,
+"value": 55
+}, {
+"city": "Rome",
+"lat": 41.9,
+"lon": 12.5,
+"value": 61
+}, {
+"city": "Dublin",
+"lat": 53.35,
+"lon": -6.26,
+"value": 33
+}, {
+"city": "Madrid",
+"lat": 40.42,
+"lon": -3.7,
+"value": 66
+}, {
+"city": "Warsaw",
+"lat": 52.23,
+"lon": 21.0,
+"value": 38
+}, {
+"city": "Vienna",
+"lat": 48.21,
+"lon": 16.37,
+"value": 51
+}])
+XField = "lon"
+YField = "lat"
+ColorField = "value"
+SizeField = "value"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Geo field" type="VBoxContainer" parent="Scroll/Layout/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo field"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]Geo field[/b] · GeoFieldFillMark · a row per station (lon, lat, value): the value is interpolated over the map and painted as a ramp"
+fit_content = true
+scroll_active = false
+
+[node name="GeoFieldChart" type="Control" parent="Scroll/Layout/Grid/Geo field"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("1_chart")
+Kind = 28
+Title = "Interpolated value"
+Rows = Array[Dictionary]([{
+"city": "Lisbon",
+"lat": 38.7,
+"lon": -9.1,
+"value": 42
+}, {
+"city": "Paris",
+"lat": 48.85,
+"lon": 2.35,
+"value": 78
+}, {
+"city": "Berlin",
+"lat": 52.5,
+"lon": 13.4,
+"value": 55
+}, {
+"city": "Rome",
+"lat": 41.9,
+"lon": 12.5,
+"value": 61
+}, {
+"city": "Dublin",
+"lat": 53.35,
+"lon": -6.26,
+"value": 33
+}, {
+"city": "Madrid",
+"lat": 40.42,
+"lon": -3.7,
+"value": 66
+}, {
+"city": "Warsaw",
+"lat": 52.23,
+"lon": 21.0,
+"value": 38
+}, {
+"city": "Vienna",
+"lat": 48.21,
+"lon": 16.37,
+"value": 51
+}])
+XField = "lon"
+YField = "lat"
+SizeField = "value"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Geo contour" type="VBoxContainer" parent="Scroll/Layout/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo contour"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]Geo contour[/b] · GeoContourMark · the level lines through the same interpolated field, traced by marching squares"
+fit_content = true
+scroll_active = false
+
+[node name="GeoContourChart" type="Control" parent="Scroll/Layout/Grid/Geo contour"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("1_chart")
+Kind = 29
+Title = "Isolines"
+Rows = Array[Dictionary]([{
+"city": "Lisbon",
+"lat": 38.7,
+"lon": -9.1,
+"value": 42
+}, {
+"city": "Paris",
+"lat": 48.85,
+"lon": 2.35,
+"value": 78
+}, {
+"city": "Berlin",
+"lat": 52.5,
+"lon": 13.4,
+"value": 55
+}, {
+"city": "Rome",
+"lat": 41.9,
+"lon": 12.5,
+"value": 61
+}, {
+"city": "Dublin",
+"lat": 53.35,
+"lon": -6.26,
+"value": 33
+}, {
+"city": "Madrid",
+"lat": 40.42,
+"lon": -3.7,
+"value": 66
+}, {
+"city": "Warsaw",
+"lat": 52.23,
+"lon": 21.0,
+"value": 38
+}, {
+"city": "Vienna",
+"lat": 48.21,
+"lon": 16.37,
+"value": 51
+}])
+XField = "lon"
+YField = "lat"
+SizeField = "value"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Reference lines" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1326034234]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Reference lines" unique_id=565530603]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
 text = "[b]Reference lines[/b] · SectionMark · SectionLevels = 1500, 2200 · SectionBandFrom/To · SectionTarget = Y · SectionDashed = false · SectionLabelFormat"
+autowrap_mode = 3
 fit_content = true
 scroll_active = false
 
-[node name="ReferenceLinesChart" type="Control" parent="Layout/Grid/Reference lines" unique_id=830042364]
+[node name="ReferenceLinesChart" type="Control" parent="Scroll/Layout/Grid/Reference lines" unique_id=830042364]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 1

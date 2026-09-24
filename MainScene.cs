@@ -21,17 +21,28 @@ public partial class MainScene : Control
     [Export] public Label ExampleTitleLabel { get; set; } = null!;
     [Export] public Label ExampleAuthorLabel { get; set; } = null!;
     [Export] public RichTextLabel ExampleDescriptionLabel { get; set; } = null!;
-    [Export] public Container ExampleViewport { get; set; } = null!;
+    /// <summary>
+    /// The panel the selected example is shown in. A plain <see cref="Control"/>: the page fills it by anchors,
+    /// and the page scrolls itself - every demo scene carries its own <see cref="ScrollContainer"/>, so it
+    /// scrolls the same way when it is opened on its own instead of through this browser.
+    /// </summary>
+    [Export] public Control ExampleViewport { get; set; } = null!;
 
     /// <summary>One selectable scene in the tree.</summary>
     private sealed record DemoEntry(string Title, string Description, string ScenePath, string Author);
 
     private readonly Dictionary<ulong, DemoEntry> _entries = [];
     private Control? _currentExample;
-    private TreeItem? _firstLeaf;
 
-    /// <summary>Height the loaded page declares for itself (<c>custom_minimum_size.y</c> of its root scene).</summary>
-    private float _exampleMinimumHeight;
+    /// <summary>
+    /// The scroll body of the page on screen: the first child of the page's own
+    /// <see cref="ScrollContainer"/> (see <see cref="FitPageToPanel"/>).
+    /// </summary>
+    private Control? _pageContent;
+
+    /// <summary>Height the page's scroll body declares for itself, before the panel's height is applied.</summary>
+    private float _pageFloor;
+    private TreeItem? _firstLeaf;
 
     /// <inheritdoc />
     public override void _Ready()
@@ -222,8 +233,9 @@ public partial class MainScene : Control
     {
         if (_currentExample is not null)
         {
-            ExampleViewport.Resized -= OnExampleViewportResized;
+            ExampleViewport.Resized -= FitPageToPanel;
             ExampleViewport.RemoveChild(_currentExample);
+            _pageContent = null;
             _currentExample.QueueFree();
             _currentExample = null;
         }
@@ -242,32 +254,50 @@ public partial class MainScene : Control
             return "This scene has no visual output: open it on its own (its script reports to the console).";
         }
 
-        // Inside a ScrollContainer the scene keeps its own size (that is what makes the panel scroll), so fill
-        // the width and let the content decide how tall it needs to be - except that the page is given at least
-        // the panel's height, so a short page never leaves a band of panel background under itself. The height
-        // the scene declares is kept as the floor: a page that needs more room than the panel keeps it and
-        // scrolls.
-        _exampleMinimumHeight = control.CustomMinimumSize.Y;
-        control.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        // The page fills the panel and scrolls inside itself (see ExampleViewport): the panel used to be the
+        // ScrollContainer, which is what kept a page from scrolling when it was opened on its own.
         ExampleViewport.AddChild(control);
-        FitExampleToPanel(control);
-        ExampleViewport.Resized += OnExampleViewportResized;
+        control.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _pageContent = ScrollBodyOf(control);
+        _pageFloor = _pageContent?.CustomMinimumSize.Y ?? 0f;
+        FitPageToPanel();
+        ExampleViewport.Resized += FitPageToPanel;
         _currentExample = control;
         return "";
     }
 
     /// <summary>
-    /// Give the loaded page at least the panel's height. The ScrollContainer lays a child out at its minimum
-    /// height, so without this a page shorter than the panel sits at the top with a band of panel background
-    /// under it, which reads as a layout mistake rather than as a page that ended.
+    /// The node the page scrolls: the first child of its own <see cref="ScrollContainer"/>. Every demo scene
+    /// carries one (that is what lets it scroll when it is opened on its own), and its child is the page body.
     /// </summary>
-    private void FitExampleToPanel(Control? example)
+    /// <param name="page">The instantiated page.</param>
+    private static Control? ScrollBodyOf(Control page)
     {
-        if (example is null) return;
+        foreach (var node in page.FindChildren("*", nameof(ScrollContainer), true, false))
+        {
+            if (node is ScrollContainer { } scroll && scroll.GetChildCount() > 0
+                && scroll.GetChild(0) is Control body)
+                return body;
+        }
 
-        example.CustomMinimumSize = new Vector2(example.CustomMinimumSize.X,
-            Mathf.Max(_exampleMinimumHeight, ExampleViewport.Size.Y));
+        return null;
     }
 
-    private void OnExampleViewportResized() => FitExampleToPanel(_currentExample);
+    /// <summary>
+    /// Give the page the panel's height as a floor.
+    /// <para>
+    /// A <see cref="ScrollContainer"/> lays its child out at the child's <i>minimum</i> height, and a page whose
+    /// content is one big chart declares almost no minimum of its own: without this floor those charts were
+    /// squeezed into a few hundred pixels, which is how the pages looked once the browser stopped stretching them
+    /// by hand. The page's own floor (<see cref="_pageFloor"/>) is the base, so this never ratchets - the panel
+    /// is applied on top of the declared value, not on top of the previous application.
+    /// </para>
+    /// </summary>
+    private void FitPageToPanel()
+    {
+        if (_pageContent is null) return;
+
+        _pageContent.CustomMinimumSize = new Vector2(_pageContent.CustomMinimumSize.X,
+            Mathf.Max(_pageFloor, ExampleViewport.Size.Y));
+    }
 }

@@ -76,7 +76,7 @@ new Chart(canvas)
 | Document | Content |
 |----------|---------|
 | [Getting Started](getting-started.md) | Setup, first chart, core concepts |
-| [Chart Types](chart-types.md) | Detailed guide for all 25 chart kinds with examples |
+| [Chart Types](chart-types.md) | Detailed guide for all 29 chart kinds with examples |
 | [Customization & Theming](customization.md) | Theme system, scales, axes, legends, custom renderers |
 | [Advanced Features](advanced.md) | Animation, interaction events, tooltips, real-time streaming, data transforms, composite charts |
 | [API Reference](api-reference.md) | Complete public class, method, and property listing |
@@ -205,7 +205,7 @@ orders them and carries the descriptions):
 
 | Scene | Shows |
 |---|---|
-| `BasicsDemo.tscn` | every chart kind the library ships (all 22; the bar and area cells repeat as grouped and stacked variants), plus the `SectionMark` reference lines |
+| `BasicsDemo.tscn` | every chart kind the library ships (all 29; the bar and area cells repeat as grouped and stacked variants), plus the `SectionMark` reference lines |
 | `ChartStreamingDemo.tscn` | two feeds at **different rates**: a 60 Hz oscilloscope over a fixed-size **ring buffer** (axis pinned at 0..N) and a **price feed** appending one 10 s candle every 10 s through **`AddRow` + `WindowSize`**, plus a live gauge |
 | `ChartViewFieldsDemo.tscn` | `ChartView` configured from code: all six channels with their ranges, four of the five `ColorMapping` kinds (the fifth, `Auto`, is the default the page leaves alone), pinned axis domains, `ThemeKind` and a theme resource, axes/units/legend, every data entry point (`SetValues` / `SetData` / `SetCsv` + `ParseCsv` / `AddRow` + `WindowSize` / `Clear`) and `Refresh` versus `Repaint` |
 | `ChartViewHooksDemo.tscn` | `ConfigureMark`, `Tooltip.Options` with both content builders, a `CanvasFactory` that shares one canvas between two views, the `Surface` / `Canvas` / `Texture` trio, and the editor-only `EditorPreview` (`ConfigureChart` itself is on `ChartViewFieldsDemo` and `ChartCallbacksDemo`) |

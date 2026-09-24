@@ -197,7 +197,7 @@ public sealed class GeoAreaMark : GeoMark
             foreach (var part in geometry.Parts)
             {
                 if (part.Points.Count < 3) continue; // a point or a line says nothing about an area
-                rings.Add(ProjectRing(part, viewport, ctx.Plot));
+                rings.Add(GeoPaths.ProjectRing(part, viewport, ctx.Plot));
             }
             if (rings.Count == 0) continue;
 
@@ -218,34 +218,10 @@ public sealed class GeoAreaMark : GeoMark
         return new RegionLayer(regions);
     }
 
-    /// <summary>Project one ring and wind it for the fill rule: outer rings one way, holes the other.</summary>
-    private static GeoRing ProjectRing(GeoRing part, GeoViewport viewport, in PlotArea plot)
-    {
-        var points = new List<GeoPoint>(part.Points.Count);
-        foreach (var point in part.Points)
-        {
-            var screen = viewport.Project(point.X, point.Y, plot);
-            points.Add(new GeoPoint(screen.X, screen.Y));
-        }
-
-        // The projection flips Y, so the source winding is not the screen winding - which is the one that
-        // decides whether a ring carves a hole or fills it.
-        bool clockwise = GeoMath.RingIsClockwise(points);
-        if (clockwise == part.IsHole) points.Reverse();
-        return new GeoRing(points, part.IsHole);
-    }
-
     /// <summary>Build the path of one region: every ring in one path, so the holes are carved out of it.</summary>
     private static void BuildPath(IPath2D path, Region region)
     {
-        foreach (var ring in region.Rings)
-        {
-            var points = ring.Points;
-            path.MoveTo((float)points[0].X, (float)points[0].Y);
-            for (int i = 1; i < points.Count; i++)
-                path.LineTo((float)points[i].X, (float)points[i].Y);
-            path.Close();
-        }
+        foreach (var ring in region.Rings) GeoPaths.Append(path, ring);
     }
 
     /// <summary>Whether a screen point is inside a region: inside its outer ring and outside every hole.</summary>

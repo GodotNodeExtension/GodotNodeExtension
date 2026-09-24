@@ -330,6 +330,23 @@ public interface ICanvas2D : IDisposable
     void ClipRect(float x, float y, float w, float h);
 
     /// <summary>
+    /// Intersect the clip region with the area inside <paramref name="path"/> (in current coordinates).
+    /// Only meaningful after <see cref="Save"/>; <see cref="Restore"/> undoes it.
+    /// <para>
+    /// The area kept is the one <see cref="Fill"/> would paint for the same path - holes included - so a caller
+    /// clips to exactly the shape it would have filled: a layer that belongs on the land clips to the map's own
+    /// outlines, and its edge is then a vector edge at every zoom instead of the pixels of a mask.
+    /// </para>
+    /// <para>
+    /// Not every backend has this (see <see cref="CanvasCapabilities.SupportsPathClipping"/>): a caller that
+    /// needs it asks first, and clips some other way - a rectangle, or a mask it builds itself - when the answer
+    /// is no.
+    /// </para>
+    /// </summary>
+    /// <param name="path">The area to keep.</param>
+    void ClipPath(IPath2D path);
+
+    /// <summary>
     /// Measure the rendered dimensions of the given text with the specified font settings.
     /// There is no default implementation: every backend must provide its own text metrics.
     /// <para>
@@ -449,6 +466,11 @@ public readonly struct GradientStop
 /// Whether the backend can read a region of its surface back into an image handle
 /// (<see cref="ICanvas2D.CaptureRegion"/>), which is what a layered renderer needs to keep a layer.
 /// </param>
+/// <param name="SupportsPathClipping">
+/// Whether the backend can clip to a path (<see cref="ICanvas2D.ClipPath"/>) rather than to a rectangle. A
+/// backend that reports false leaves <c>ClipPath</c> a no-op, which is why a caller that needs the clip asks:
+/// a layer that clipped itself with a mask instead of a path stays correct either way.
+/// </param>
 public record CanvasCapabilities(
     bool SupportsGradients,
     bool SupportsClipping,
@@ -456,5 +478,6 @@ public record CanvasCapabilities(
     bool IsGpuBacked,
     bool SupportsLineDash,
     bool SupportsImages = false,
-    bool SupportsSurfaceCapture = false
+    bool SupportsSurfaceCapture = false,
+    bool SupportsPathClipping = false
 );

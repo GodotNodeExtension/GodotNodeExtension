@@ -1,202 +1,452 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
 
 namespace GodotNodeExtension.Example.GodotChart;
 
 /// <summary>
-/// Geographic page: one map file read at runtime and drawn three ways - a choropleth (a value per region), the
-/// same geometry as an outline-only base map, and the two-stage picture that design is for: that base map with
-/// a bubble layer on top of it.
+/// Geographic page: one GeoJSON file of the United States - the contiguous 48 states plus the District of
+/// Columbia, from Natural Earth's public domain boundaries, read at runtime and never fetched from the network -
+/// drawn five ways, one section of a scrolling page each.
 /// <para>
-/// The file is <c>Example/GodotChart/Assets/geo-regions.geojson</c>, read with
-/// <see cref="GeoJsonReader.ParseFile(string, ICollection{string})"/> and never fetched from the network.
-/// The provinces carry only a <c>name</c>; the values are a small table in this script, and the mark joins the
-/// two by that name - which is the whole point of <see cref="GeoDataJoiner"/>: the map says where the regions
-/// are, the table says what they are worth.
+/// The map is the <b>mainland only</b>: Alaska, Hawaii and Puerto Rico are not in the file, because a Mercator
+/// map draws them far away from the mainland - and larger than life, since the projection stretches with latitude
+/// - so they would decide the framing and squeeze the states the page is about. A page that needs them draws them
+/// in a second frame of their own.
 /// </para>
 /// <para>
-/// Both cells are the <b>same</b> mark over the <b>same</b> features. The difference is one switch:
-/// <see cref="GeoAreaMark.Shade"/> is true for the choropleth (each region filled with its row's colour) and
-/// false for the base map (outlines only), which is how the two-stage picture of a geographic chart is built.
-/// A colour scale is installed by hand - <see cref="SequentialColorScale"/> - because a value should read as a
-/// ramp rather than as a category per shade.
+/// The sections build on each other: a choropleth shades the states by a value; the geometry layer draws the same
+/// states as outlines and nothing else, which is what a base map is; bubbles put one mark per city at the
+/// coordinate the row carries; flows draw curves between cities; and the last section is all of it in one frame -
+/// three data sets, one coordinate frame - which is the two-stage picture the mark set is designed for.
+/// </para>
+/// <para>
+/// The value table and the city table live in this script: a map page joins its own data to a map file, and the
+/// join is <see cref="GeoDataJoiner"/>'s job - by state <c>name</c> here, with a lenient comparer, warning when a
+/// state finds no row. The values are approximate 2020 populations in millions, for illustration.
 /// </para>
 /// </summary>
 public partial class ChartGeoDemo : Control
 {
-    /// <summary>Regions shaded by their value.</summary>
+    /// <summary>Choropleth: the states shaded by their value.</summary>
     [Export] public ChartView Choropleth { get; set; } = null!;
 
-    /// <summary>The same regions as an outline-only base map.</summary>
+    /// <summary>Geometry layer: the same states as outlines only, with no legend.</summary>
     [Export] public ChartView BaseMap { get; set; } = null!;
 
-    /// <summary>Base map and bubble layer in one chart - the two-stage picture.</summary>
-    [Export] public ChartView TwoStage { get; set; } = null!;
+    /// <summary>Bubbles: one mark per city, at the coordinate its row carries.</summary>
+    [Export] public ChartView Bubbles { get; set; } = null!;
+
+    /// <summary>Flows: one curve per route, width and colour by volume.</summary>
+    [Export] public ChartView Flows { get; set; } = null!;
+
+    /// <summary>All three layers in one frame.</summary>
+    [Export] public ChartView Layers { get; set; } = null!;
+
+    /// <summary>A field over the map: the cities as a density, drawn with a colour ramp.</summary>
+    [Export] public ChartView HeatMap { get; set; } = null!;
+
+    /// <summary>The same density field with its isolines: bands and the lines through them.</summary>
+    [Export] public ChartView Contours { get; set; } = null!;
 
     /// <summary>The map file this page reads.</summary>
-    private const string MapPath = "res://Example/GodotChart/Assets/geo-regions.geojson";
+    private const string MapPath = "res://Example/GodotChart/Assets/geo-us-mainland.geojson";
 
-    /// <summary>
-    /// Field the values are read with, and the join key on the map side (a province's <c>name</c> property).
-    /// It is <c>category</c>, the field <see cref="ChartView.SetValues"/> writes.
-    /// </summary>
+    /// <summary>Field the value table is read with; also the join key on the map side.</summary>
     private const string JoinField = "category";
 
-    private IReadOnlyList<GeoFeature> _regions = [];
+    /// <summary>Value the colour ramp is scaled to: the largest state value in the table.</summary>
+    private const double ValueCeiling = 40.0;
+
+    /// <summary>Approximate population in millions, for illustration; the join is by state name.</summary>
+    private const string Population =
+        "California=39.5\nTexas=29.1\nFlorida=21.5\nNew York=20.2\nPennsylvania=13.0\nIllinois=12.8\n" +
+        "Ohio=11.8\nGeorgia=10.7\nNorth Carolina=10.4\nMichigan=10.1\nNew Jersey=9.3\nVirginia=8.6\n" +
+        "Washington=7.7\nArizona=7.2\nMassachusetts=7.0\nTennessee=6.9\nIndiana=6.8\nMissouri=6.2\n" +
+        "Maryland=6.2\nWisconsin=5.9\nColorado=5.8\nMinnesota=5.7\nSouth Carolina=5.1\nAlabama=5.0\n" +
+        "Louisiana=4.7\nKentucky=4.5\nOregon=4.2\nOklahoma=4.0\nConnecticut=3.6\nUtah=3.3\nIowa=3.2\n" +
+        "Nevada=3.1\nArkansas=3.0\nMississippi=3.0\nKansas=2.9\nNew Mexico=2.1\nNebraska=1.9\n" +
+        "Idaho=1.8\nWest Virginia=1.8\nNew Hampshire=1.4\nMaine=1.4\nMontana=1.1\n" +
+        "Rhode Island=1.1\nDelaware=1.0\nSouth Dakota=0.9\nNorth Dakota=0.8\nVermont=0.6\n" +
+        "Wyoming=0.6\nDistrict of Columbia=0.7";
+
+    // The chart instance each section has already been framed on. Keyed by instance, not a one-shot flag:
+    // a section that rebuilds its chart (a resize, an edit) gets a new GeoViewport, and the frame that the
+    // rebuilt chart set for itself is the one from EstimatedPlot - the estimate the title and the legend
+    // cannot account for. Framing again per chart instance is what keeps one section at one scale.
+    private readonly Dictionary<ChartView, Chart> _framed = [];
+    private IReadOnlyList<GeoFeature> _states = [];
     private GeoBounds _bounds;
     private readonly List<string> _issues = [];
 
     /// <summary>
-    /// Read the map, put the values in the same order, and hand both cells their geometry. The viewport is
-    /// framed here rather than in the scene because the map's extent is only known once the file is read - and
-    /// the plot rectangle to fit it into is only known once the chart exists, which is exactly what
-    /// <see cref="ChartView.ConfigureChart"/> is for.
+    /// Read the map and wire the five sections. Every section frames the same extent - the map's own bounds - so
+    /// the sections can be compared by eye, except the point and flow sections: those place the coordinates their
+    /// own rows carry, and the view frames them on its own.
     /// </summary>
     public override void _Ready()
     {
-        _regions = GeoJsonReader.ParseFile(MapPath, _issues);
-        if (_regions.Count == 0 || GeoMath.BoundsOf(_regions) is not { } bounds)
+        _states = GeoJsonReader.ParseFile(MapPath, _issues);
+        if (_states.Count == 0 || GeoMath.BoundsOf(_states) is not { } bounds)
         {
-            GD.PushWarning($"[ChartGeoDemo] no regions read from {MapPath}.");
+            GD.PushWarning($"[ChartGeoDemo] no states read from {MapPath}.");
             return;
         }
         _bounds = bounds;
 
-        var values = RegionValues();
-        Configure(Choropleth, values, shade: true);
-        Configure(BaseMap, values, shade: false);
-        ConfigureTwoStage(TwoStage);
+        var values = ValueTable();
+
+        Configure(Choropleth, shade: true);
+        Choropleth.SetValues(values);
+
+        Configure(BaseMap, shade: false);
+        BaseMap.SetValues(values);
+
+        // The point layer, drawn on the base map of the section above: the same recipe every map section uses
+        // (the states as outlines), plus a mark that places its own rows - the rows carry the coordinates, so
+        // the map only has to provide the frame.
+        Configure(Bubbles, shade: false);
+        AddLayer(Bubbles, LayerBubbles(), xField: "lon", yField: "lat");
+
+        // And the flow layer, on the same base map.
+        Configure(Flows, shade: false);
+        AddLayer(Flows, LayerFlows(), xField: null, yField: null);
+
+        // All three layers in one frame: the states from the map file, the cities and the routes from tables.
+        Configure(Layers, shade: false);
+        Layers.SetValues(values);
+        AddLayer(Layers, LayerBubbles(), xField: "lon", yField: "lat");
+        AddLayer(Layers, LayerFlows(), xField: null, yField: null);
+
+        // The field sections are the expensive ones (a metre-long list of samples, a raster, a coverage mask),
+        // and they sit below the fold: their layers are wired the first time the section is actually on screen, so
+        // a page that opens on section 1 does not wait for a weather map nobody has scrolled to yet.
+        WhenVisible(HeatMap, () =>
+        {
+            AddLayer(HeatMap, new GeoFieldFillMark { Field = JanuaryField, Opacity = 0.7f, ClipFeatures = _states },
+                     xField: null, yField: null);
+            // The map's own outlines over the field: a translucent field over thin lines leaves the lines barely
+            // there, and a weather map keeps its administrative borders on top of the colours.
+            AddLayer(HeatMap, BaseMapLayer(), xField: null, yField: null);
+
+            // The layers arrive long after the node built its chart, and a chart does not look for marks it was
+            // not told about: <see cref="ChartView.Repaint"/> would only draw the frame it already has, which is
+            // why the section stayed empty until this became a rebuild.
+            HeatMap.Refresh();
+        });
+
+        WhenVisible(Contours, () =>
+        {
+            AddLayer(Contours, new GeoFieldFillMark { Field = JanuaryField, Opacity = 0.7f, ClipFeatures = _states },
+                     xField: null, yField: null);
+            // The same base map as the section above, in the same place in the stack: the field, then the map's
+            // borders, then the isolines - what a printed weather map does, the lines being the subject.
+            AddLayer(Contours, BaseMapLayer(), xField: null, yField: null);
+            AddLayer(Contours, new GeoContourMark
+            {
+                Field = JanuaryField,
+                Levels = Isotherms(),
+                LineWidth = 1.6f,
+                ClipFeatures = _states,
+            }, xField: null, yField: null);
+
+            // As in the heat map above: the mark is new to a chart that already exists, so the node has to build
+            // again rather than redraw.
+            Contours.Refresh();
+        });
+
+        foreach (var view in AllSections())
+        {
+            view.Modulate = new Color(1f, 1f, 1f, 0f);   // revealed once the real plot framed it (see _Process)
+            _framed.Remove(view);
+        }
     }
 
     /// <summary>
-    /// The two-stage picture: the base map is the <b>view's own</b> mark (outlines, no colour channel bound), so
-    /// the bubble layer added afterwards lands on top of it - the order the marks are added in is the order they
-    /// are painted, and a chart draws no Cartesian axes for either of them.
+    /// Refine the frame once the chart has laid itself out. <see cref="Configure"/> frames the map while the
+    /// chart is being built, when the plot rectangle can only be estimated - and a section's title and legend
+    /// take room that the estimate cannot see, which would crop the map. The real plot is known after the first
+    /// frame, so the fit runs again on it and the map lands inside the section.
     /// </summary>
-    /// <remarks>
-    /// The two layers read different tables: the regions come from the map file's names, the bubbles from the
-    /// city table below. That is what a mark's own <see cref="Mark.Data"/> and its own encodes are for - one
-    /// chart, two data sets, one coordinate frame.
-    /// </remarks>
-    private void ConfigureTwoStage(ChartView view)
+    public override void _Process(double delta)
     {
-        view.SetValues(RegionValues()); // what a bubble layout would fall back on; the bubbles bring their own
+        if (_deferred.Count > 0)
+        {
+            var screen = GetViewportRect();
+            for (int i = _deferred.Count - 1; i >= 0; i--)
+            {
+                var (view, wire) = _deferred[i];
+                if (!view.GetGlobalRect().Intersects(screen)) continue;
+                _deferred.RemoveAt(i);
+                wire();
+            }
+        }
+
+        foreach (var view in AllSections())
+        {
+            if (view.Chart is not { } chart || chart.CurrentPlotArea is not { } plot || plot.Width <= 0f)
+                continue;
+            if (_framed.TryGetValue(view, out var framed) && ReferenceEquals(framed, chart)) continue;
+
+            // The real plot is the only plot a map can be fitted to: an estimate of it (taken while the chart
+            // is still being built, before its size is known) fits the map into the wrong rectangle - which
+            // draws it at the wrong scale and leaves it there. The section stays invisible until this runs, so
+            // the frame the reader sees is the first one that was drawn.
+            chart.FitGeoBounds(_bounds.MinX, _bounds.MinY, _bounds.MaxX, _bounds.MaxY, plot, 0.03f);
+            // The chart was changed behind the view's back, so the view has to be told to draw again: without
+            // this the surface keeps the picture from before the fit (the world, or the grid frame the view
+            // built itself) and only catches up when something else rebuilds the chart - which is what made the
+            // section appear to change scale when the pointer entered it.
+            view.Repaint();
+            view.Modulate = Colors.White;
+            _framed[view] = chart;
+        }
+    }
+
+    /// <summary>The five sections, in page order.</summary>
+    private IEnumerable<ChartView> AllSections()
+    {
+        yield return Choropleth;
+        yield return BaseMap;
+        yield return Bubbles;
+        yield return Flows;
+        yield return Layers;
+        yield return HeatMap;
+        yield return Contours;
+    }
+
+    /// <summary>
+    /// Wire one map section: the geometry of every state, the layer role, and the frame. The mark joins its
+    /// geometry to the view's rows by the category field, with the lenient comparer - a table out of a
+    /// spreadsheet has whitespace and case to spare.
+    /// </summary>
+    private void Configure(ChartView view, bool shade)
+    {
+        view.Legend = shade ? LegendPosition.Bottom : LegendPosition.None;
         view.ConfigureMark(mark =>
         {
             if (mark is not GeoAreaMark area) return;
-            area.Features = _regions;
+            area.Features = _states;
             area.RowField = JoinField;
-            area.Shade = false;         // the base map of this cell
+            area.FeatureKey = "name";
+            area.KeyComparer = GeoDataJoiner.LooseKeys;
+            area.Shade = shade;
+            // A base map has no data of its own to join: the sections that draw one put their values in the
+            // layer above it, so a join that finds nothing there is not worth a warning.
+            area.Missing = shade ? GeoJoinMissing.Report : GeoJoinMissing.Silent;
         });
         view.ConfigureChart = chart =>
         {
             chart.SetGeoFrame(GeoFrames.Wgs84());
-            chart.FitGeoBounds(_bounds.MinX, _bounds.MinY, _bounds.MaxX, _bounds.MaxY, EstimatedPlot(chart), 0.06f);
-
-            var bubbles = new GeoBubbleMark { Data = CityRows(), MinRadius = 5f, MaxRadius = 20f };
-            bubbles.Encode(Channel.X, "lon")
-                   .Encode(Channel.Y, "lat")
-                   .Encode(Channel.Size, "value")
-                   .Encode(Channel.Color, "value");
-            chart.Mark(bubbles);
-
-            // The flow layer reads a third table: two coordinates per row, the value as the curve's width and
-            // colour. Three layers, three tables, one frame.
-            var flows = new GeoFlowMark { Data = RouteRows(), MinWidth = 1.5f, MaxWidth = 7f };
-            flows.Encode(Channel.Size, "value").Encode(Channel.Color, "value");
-            chart.Mark(flows);
+            if (!shade) return;
+            // One ramp for the values: the colour scale is the page's call, which is what makes "area" (a
+            // category colour per region) and "choropleth" (a graded ramp) one mark in this library.
+            chart.Scale(Channel.Color, new SequentialColorScale(0.0, ValueCeiling));
         };
     }
 
-    /// <summary>A handful of cities inside the mapped landmass, with the value that sizes their bubble.</summary>
-    private static List<DataRow> CityRows()
+    /// <summary>
+    /// Add a point or flow layer to a section that already has one, with its own table and its own encodes:
+    /// marks paint in the order they were added, so this layer lands on top of the base map.
+    /// </summary>
+    private static void AddLayer(ChartView view, Mark layer, string? xField, string? yField)
     {
-        var rows = new List<DataRow>
-        {
-            Row("Harbourwatch", 12.4, 47.2, 62.0),
-            Row("Silverport", 8.1, 52.6, 88.0),
-            Row("Oldkeep", 22.7, 44.9, 41.0),
-            Row("Farrow", 30.5, 49.8, 73.0),
-            Row("Valesend", 16.2, 55.1, 35.0),
-            Row("Southgate", 26.9, 39.4, 54.0),
-        };
-        return rows;
+        if (xField is not null) layer.Encode(Channel.X, xField);
+        if (yField is not null) layer.Encode(Channel.Y, yField);
+        layer.Encode(Channel.Size, "value").Encode(Channel.Color, "value");
 
-        static DataRow Row(string city, double lon, double lat, double value)
-            => new DataRow(4).Set("city", city).Set("lon", lon).Set("lat", lat).Set("value", value);
+        var previous = view.ConfigureChart;
+        view.ConfigureChart = chart =>
+        {
+            previous?.Invoke(chart);
+            chart.Mark(layer);
+        };
     }
 
-    /// <summary>Routes between the cities above, as the flow layer's table.</summary>
-    private static List<DataRow> RouteRows()
+    /// <summary>The value table, parsed from the compact string above.</summary>
+    private static List<(string Category, double Value)> ValueTable()
     {
-        var rows = new List<DataRow>
+        var values = new List<(string, double)>();
+        foreach (string line in Population.Split('\n'))
         {
-            Route("Harbourwatch", "Silverport", 64.0),
-            Route("Silverport", "Valesend", 38.0),
-            Route("Oldkeep", "Farrow", 52.0),
-            Route("Farrow", "Southgate", 41.0),
-            Route("Valesend", "Oldkeep", 27.0),
-            Route("Southgate", "Harbourwatch", 33.0),
-        };
-        return rows;
-
-        static DataRow Route(string from, string to, double value)
-            => new DataRow(5)
-                .Set("route", $"{from}-{to}")
-                .Set("start_lon", Coordinate(from).Lon).Set("start_lat", Coordinate(from).Lat)
-                .Set("end_lon", Coordinate(to).Lon).Set("end_lat", Coordinate(to).Lat)
-                .Set("value", value);
-
-        static (double Lon, double Lat) Coordinate(string city)
-            => CityRows().Find(row => row.Get<string>("city") == city) is { } found
-                ? (found.Get<double>("lon"), found.Get<double>("lat"))
-                : (0.0, 0.0);
+            int split = line.IndexOf('=');
+            if (split <= 0) continue;
+            if (double.TryParse(line[(split + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture,
+                                out double value))
+            {
+                values.Add((line[..split], value));
+            }
+        }
+        return values;
     }
 
-    /// <summary>The plot rectangle a chart of this size lays out, near enough to frame a map from a page.</summary>
-    private static PlotArea EstimatedPlot(Chart chart) => new(
-        chart.PaddingLeft,
-        chart.PaddingTop,
-        Mathf.Max(1f, chart.Width - chart.PaddingLeft - chart.PaddingRight),
-        Mathf.Max(1f, chart.Height - chart.PaddingTop - chart.PaddingBottom));
+    private readonly List<(ChartView View, Action Wire)> _deferred = [];
 
-    /// <summary>The table the map is joined to: one value per province of the file.</summary>
-    private static List<(string Category, double Value)> RegionValues() =>
+    /// <summary>
+    /// The page's base map as a <b>layer</b> rather than as the node's own mark: the field sections paint their
+    /// field first and put this over it, which is how a weather map keeps its borders readable under a
+    /// translucent colour. A mark the node configures itself (<see cref="Configure"/>) is the chart's first
+    /// mark and would end up <i>under</i> the field, so the sections that need it on top add the mark this
+    /// returns - declared once, added wherever it belongs.
+    /// </summary>
+    private GeoAreaMark BaseMapLayer() => new()
+    {
+        Features = _states,
+        RowField = JoinField,
+        FeatureKey = "name",
+        KeyComparer = GeoDataJoiner.LooseKeys,
+        Missing = GeoJoinMissing.Silent,
+        Shade = false,
+    };
+
+    /// <summary>
+    /// Run <paramref name="wire"/> the first time the section is on screen. Sections below the fold carry the
+    /// expensive layers, and the whole page is one frame: wiring them up front made every other section wait for
+    /// them, which is what "the page takes a second to appear" was.
+    /// </summary>
+    private void WhenVisible(ChartView view, Action wire) => _deferred.Add((view, wire));
+
+    /// <summary>The newline the temperature table is split on (no escape to lose in the source).</summary>
+    private const char Newline = (char)10;
+
+    private RasterField? _januaryField;
+
+    /// <summary>
+    /// The page's one temperature field: the stations interpolated onto a 0.25 degree raster, built once and read
+    /// by every field mark of the page.
+    /// <para>
+    /// The interpolation is the expensive part (each sample reads two dozen stations), so it runs over a grid
+    /// <b>once</b> and everything downstream - the colour map's million pixels, the isolines' grid - reads the
+    /// raster with a bilinear lookup instead. Handing the marks the scattered field directly made the page take
+    /// seconds to appear: an image of a million samples times two dozen stations is a lot of square roots, even
+    /// for a computer.
+    /// </para>
+    /// </summary>
+    private RasterField JanuaryField => _januaryField ??= BuildJanuaryField();
+
+    /// <summary>The temperature field as a raster: the station table, interpolated once onto a grid.</summary>
+    private static RasterField BuildJanuaryField()
+    {
+        var scatter = JanuaryTemperature();
+
+        var values = new double[GridColumns * GridRows];
+        for (int row = 0; row < GridRows; row++)
+        {
+            double latitude = 24.0 + (row * 0.25);
+            for (int column = 0; column < GridColumns; column++)
+            {
+                double longitude = -125.0 + (column * 0.25);
+                values[(row * GridColumns) + column] = scatter.TrySample(longitude, latitude, out double value)
+                    ? value
+                    : double.NaN;
+            }
+        }
+
+        return new RasterField(GridColumns, GridRows, values, new Rect2(-125f, 24f, 59f, 26f), noData: double.NaN);
+    }
+
+    /// <summary>Samples per row of the page's field: 0.25 degrees from 125 W to 66 W.</summary>
+    private const int GridColumns = 237;
+
+    /// <summary>Rows of the page's field: 0.25 degrees from 24 N to 50 N.</summary>
+    private const int GridRows = 105;
+
+    /// <summary>The temperature table this page reads.</summary>
+    private const string TemperaturePath = "res://Example/GodotChart/Assets/us-january-temperature.csv";
+
+    /// <summary>
+    /// The January temperature field, built from the real data set: twenty-four stations with a value each, read
+    /// at runtime and interpolated with inverse distance weighting. The radius is what keeps the field smooth
+    /// between the stations - without it every station shows as a bullseye.
+    /// </summary>
+    private static ScatterField JanuaryTemperature()
+    {
+        var samples = new List<(double X, double Y, double Value)>();
+        foreach (string line in FileAccess.GetFileAsString(TemperaturePath).Split(Newline))
+        {
+            string row = line.Trim();
+            if (row.Length == 0 || row.StartsWith('#')) continue;
+
+            string[] parts = row.Split(',');
+            if (parts.Length < 4) continue;
+            if (double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude)
+                && double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude)
+                && double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+            {
+                samples.Add((longitude, latitude, value));
+            }
+        }
+
+        // The field covers the mainland's own rectangle (not a circle around each station), and the
+        // interpolation reaches everywhere inside it, so the map is filled without an edge that follows the
+        // stations' reach.
+        return new ScatterField(samples,
+                                domain: new Rect2(-125f, 24f, 59f, 26f),
+                                interpolator: ScalarInterpolators.InverseDistance(power: 2.0));
+    }
+
+    /// <summary>The isotherms drawn over the field, in degrees Celsius: a January weather map's usual set.</summary>
+    private static List<double> Isotherms() => [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0];
+
+    /// <summary>The bubble layer of a section: twelve cities, sized by their own value.</summary>
+    private static GeoBubbleMark LayerBubbles()
+        => new() { Data = CityRows(), MinRadius = 5f, MaxRadius = 16f };
+
+    /// <summary>The flow layer of a section: seven routes, curved and weighed.</summary>
+    private static GeoFlowMark LayerFlows()
+        => new() { Data = RouteRows(), MinWidth = 1.5f, MaxWidth = 6f, Curvature = 0.18f };
+
+    /// <summary>Twelve cities with a magnitude, as the bubble and flow sections' table.</summary>
+    private static List<DataRow> CityRows() =>
     [
-        ("Northmark", 62.0),
-        ("Silverdale", 38.0),
-        ("Eastreach", 74.0),
-        ("Vale", 21.0),
-        ("Midlands", 55.0),
-        ("Suncoast", 88.0),
-        ("Highfell", 47.0),
-        ("Westport", 30.0),
+        City("New York", -74.01, 40.71, 84.0),
+        City("Los Angeles", -118.24, 34.05, 39.0),
+        City("Chicago", -87.63, 41.88, 27.0),
+        City("Houston", -95.37, 29.76, 23.0),
+        City("Phoenix", -112.07, 33.45, 17.0),
+        City("Philadelphia", -75.16, 39.95, 16.0),
+        City("Dallas", -96.80, 32.78, 13.0),
+        City("Seattle", -122.33, 47.61, 8.0),
+        City("Denver", -104.99, 39.74, 7.0),
+        City("Miami", -80.19, 25.76, 6.0),
+        City("Atlanta", -84.39, 33.75, 6.0),
+        City("Boston", -71.06, 42.36, 5.0),
     ];
 
-    /// <summary>Wire one cell: rows, geometry, the frame and the view.</summary>
-    private void Configure(ChartView view, List<(string Category, double Value)> values, bool shade)
+    /// <summary>Routes between those cities, as the flow section's table.</summary>
+    private static List<DataRow> RouteRows() =>
+    [
+        Route("New York", "Chicago", 42.0),
+        Route("Chicago", "Los Angeles", 33.0),
+        Route("Houston", "New York", 28.0),
+        Route("Seattle", "Denver", 19.0),
+        Route("Miami", "Atlanta", 16.0),
+        Route("Phoenix", "Dallas", 14.0),
+        Route("Boston", "Philadelphia", 12.0),
+    ];
+
+    private static DataRow City(string city, double lon, double lat, double value)
+        => new DataRow(4).Set("city", city).Set("lon", lon).Set("lat", lat).Set("value", value);
+
+    private static DataRow Route(string from, string to, double value)
     {
-        view.SetValues(values);
-        view.ConfigureMark(mark =>
+        var start = Find(from);
+        var end = Find(to);
+        return new DataRow(5)
+            .Set("route", $"{from} - {to}")
+            .Set("start_lon", start.Lon).Set("start_lat", start.Lat)
+            .Set("end_lon", end.Lon).Set("end_lat", end.Lat)
+            .Set("value", value);
+
+        static (double Lon, double Lat) Find(string city)
         {
-            if (mark is not GeoAreaMark area) return;
-            area.Features = _regions;   // the geometry the rows are joined to
-            area.RowField = JoinField;
-            area.Shade = shade;
-        });
-        view.ConfigureChart = chart =>
-        {
-            // The grid the view builds when a geographic mark has no geometry of its own is not what this page
-            // draws: the frame comes from the map file's coordinates.
-            chart.SetGeoFrame(GeoFrames.Wgs84());
-            chart.FitGeoBounds(_bounds.MinX, _bounds.MinY, _bounds.MaxX, _bounds.MaxY,
-                               EstimatedPlot(chart), 0.06f);
-            if (!shade) return;
-            // A value per region reads as a ramp, not as one category colour per shade: the colour scale is
-            // the host's call, which is what makes "area" and "choropleth" one mark in this library.
-            chart.Scale(Channel.Color, new SequentialColorScale(0.0, 100.0));
-        };
+            foreach (var row in CityRows())
+                if (row.Get<string>("city") == city)
+                    return (row.Get<double>("lon"), row.Get<double>("lat"));
+            return (0.0, 0.0);
+        }
     }
 
     /// <summary>The issues the reader recorded, for the page's own diagnostics (empty for this file).</summary>

@@ -190,6 +190,14 @@ public abstract class Canvas2DBase : ICanvas2D
     public virtual void ClipRect(float x, float y, float w, float h) { }
 
     /// <summary>
+    /// Default no-op path clip, for the same reason as <see cref="ClipRect"/>: a backend without path clipping
+    /// keeps a usable canvas, and the capability (<c>SupportsPathClipping</c>) is what tells a caller not to
+    /// rely on it.
+    /// </summary>
+    /// <param name="path">The area to keep.</param>
+    public virtual void ClipPath(IPath2D path) { }
+
+    /// <summary>
     /// Drop every saved state and return to the identity transform. A backend calls this when it repairs a
     /// frame whose <c>Save</c>/<c>Restore</c> pair was broken by an exception, so this bookkeeping cannot
     /// drift away from the backend's own stack.

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
@@ -27,6 +28,28 @@ public class PointMark : Mark
     /// <c>MinRadius + RadiusRange</c>. Null uses <see cref="ChartTheme.PointSizeRange"/>.
     /// </summary>
     public float? RadiusRange { get; set; }
+
+    /// <summary>
+    /// The largest radius this mark can draw a point with: the size channel's top end,
+    /// <c>(MinRadius ?? ChartTheme.PointSizeMin) + (RadiusRange ?? ChartTheme.PointSizeRange)</c>, or the
+    /// default radius when it is larger (a chart that does not use the size channel draws
+    /// <see cref="DefaultRadius"/>, which may well be bigger than a themed bubble range).
+    /// <para>
+    /// The theme's bounds stand in for the two properties left null, because the fit runs before there is a
+    /// render context to read a theme from (<see cref="Mark.PlotExtentPixels"/> is asked at the scale-fitting
+    /// stage). A host theme whose points are bigger than the default one can therefore still be short by a
+    /// couple of pixels - the padding is a framing decision, not a guarantee.
+    /// </para>
+    /// </summary>
+    protected override float PlotExtentPixels
+    {
+        get
+        {
+            var theme = ChartTheme.Default;
+            float sized = (MinRadius ?? theme.PointSizeMin) + (RadiusRange ?? theme.PointSizeRange);
+            return MathF.Max(DefaultRadius, sized);
+        }
+    }
 
     /// <summary>
     /// The hover and selection visuals of a point (the enlarged dot and the selection ring) are painted on

@@ -39,9 +39,9 @@ vertical_alignment = 1
 layout_mode = 2
 
 [node name="ExampleTree" type="Tree" parent="HSplitContainer/LeftPanel" unique_id=519354708]
-focus_mode = 0
 layout_mode = 2
 size_flags_vertical = 3
+focus_mode = 0
 allow_reselect = true
 hide_root = true
 
@@ -89,11 +89,10 @@ layout_mode = 2
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="ExampleContainer" type="ScrollContainer" parent="HSplitContainer/RightPanel/Panel" unique_id=1609781974]
+[node name="ExampleContainer" type="Control" parent="HSplitContainer/RightPanel/Panel" unique_id=1609781974]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-horizontal_scroll_mode = 0

@@ -26,6 +26,26 @@ public class LineMark : Mark
     /// <summary>Opacity of the area fill [0, 1].</summary>
     public float AreaOpacity { get; set; } = 0.15f;
 
+    /// <summary>
+    /// No drawn width, and therefore no padding a mark can ask for: what a line paints into the plot rectangle
+    /// is a stroke along the data, and the marker it puts on a hovered (or selected) vertex - the only symbol
+    /// it has - exists for the duration of a hover.
+    /// <para>
+    /// A chart that draws its data points and wants them kept off the plot edge says so with a point mark of
+    /// its own (<c>PointMark</c>), which is where that width belongs: Render draws no point markers in the data
+    /// layer, so the dots of a "line with points" are a mark of their own. Declaring the hover ring here
+    /// instead would widen <i>every</i> line and area chart - a feature meant for scatter and bubble charts -
+    /// and would do it for a highlight that is not part of the picture. (The enlargement a hover adds to a point
+    /// mark is left out for the same reason; see <see cref="Mark.PlotExtentPixels"/>.)
+    /// </para>
+    /// <para>
+    /// Breathing space around a line is what the chart's own switch is for: <see cref="Chart.AutoScalePadding"/>
+    /// (or <see cref="AxisConfig.AutoScalePadding"/>) moves both ends of a fitted axis by
+    /// <c>max(2% of its span, 4px)</c>.
+    /// </para>
+    /// </summary>
+    protected override float PlotExtentPixels => 0f;
+
     // Cached row-to-index lookup to avoid per-frame allocation
     private Dictionary<DataRow, int>? _rowIndexMap;
     private int _rowIndexMapVersion = -1;

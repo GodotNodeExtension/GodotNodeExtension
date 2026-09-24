@@ -8,49 +8,54 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 custom_minimum_size = Vector2(880, 720)
 script = ExtResource("1_demo")
-Scope = NodePath("Layout/Scope")
-Quotes = NodePath("Layout/Quotes")
-Gauge = NodePath("Layout/GaugeRow/Gauge")
-Readout = NodePath("Layout/Controls/Readout")
-PauseButton = NodePath("Layout/Controls/PauseButton")
-SlowerButton = NodePath("Layout/Controls/SlowerButton")
-FasterButton = NodePath("Layout/Controls/FasterButton")
-ClearButton = NodePath("Layout/Controls/ClearButton")
+Scope = NodePath("Scroll/Layout/Scope")
+Quotes = NodePath("Scroll/Layout/Quotes")
+Gauge = NodePath("Scroll/Layout/GaugeRow/Gauge")
+Readout = NodePath("Scroll/Layout/Controls/Readout")
+PauseButton = NodePath("Scroll/Layout/Controls/PauseButton")
+SlowerButton = NodePath("Scroll/Layout/Controls/SlowerButton")
+FasterButton = NodePath("Scroll/Layout/Controls/FasterButton")
+ClearButton = NodePath("Scroll/Layout/Controls/ClearButton")
 
-[node name="Layout" type="VBoxContainer" parent="."]
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 8.0
-offset_top = 8.0
-offset_right = -8.0
-offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 0
+[node name="Layout" type="VBoxContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 6
 
-[node name="Controls" type="HBoxContainer" parent="Layout"]
+[node name="Controls" type="HBoxContainer" parent="Scroll/Layout"]
 layout_mode = 2
 
-[node name="PauseButton" type="Button" parent="Layout/Controls"]
+[node name="PauseButton" type="Button" parent="Scroll/Layout/Controls"]
 layout_mode = 2
 text = "Run / Pause (Space)"
 
-[node name="SlowerButton" type="Button" parent="Layout/Controls"]
+[node name="SlowerButton" type="Button" parent="Scroll/Layout/Controls"]
 layout_mode = 2
 text = "Slower (1)"
 
-[node name="FasterButton" type="Button" parent="Layout/Controls"]
+[node name="FasterButton" type="Button" parent="Scroll/Layout/Controls"]
 layout_mode = 2
 text = "Faster (2)"
 
-[node name="ClearButton" type="Button" parent="Layout/Controls"]
+[node name="ClearButton" type="Button" parent="Scroll/Layout/Controls"]
 layout_mode = 2
 text = "Clear (C)"
 
-[node name="Readout" type="Label" parent="Layout/Controls"]
+[node name="Readout" type="Label" parent="Scroll/Layout/Controls"]
 layout_mode = 2
 text = "starting..."
 
-[node name="Scope" type="Control" parent="Layout"]
+[node name="Scope" type="Control" parent="Scroll/Layout"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 420)
 size_flags_vertical = 3
 script = ExtResource("2_chart")
 Kind = 2
@@ -61,8 +66,9 @@ XAxisTitle = "sample"
 YAxisTitle = "amplitude"
 YAxisRange = Vector2(10, 90)
 
-[node name="Quotes" type="Control" parent="Layout"]
+[node name="Quotes" type="Control" parent="Scroll/Layout"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 420)
 size_flags_vertical = 3
 script = ExtResource("2_chart")
 Kind = 11
@@ -75,15 +81,16 @@ YAxisAutoScaleMargin = 0.08
 YAxisNiceDomain = true
 WindowSize = 60
 
-[node name="GaugeRow" type="HBoxContainer" parent="Layout"]
+[node name="GaugeRow" type="HBoxContainer" parent="Scroll/Layout"]
 layout_mode = 2
 
-[node name="GaugeLabel" type="Label" parent="Layout/GaugeRow"]
+[node name="GaugeLabel" type="Label" parent="Scroll/Layout/GaugeRow"]
 layout_mode = 2
 text = "Latest sample:"
 
-[node name="Gauge" type="Control" parent="Layout/GaugeRow"]
+[node name="Gauge" type="Control" parent="Scroll/Layout/GaugeRow"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 420)
 script = ExtResource("2_chart")
 Kind = 17
 Title = "Live value"

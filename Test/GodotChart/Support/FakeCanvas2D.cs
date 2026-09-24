@@ -151,7 +151,8 @@ public sealed class FakeCanvas2D : ICanvas2D
         IsGpuBacked: false,
         SupportsLineDash: true,
         SupportsImages: true,
-        SupportsSurfaceCapture: true);
+        SupportsSurfaceCapture: true,
+        SupportsPathClipping: true);
 
     /// <summary>Number of <see cref="CaptureRegion"/> calls (i.e. how often a layer was captured).</summary>
     public int CaptureCount { get; private set; }
@@ -434,6 +435,16 @@ public sealed class FakeCanvas2D : ICanvas2D
     /// would put a rectangle in front of every draw call and hide the geometry these tests exist to check.
     /// </summary>
     public void ClipRect(float x, float y, float w, float h) { }
+
+    /// <summary>
+    /// The fake does not clip, for the same reason as <see cref="ClipRect"/> - but unlike the rectangle, a path
+    /// clip is what a mark chooses *between* (a layer clipped by a path versus one clipped by a mask it built
+    /// itself), so how many times it was asked for is worth recording.
+    /// </summary>
+    public void ClipPath(IPath2D path) => ClipPathCount++;
+
+    /// <summary>Number of <see cref="ClipPath"/> calls.</summary>
+    public int ClipPathCount { get; private set; }
 
     public TextMetrics MeasureText(string text, FontSettings font)
     {

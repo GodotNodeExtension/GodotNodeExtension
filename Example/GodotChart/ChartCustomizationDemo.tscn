@@ -8,23 +8,31 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 custom_minimum_size = Vector2(760, 760)
 script = ExtResource("1_demo")
-MainView = NodePath("Layout/Column/Cell/View")
-HistogramView = NodePath("Layout/Column/HistogramCell/View")
-NoCanvasNote = NodePath("Layout/Column/NoCanvasNote")
+MainView = NodePath("Scroll/Layout/Column/Cell/View")
+HistogramView = NodePath("Scroll/Layout/Column/HistogramCell/View")
+NoCanvasNote = NodePath("Scroll/Layout/Column/NoCanvasNote")
 
-[node name="Layout" type="MarginContainer" parent="."]
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 0
+[node name="Layout" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/margin_left = 8
 theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 8
 
-[node name="Column" type="VBoxContainer" parent="Layout"]
+[node name="Column" type="VBoxContainer" parent="Scroll/Layout"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Header" type="RichTextLabel" parent="Layout/Column"]
+[node name="Header" type="RichTextLabel" parent="Scroll/Layout/Column"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -33,15 +41,15 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="HeaderRule" type="HSeparator" parent="Layout/Column"]
+[node name="HeaderRule" type="HSeparator" parent="Scroll/Layout/Column"]
 layout_mode = 2
 
-[node name="Cell" type="VBoxContainer" parent="Layout/Column"]
+[node name="Cell" type="VBoxContainer" parent="Scroll/Layout/Column"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Cell"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Cell"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -50,18 +58,18 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="View" type="Control" parent="Layout/Column/Cell"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Cell"]
 custom_minimum_size = Vector2(420, 340)
 layout_mode = 2
 size_flags_vertical = 3
 script = ExtResource("2_canvas")
 
-[node name="HistogramCell" type="VBoxContainer" parent="Layout/Column"]
+[node name="HistogramCell" type="VBoxContainer" parent="Scroll/Layout/Column"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/HistogramCell"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/HistogramCell"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -70,13 +78,13 @@ scroll_active = false
 autowrap_mode = 3
 text = "[b]A histogram is a transform[/b] · chart.Transform(new BinTransform { Field = \"value\", BinCount = 12 }) bins the raw samples and adds BinStart / BinEnd / BinMid / Count, which a plain IntervalMark then reads - on an OrdinalScale, because a mark draws bars on category bands"
 
-[node name="View" type="Control" parent="Layout/Column/HistogramCell"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/HistogramCell"]
 custom_minimum_size = Vector2(420, 300)
 layout_mode = 2
 size_flags_vertical = 3
 script = ExtResource("2_canvas")
 
-[node name="NoCanvasNote" type="Label" parent="Layout/Column"]
+[node name="NoCanvasNote" type="Label" parent="Scroll/Layout/Column"]
 visible = false
 layout_mode = 2
 text = "no canvas: this demo needs a rendering device"

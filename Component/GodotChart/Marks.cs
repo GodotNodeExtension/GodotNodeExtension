@@ -590,6 +590,46 @@ public abstract class Mark
     /// </summary>
     public virtual float? PreferredAspectRatio => null;
 
+    /// <summary>The channels <see cref="PlotExtentChannels"/> covers for a mark that spreads both ways.</summary>
+    private static readonly Channel[] BothPositionChannels = [Channel.X, Channel.Y];
+
+    /// <summary>
+    /// How far this mark's drawing reaches <b>out of</b> its data position, in pixels: a dot's radius, half a
+    /// symbol's width, 0 for a mark that stays inside its slot (a bar, a cell, a band).
+    /// <para>
+    /// The chart reads it while it fits its axes (see <c>Chart.ApplyMarkExtents</c>): an axis whose marks
+    /// reach 6px sideways grows both of its ends by that much, so the outermost symbol is not cut off by the
+    /// plot rectangle - which is what a dot at the smallest or largest value of the data used to be, centred
+    /// on the edge with its outline clipped away.
+    /// </para>
+    /// <para>
+    /// It is a <i>maximum</i>, not the size of any one element: a radius that follows a channel (a bubble)
+    /// declares the largest radius it can draw, because the fit runs before the rows are mapped and the
+    /// domain must be safe for whichever row ends up at the edge. A mark whose symbol can grow on hover
+    /// declares its resting size - the highlight is transient, the domain is not.
+    /// </para>
+    /// </summary>
+    protected virtual float PlotExtentPixels => 0f;
+
+    /// <summary>
+    /// The channels <see cref="PlotExtentPixels"/> reaches out along: both position channels by default,
+    /// because a symbol grows in every direction. A mark that only spreads sideways - a milestone marker on a
+    /// lane axis - declares X alone, so the lane axis is not widened for a height the marker never takes.
+    /// </summary>
+    protected virtual Channel[] PlotExtentChannels => BothPositionChannels;
+
+    /// <summary>
+    /// The extent this mark declares along one channel, for the chart's fitting pass: 0 when the mark draws
+    /// nothing along it. <see cref="PlotExtentPixels"/> is protected - the declaration belongs to the mark -
+    /// so this is the bridge the chart reads it through.
+    /// </summary>
+    /// <param name="channel">Channel an axis is being fitted for.</param>
+    internal float PlotExtentOn(Channel channel)
+    {
+        foreach (var covered in PlotExtentChannels)
+            if (covered == channel) return PlotExtentPixels;
+        return 0f;
+    }
 
     /// <summary>
     /// Override to contribute custom scale ranges.

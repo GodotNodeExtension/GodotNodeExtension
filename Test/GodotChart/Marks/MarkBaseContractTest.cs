@@ -730,10 +730,13 @@ public class MarkBaseContractTest
         chart.Encode(Channel.Y, "value");
         chart.Render();
 
-        // The single category sits at the horizontal centre; its value (10 of an auto-fitted 0..10)
-        // puts the point on the top edge of the plot.
+        // The single category sits at the horizontal centre; the value is looked up where the scale really
+        // puts it, because the fitted value axis no longer ends on the data (a point has a radius, so the fit
+        // keeps room for it - see AxisPaddingTest). The chart's own mapping is the answer, not a guess.
         var plot = chart.CurrentPlotArea!.Value;
-        var hit = chart.HitTest(new Vector2(plot.X + plot.Width / 2f, plot.Y));
+        AssertThat(chart.TryGetDomain(Channel.Y, out double yMin, out double yMax)).IsTrue();
+        var hit = chart.HitTest(new Vector2(plot.X + plot.Width / 2f,
+                                            (float)plot.MapY((10.0 - yMin) / (yMax - yMin))));
 
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.TooltipLines is { Count: 1 }).IsTrue();

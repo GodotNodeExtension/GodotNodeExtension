@@ -3,6 +3,7 @@ namespace GodotNodeExtension.Tests.GodotChart;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
@@ -94,6 +95,9 @@ public class ChartViewRenderIntegrationTest
             XField = c.XField,
             YField = c.YField,
             ColorField = c.ColorField,
+            // The size column matters to the kinds that read a magnitude (bubbles, hexbins, a field): without it
+            // the mark sees every row as worth 1, which for a field is a constant map.
+            SizeField = c.SizeField,
             Size = size,
         };
         ((SceneTree)Engine.GetMainLoop()).Root.AddChild(view);
@@ -354,7 +358,7 @@ public class ChartViewRenderIntegrationTest
                     continue;
                 }
 
-                var probe = new KindProbe(c, image, background, plot, problems);
+                var probe = new KindProbe(c, image, background, plot, problems, view.Chart);
                 string summary = c.Kind switch
                 {
                     ChartKind.Bar         => CheckBar(probe, c),
@@ -382,6 +386,10 @@ public class ChartViewRenderIntegrationTest
                     ChartKind.GeoArea     => CheckGeoArea(probe),
                     ChartKind.GeoBubble   => CheckGeoBubble(probe),
                     ChartKind.GeoFlow     => CheckGeoFlow(probe),
+                    ChartKind.GeoPath     => CheckGeoLines(probe, "path lines"),
+                    ChartKind.GeoHexbin   => CheckGeoShades(probe, "hexagon cells", 2),
+                    ChartKind.GeoFieldFill => CheckGeoShades(probe, "field ramp", 6),
+                    ChartKind.GeoContour  => CheckGeoLines(probe, "isolines"),
                     _ => Unprobed(probe),
                 };
                 report.Add($"{c.Label,-12} {summary}");
@@ -1223,12 +1231,18 @@ public class ChartViewRenderIntegrationTest
     {
         int categories = DistinctField(c, c.XField);
         float x = p.Plot.MapX(Band(0, categories));
-        float baseline = p.Plot.MapY(0);
+        // The stem starts at the data's zero, which is the plot's bottom edge only while the value domain ends
+        // there: a lollipop dot has a radius, so the fit keeps room for it and the zero line sits inside the
+        // plot (see KindProbe.ZeroLine).
+        float baseline = p.ZeroLine() ?? p.Plot.Y + p.Plot.Height;
 
         var stem = p.ContentRunsInColumn(x, p.Plot.Y + 2f, p.Plot.Y + p.Plot.Height - 1f, strong: true);
+        // What is painted below the zero line is the axis the stem stops at, not part of it.
+        stem.RemoveAll(run => run.Start > baseline);
         if (stem.Count != 1)
         {
-            p.Fail("lollipop stem", $"expected one stem at x={x:F0}, found {stem.Count} runs");
+            p.Fail("lollipop stem", $"expected one stem at x={x:F0}, found {stem.Count} runs " +
+                                    $"({string.Join(", ", stem.Select(r => $"y={r.Start}..{r.End}"))})");
             return $"stem runs {stem.Count}";
         }
 
@@ -1257,6 +1271,70 @@ public class ChartViewRenderIntegrationTest
     /// A geographic bubble chart: round marks at the coordinates the rows carry, so the middle band of the
     /// plot holds several separate blobs of content rather than one continuous area.
     /// </summary>
+    /// <summary>
+    /// A layer of lines - a path network, a set of isolines: the plot carries strokes that a scan line crosses
+    /// as separate runs, which is what tells a line layer from a filled one.
+    /// </summary>
+    private static string CheckGeoLines(KindProbe p, string what)
+    {
+        int most = 0;
+        float busiest = 0f;
+        foreach (float fraction in new[] { 0.35f, 0.5f, 0.65f })
+        {
+            float y = p.Plot.Y + (p.Plot.Height * fraction);
+            int runs = RunsAcross(p, y);
+            if (runs > most)
+            {
+                most = runs;
+                busiest = fraction;
+            }
+        }
+
+        if (most < 2)
+        {
+            p.Fail(what, $"a scan line crosses {most} run(s) of content");
+            return "no separate lines";
+        }
+        return $"{most} run(s) across the line at {busiest:P0} of the plot";
+    }
+
+    /// <summary>Cells or a ramp: the plot holds at least <paramref name="least"/> distinct strong colours.</summary>
+    private static string CheckGeoShades(KindProbe p, string what, int least)
+    {
+        var shades = new List<Color>();
+        foreach (float fraction in new[] { 0.3f, 0.5f, 0.7f })
+        {
+            float y = p.Plot.Y + (p.Plot.Height * fraction);
+            for (float x = p.Plot.X + 2f; x < p.Plot.X + p.Plot.Width - 2f; x += 2f)
+            {
+                if (!p.IsStrongAt(x, y)) continue;
+                var colour = p.At(x, y);
+                if (!shades.Contains(colour)) shades.Add(colour);
+            }
+        }
+
+        if (shades.Count < least)
+        {
+            p.Fail(what, $"the plot shows {shades.Count} distinct colour(s)");
+            return $"{shades.Count} colour(s)";
+        }
+        return $"{shades.Count} distinct colour(s) across the plot";
+    }
+
+    /// <summary>How many separate runs of content a horizontal scan line across the plot crosses.</summary>
+    private static int RunsAcross(KindProbe p, float y)
+    {
+        int runs = 0;
+        bool inside = false;
+        for (float x = p.Plot.X + 1f; x < p.Plot.X + p.Plot.Width - 1f; x += 1f)
+        {
+            bool content = p.IsStrongAt(x, y);
+            if (content && !inside) runs++;
+            inside = content;
+        }
+        return runs;
+    }
+
     private static string CheckGeoBubble(KindProbe p)
     {
         // Bubbles are small: instead of counting runs along one line, mark the cells of a coarse grid that hold
@@ -1360,17 +1438,37 @@ public class ChartViewRenderIntegrationTest
         private readonly Color _background;
         private readonly List<Color> _colours = new();
 
-        public KindProbe(ChartRenderCase c, Image image, Color background, PlotArea plot, List<string> problems)
+        public KindProbe(ChartRenderCase c, Image image, Color background, PlotArea plot, List<string> problems,
+                         Chart? chart)
         {
             _case = c;
             _image = image;
             _background = background;
             Plot = plot;
             Problems = problems;
+            Chart = chart;
         }
 
         public PlotArea Plot { get; }
         public List<string> Problems { get; }
+
+        /// <summary>The chart these pixels came from, for the probes that need a scale's own answer.</summary>
+        public Chart? Chart { get; }
+
+        /// <summary>
+        /// The plot row the value axis' data zero maps to, or null while the chart has no numeric value axis.
+        /// <para>
+        /// It used to be the plot's bottom edge by construction, because a fitted value axis started at zero
+        /// and ended on the data. A mark that draws a width outside its data position changes that: the fit
+        /// keeps room for the width (<c>Mark.PlotExtentPixels</c>, see <c>AxisPaddingTest</c>), so the zero
+        /// line moves <i>inside</i> the plot and a probe that assumed the bottom edge would measure the axis
+        /// underneath it as part of the mark.
+        /// </para>
+        /// </summary>
+        public float? ZeroLine()
+            => Chart is { } chart && chart.TryGetDomain(Channel.Y, out double min, out double max) && max > min
+                ? (float)Plot.MapY((0 - min) / (max - min))
+                : null;
 
         public int Width => _image.GetWidth();
         public int Height => _image.GetHeight();
@@ -1857,7 +1955,7 @@ public class ChartViewRenderIntegrationTest
                     problems.Add($"{c.Label}: before the resize the texture was {before}, want {ViewSize}");
                 if (after != ResizedViewSize)
                     problems.Add($"{c.Label}: after the resize the texture is {after}, want {ResizedViewSize}");
-                if (ratio < MinContentRatio)
+                if (ratio < c.MinInkRatio)
                     problems.Add($"{c.Label}: only {ratio:P2} of the resized surface is drawn");
 
                 report.Add($"{c.Label,-12} {before} → {after}, content {content,6} px = {ratio,6:P2}");

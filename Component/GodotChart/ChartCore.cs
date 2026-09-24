@@ -71,6 +71,14 @@ internal static class ChannelRoles
     internal static ReadOnlySpan<Channel> ValueAxisChannels => [Channel.Y, Channel.Y2];
 
     /// <summary>
+    /// Channels a chart draws along an axis: the position the plot is laid out across, the position it is laid
+    /// out up, and the secondary value axis. This is the set the axis framing passes work on (the mark extents
+    /// and the auto-scale padding in <c>Chart.Scales.cs</c>): a channel with an axis has ends that content can
+    /// sit on, while the size and opacity channels are magnitudes of an element drawn somewhere else.
+    /// </summary>
+    internal static ReadOnlySpan<Channel> AxisChannels => [Channel.X, Channel.Y, Channel.Y2];
+
+    /// <summary>
     /// Whether the automatically fitted domain of a channel keeps the zero baseline: the value and
     /// opacity axes do (0 value is the baseline, 0 opacity is invisible), while a numeric category axis
     /// (a sample index, a timestamp, a frequency) and the size channel do not - forcing zero would

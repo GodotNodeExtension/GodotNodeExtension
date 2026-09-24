@@ -333,7 +333,8 @@ public class SkiaCanvas2DBackend : Canvas2DBase
                 IsGpuBacked:        gpuBacked,
                 SupportsLineDash:   true,
                 SupportsImages:     true,
-                SupportsSurfaceCapture: true
+                SupportsSurfaceCapture: true,
+                SupportsPathClipping:   true
             );
             return _capabilities;
         }
@@ -844,6 +845,15 @@ public class SkiaCanvas2DBackend : Canvas2DBase
     public override void ClipRect(float x, float y, float w, float h)
     {
         ActiveCanvas?.ClipRect(new SKRect(x, y, x + w, y + h));
+    }
+
+    /// <inheritdoc />
+    public override void ClipPath(IPath2D path)
+    {
+        // Antialiased, unlike the rectangle: the whole point of a path clip is the edge it leaves, and a hard
+        // edge is what the caller was trying to get rid of.
+        if (path is SkiaPath2D skia) ActiveCanvas?.ClipPath(skia.SkPath, antialias: true);
+        else ReportForeignHandle();
     }
 
     /// <summary>

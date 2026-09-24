@@ -63,6 +63,19 @@ public sealed class GeoFlowMark : GeoMark
     /// <summary>Extra room around a curve, in pixels, within which a pointer counts as on it.</summary>
     public float HitTolerance { get; set; } = 4f;
 
+    /// <summary>
+    /// Whether the end of each curve carries an arrow head. A flow has a direction by definition - a route goes
+    /// from somewhere to somewhere - and the head is what says which way on a still picture. Turn it off for a
+    /// symmetric quantity (a link, a correlation) where an arrow would claim a direction the data does not have.
+    /// </summary>
+    public bool ShowArrowHead { get; set; } = true;
+
+    /// <summary>
+    /// Length of the arrow head as a multiple of the curve's width, so a thin route gets a small head and a fat
+    /// one a large head; never shorter than six pixels.
+    /// </summary>
+    public float ArrowHeadScale { get; set; } = 3f;
+
     /// <inheritdoc />
     public override void Render(MarkContext ctx)
     {
@@ -89,6 +102,17 @@ public sealed class GeoFlowMark : GeoMark
                  .SetAntiAlias(true)
                  .SetLineCap(LineCap.Round);
             ctx.Canvas.Stroke(path, paint);
+
+            if (!ShowArrowHead) continue;
+            var head = flow.ArrowHead(MathF.Max(6f, flow.Width * ArrowHeadScale));
+            if (head.Count < 3) continue;
+            // The head is filled with the curve's colour: it is the same flow, saying which way it runs.
+            var headPath = ShapePath(ctx);
+            headPath.MoveTo((float)head[0].X, (float)head[0].Y);
+            for (int i = 1; i < head.Count; i++) headPath.LineTo((float)head[i].X, (float)head[i].Y);
+            headPath.Close();
+            paint.SetColor(colour with { A = colour.A * opacity }).SetAntiAlias(true).SetOpacity(1f);
+            ctx.Canvas.Fill(headPath, paint);
         }
     }
 
@@ -138,7 +162,8 @@ public sealed class GeoFlowMark : GeoMark
     {
         int config = HashCode.Combine(
             HashCode.Combine(SourceLonField, SourceLatField, TargetLonField, TargetLatField),
-            HashCode.Combine(MinWidth, MaxWidth, Curvature, FlowColor, HitTolerance));
+            HashCode.Combine(MinWidth, MaxWidth, Curvature, FlowColor, HitTolerance,
+                              ShowArrowHead, ArrowHeadScale));
         if (config != _configHash)
         {
             _projection = default;
@@ -230,6 +255,30 @@ public sealed class GeoFlowMark : GeoMark
     private sealed record Flow(DataRow Row, int RowIndex, GeoPoint Start, GeoPoint End, GeoPoint Control,
                                float Width, Color Colour)
     {
+        /// <summary>
+        /// The three corners of the arrow head at the end of the curve, or an empty list when the two ends
+        /// coincide. The head points along the curve's own tangent there, not along the straight line between
+        /// the ends: on a strongly bent flow the two differ by a lot.
+        /// </summary>
+        public IReadOnlyList<GeoPoint> ArrowHead(float length)
+        {
+            var near = At(0.8);
+            double dx = End.X - near.X;
+            double dy = End.Y - near.Y;
+            double magnitude = Math.Sqrt((dx * dx) + (dy * dy));
+            if (!(magnitude > 0)) return [];
+
+            double ux = dx / magnitude;
+            double uy = dy / magnitude;
+            double half = length / 2.0;
+            return
+            [
+                End,
+                new GeoPoint(End.X - (ux * length) - (uy * half), End.Y - (uy * length) + (ux * half)),
+                new GeoPoint(End.X - (ux * length) + (uy * half), End.Y - (uy * length) - (ux * half)),
+            ];
+        }
+
         /// <summary>The point at <paramref name="t"/> along the quadratic curve (0 = start, 1 = end).</summary>
         public GeoPoint At(double t)
         {

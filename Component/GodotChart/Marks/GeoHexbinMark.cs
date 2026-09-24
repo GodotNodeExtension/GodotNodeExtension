@@ -1,0 +1,242 @@
+namespace GodotNodeExtension.Component.GodotChart;
+
+using System;
+using System.Collections.Generic;
+using Godot;
+
+/// <summary>
+/// Aggregates points into a hexagonal grid and shades each cell by what fell into it - the answer to "too many
+/// overlapping dots": the map shows density instead of a cloud.
+/// <para>
+/// The grid is built in the normalized world the frame projects into, so the hexagons are regular on screen
+/// whatever the frame does with latitude - the cells are a binning of the <i>picture</i>, not of the earth, and
+/// each cell's value is aggregated from the rows inside it (<see cref="Aggregate"/>). The position comes from
+/// the position channels (<see cref="Channel.X"/> longitude, <see cref="Channel.Y"/> latitude), the magnitude
+/// from <see cref="Channel.Size"/>, and the colour from <see cref="Channel.Color"/> read with the cell's
+/// aggregated value.
+/// </para>
+/// </summary>
+public sealed class GeoHexbinMark : GeoMark
+{
+    private ProjectionCache<HexLayer> _projection;
+    private int _configHash;
+
+    /// <summary>Sqrt(3), the spacing a pointy-top hexagon grid needs: both the binning and the cell centre use it.</summary>
+    private const double Sqrt3 = 1.7320508075688772;
+
+    /// <summary>The mark's hover look stays in the data layer, so a layer cache cannot take it.</summary>
+    public override bool InteractionStateInOverlay => false;
+
+    /// <inheritdoc />
+    public override GeoGeometrySource Source => GeoGeometrySource.Points;
+
+    /// <summary>Cell radius, as a fraction of the world's width (0.02 bins a 50 by 50 grid of hexagons).</summary>
+    public float Radius { get; set; } = 0.02f;
+
+    /// <summary>How the rows inside a cell are turned into one value.</summary>
+    public GeoHexbinAggregate Aggregate { get; set; } = GeoHexbinAggregate.Count;
+
+    /// <summary>Ring drawn around each cell; 0 draws none.</summary>
+    public float StrokeWidth { get; set; } = 1f;
+
+    /// <summary>Colour of a cell the colour scale cannot map or the mark has no scale for.</summary>
+    public Color FallbackColor { get; set; } = new(0.35f, 0.55f, 0.85f, 0.75f);
+
+    /// <inheritdoc />
+    public override void Render(MarkContext ctx)
+    {
+        var layer = Projected(ctx);
+        if (layer.Cells.Count == 0) return;
+
+        float animation = ComputeAnimProgress(ctx);
+        var paint = ShapePaint(ctx);
+
+        foreach (var cell in layer.Cells)
+        {
+            float opacity = Mathf.Clamp(cell.Opacity * animation, 0f, 1f);
+            if (opacity <= 0f) continue;
+
+            var shape = ShapePath(ctx);
+            var points = Hexagon(cell.Centre, cell.Radius);
+            shape.MoveTo(points[0].X, points[0].Y);
+            for (int i = 1; i < points.Length; i++) shape.LineTo(points[i].X, points[i].Y);
+            shape.Close();
+
+            paint.SetColor(cell.Fill).SetAntiAlias(true).SetOpacity(opacity);
+            ctx.Canvas.Fill(shape, paint);
+
+            if (StrokeWidth <= 0f) continue;
+            var ring = BrightenColor(cell.Fill, -0.25f);
+            paint.SetColor(ring with { A = ring.A * opacity })
+                 .SetStrokeWidth(StrokeWidth)
+                 .SetAntiAlias(true);
+            ctx.Canvas.Stroke(shape, paint);
+        }
+    }
+
+    /// <inheritdoc />
+    public override HitResult? HitTest(MarkContext ctx, Vector2 screenPos)
+    {
+        var layer = Projected(ctx);
+
+        for (int i = layer.Cells.Count - 1; i >= 0; i--)
+        {
+            var cell = layer.Cells[i];
+            float dx = screenPos.X - cell.Centre.X;
+            float dy = screenPos.Y - cell.Centre.Y;
+            // A hexagon is not a circle, but the difference is a sliver at the corners; a hit test may be kind.
+            if ((dx * dx) + (dy * dy) > cell.Radius * cell.Radius) continue;
+
+            return new HitResult
+            {
+                Hit = true,
+                RowIndex = -1,
+                ScreenX = cell.Centre.X,
+                ScreenY = cell.Centre.Y,
+                Label = $"{cell.Value:G6} ({cell.Count} row(s))",
+                ElementColor = cell.Fill,
+                MarkType = nameof(GeoHexbinMark),
+            };
+        }
+        return null;
+    }
+
+    /// <summary>The projected cells, built once per layout and once per change of the mark's own knobs.</summary>
+    private HexLayer Projected(MarkContext ctx)
+    {
+        int config = HashCode.Combine(
+            HashCode.Combine(Radius, Aggregate, StrokeWidth, FallbackColor),
+            HashCode.Combine(ctx.Scales.TryGet(Channel.Color)?.GetHashCode() ?? 0, ctx.Data.Count));
+        if (config != _configHash)
+        {
+            _projection = default;
+            _configHash = config;
+        }
+        return GetProjection(ctx, ref _projection, Build);
+    }
+
+    private HexLayer Build(MarkContext ctx)
+    {
+        if (ctx.GeoViewport is not { } viewport || ctx.Data.Count == 0 || !(Radius > 0f))
+            return new HexLayer([]);
+
+        // Bin in the normalized world: the hexagons come out regular on screen, which is what makes a hexbin
+        // readable (binning in degrees would stretch them with latitude).
+        var bins = new Dictionary<(int Q, int R), Bin>();
+        var scale = ctx.Scales.TryGet(Channel.Size);
+
+        foreach (var row in ctx.Data)
+        {
+            object? rawX = ResolveEncode(ctx, Channel.X, row);
+            object? rawY = ResolveEncode(ctx, YChannel, row);
+            if (rawX is null || rawY is null) continue;
+            double x = ToDouble(rawX, "longitude");
+            double y = ToDouble(rawY, "latitude");
+            if (!double.IsFinite(x) || !double.IsFinite(y)) continue;
+
+            var (u, v) = viewport.Frame.Normalize(x, y);
+            var (q, r) = HexOf(u, v, Radius);
+
+            if (!bins.TryGetValue((q, r), out var bin)) bin = new Bin(0.0, 0);
+            double value = 1.0;
+            if (Aggregate != GeoHexbinAggregate.Count && scale is not null
+                && ResolveEncode(ctx, Channel.Size, row) is { } size)
+            {
+                double mapped = scale.Map(size);
+                value = double.IsFinite(mapped) ? mapped : 0.0;
+            }
+            bins[(q, r)] = new Bin(bin.Sum + value, bin.Count + 1);
+        }
+
+        var colourScale = ctx.Scales.TryGet(Channel.Color) as IColorScale;
+        var cells = new List<Cell>(bins.Count);
+        foreach (var ((q, r), bin) in bins)
+        {
+            var (u, v) = CentreOf(q, r, Radius);
+            var (x, y) = viewport.Frame.Denormalize(u, v);
+            var centre = viewport.Project(x, y, ctx.Plot);
+            double value = Aggregate switch
+            {
+                GeoHexbinAggregate.Sum => bin.Sum,
+                GeoHexbinAggregate.Mean => bin.Count > 0 ? bin.Sum / bin.Count : 0.0,
+                _ => bin.Count,
+            };
+            var fill = colourScale?.MapColor(value) ?? FallbackColor;
+            cells.Add(new Cell(centre, (float)(Radius * viewport.WorldWidthPixels), value, bin.Count, fill));
+        }
+
+        return new HexLayer(cells);
+    }
+
+    /// <summary>
+    /// The hexagon a normalized point falls in, as axial coordinates. The grid is flat-topped: the point is
+    /// turned into cube coordinates, rounded to the nearest hexagon and turned back.
+    /// </summary>
+    private static (int Q, int R) HexOf(double u, double v, double radius)
+    {
+        double q = (((Sqrt3 / 3.0) * u) - (v / 3.0)) / radius;
+        double r = ((2.0 / 3.0) * v) / radius;
+        return Round(q, r);
+    }
+
+    /// <summary>The centre of a hexagon, in the normalized world.</summary>
+    private static (double U, double V) CentreOf(int q, int r, double radius)
+    {
+        return ((Sqrt3 * (q + (r / 2.0))) * radius, (1.5 * r) * radius);
+    }
+
+    /// <summary>Round a cube coordinate to the nearest hexagon (the classic hex rounding).</summary>
+    private static (int Q, int R) Round(double q, double r)
+    {
+        double s = -q - r;
+        int rq = (int)Math.Round(q);
+        int rr = (int)Math.Round(r);
+        int rs = (int)Math.Round(s);
+
+        double dq = Math.Abs(rq - q);
+        double dr = Math.Abs(rr - r);
+        double ds = Math.Abs(rs - s);
+        if (dq > dr && dq > ds) rq = -rr - rs;
+        else if (dr > ds) rr = -rq - rs;
+        return (rq, rr);
+    }
+
+    /// <summary>The six corners of a flat-topped hexagon around a screen centre.</summary>
+    private static Vector2[] Hexagon(Vector2 centre, float radius)
+    {
+        var points = new Vector2[6];
+        for (int i = 0; i < 6; i++)
+        {
+            float angle = Mathf.Pi / 3f * i;
+            points[i] = new Vector2(centre.X + (radius * Mathf.Cos(angle)),
+                                    centre.Y + (radius * Mathf.Sin(angle)));
+        }
+        return points;
+    }
+
+    /// <summary>What fell into one cell.</summary>
+    private readonly record struct Bin(double Sum, int Count);
+
+    /// <summary>One drawn cell: where it is, how big, and what it shows.</summary>
+    private sealed record Cell(Vector2 Centre, float Radius, double Value, int Count, Color Fill)
+    {
+        /// <summary>Opacity the cell is painted with; kept on the cell so the frame can fade it in.</summary>
+        public float Opacity { get; init; } = 1f;
+    }
+
+    /// <summary>Every projected cell of one layout.</summary>
+    private sealed record HexLayer(IReadOnlyList<Cell> Cells);
+}
+
+/// <summary>How a <see cref="GeoHexbinMark"/> turns the rows inside a cell into one value.</summary>
+public enum GeoHexbinAggregate
+{
+    /// <summary>How many rows fell in: the plain density map (the default).</summary>
+    Count,
+
+    /// <summary>The sum of the size channel of those rows.</summary>
+    Sum,
+
+    /// <summary>The mean of the size channel of those rows.</summary>
+    Mean,
+}

@@ -3,48 +3,65 @@
 [ext_resource type="Script" path="res://Example/GodotChart/ChartGeoDemo.cs" id="1_demo"]
 [ext_resource type="Script" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
 
-[node name="ChartGeoDemo" type="Control" node_paths=PackedStringArray("Choropleth", "BaseMap", "TwoStage")]
-anchor_right = 1.0
-anchor_bottom = 1.0
-custom_minimum_size = Vector2(900, 640)
-script = ExtResource("1_demo")
-Choropleth = NodePath("Layout/Columns/Choropleth/Map")
-BaseMap = NodePath("Layout/Columns/BaseMap/Map")
-TwoStage = NodePath("Layout/Columns/TwoStage/Map")
-
-[node name="Layout" type="MarginContainer" parent="."]
+[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours")]
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 theme_override_constants/margin_left = 8
 theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 8
+script = ExtResource("1_demo")
+Choropleth = NodePath("Scroll/Column/Choropleth/Map")
+BaseMap = NodePath("Scroll/Column/BaseMap/Map")
+Bubbles = NodePath("Scroll/Column/Bubbles/Map")
+Flows = NodePath("Scroll/Column/Flows/Map")
+Layers = NodePath("Scroll/Column/Layers/Map")
+HeatMap = NodePath("Scroll/Column/HeatMap/Map")
+Contours = NodePath("Scroll/Column/Contours/Map")
 
-[node name="Columns" type="HBoxContainer" parent="Layout"]
+[node name="Scroll" type="ScrollContainer" parent="."]
 layout_mode = 2
-theme_override_constants/separation = 10
+anchor_right = 1.0
+anchor_bottom = 1.0
+horizontal_scroll_mode = 0
 
-[node name="Choropleth" type="VBoxContainer" parent="Layout/Columns"]
+[node name="Column" type="VBoxContainer" parent="Scroll"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 4
+theme_override_constants/separation = 22
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Columns/Choropleth"]
+[node name="Header" type="RichTextLabel" parent="Scroll/Column"]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
-text = "[b]Choropleth[/b] · GeoAreaMark · geo-regions.geojson joined to a value table by name · SequentialColorScale"
+autowrap_mode = 3
+text = "[b]Geographic charts[/b] — five sections, all of them the same map file: [code]Assets/geo-us-mainland.geojson[/code], the [b]contiguous[/b] United States (48 states and the District of Columbia, from Natural Earth, public domain; Alaska, Hawaii and Puerto Rico are left out — a Mercator map draws them far from the mainland and larger than life, so they would decide the framing), read at runtime with [code]GeoJsonReader[/code] and never fetched from the network. A map takes [b]Ctrl+wheel[/b] to zoom and the [b]middle drag[/b] to pan (a plain wheel scrolls this page, as it should); double-click keeps its Cartesian meaning. Scroll down: each section explains what to look at, and every chart is a [b]ChartView[/b] node whose Kind, fields and rows are set right here in the scene. The values are approximate 2020 populations in millions, joined to the states by name — a page's own table meets a map file at [code]GeoDataJoiner[/code]."
 fit_content = true
 scroll_active = false
 
-[node name="Map" type="Control" parent="Layout/Columns/Choropleth"]
+[node name="Choropleth" type="VBoxContainer" parent="Scroll/Column"]
 layout_mode = 2
 size_flags_horizontal = 3
-size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Choropleth"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]1 · Choropleth — a value per region[/b]\n[i]GeoAreaMark[/i] · the map is the container, the data is the subject: each state is filled with the colour its row carries, on a [code]SequentialColorScale[/code] (the same mark with a categorical scale is L7Plot's \"area\"; the scale type is what decides). Look for the three big states in the darkest step, and for the District of Columbia next to them — one row, one region, no matter how small it is on screen."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/Choropleth"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
 mouse_filter = 1
 script = ExtResource("2_chart")
 Kind = 23
-Title = "Value by region"
+Title = "Population by state (millions)"
 XField = "category"
 YField = "value"
 ColorField = "value"
@@ -52,27 +69,28 @@ Legend = 1
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="BaseMap" type="VBoxContainer" parent="Layout/Columns"]
+[node name="BaseMap" type="VBoxContainer" parent="Scroll/Column"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 4
+theme_override_constants/separation = 6
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Columns/BaseMap"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/BaseMap"]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
-text = "[b]Base map[/b] · the same mark over the same features · Shade = false (outlines only, no legend)"
+autowrap_mode = 3
+text = "[b]2 · Geometry layer — the base map[/b]\nThe same mark, the same features, and one switch different: [code]Shade = false[/code] binds no colour at all, so the layer draws outlines only, no legend, no scale of its own. This is the picture the next two sections are drawn on — and it is why a geographic chart does not need a tile basemap to be readable: the data is the subject, the geometry is the container."
 fit_content = true
 scroll_active = false
 
-[node name="Map" type="Control" parent="Layout/Columns/BaseMap"]
+[node name="Map" type="Control" parent="Scroll/Column/BaseMap"]
+custom_minimum_size = Vector2(880, 420)
 layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
+size_flags_horizontal = 4
 mouse_filter = 1
 script = ExtResource("2_chart")
 Kind = 23
-Title = "Outlines only"
+Title = "The same map, outlines only"
 XField = "category"
 YField = "value"
 ColorField = ""
@@ -80,30 +98,153 @@ Legend = 4
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
 
-[node name="TwoStage" type="VBoxContainer" parent="Layout/Columns"]
+[node name="Bubbles" type="VBoxContainer" parent="Scroll/Column"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 4
+theme_override_constants/separation = 6
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Columns/TwoStage"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Bubbles"]
 custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
-text = "[b]Layers[/b] · the base map of the middle cell + GeoBubbleMark + GeoFlowMark · three data sets, one frame"
+autowrap_mode = 3
+text = "[b]3 · Bubbles, drawn on the base map — a coordinate per row[/b]\n[i]GeoBubbleMark[/i], added on top of the outline base map of section 2 · the position channels carry the coordinate itself ([code]X[/code] longitude, [code]Y[/code] latitude) and [code]Size[/code] the magnitude, exactly like a scatter chart over a pair of axes — but the axes are a map. The table has no geometry to join: twelve cities, twelve bubbles, and the view frames them on its own. Hover a bubble: the hit test runs on the same projected geometry that was drawn."
 fit_content = true
 scroll_active = false
 
-[node name="Map" type="Control" parent="Layout/Columns/TwoStage"]
+[node name="Map" type="Control" parent="Scroll/Column/Bubbles"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "Metro population (millions)"
+XField = "lon"
+YField = "lat"
+ColorField = "value"
+SizeField = "value"
+Legend = 1
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Flows" type="VBoxContainer" parent="Scroll/Column"]
 layout_mode = 2
 size_flags_horizontal = 3
-size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Flows"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]4 · Flows, drawn on the base map — two coordinates per row[/b]\n[i]GeoFlowMark[/i], added on top of the same base map · a route has a start and an end, so its four ends are fields ([code]start_lon[/code], [code]start_lat[/code], [code]end_lon[/code], [code]end_lat[/code]) rather than a position: the weight rides [code]Size[/code] for the width and [code]Color[/code] for the ink. The curve bulges away from the straight line by [code]Curvature[/code] times its length — which is what keeps a dozen routes over one map readable instead of one thick line — and the filled arrow head at its end shows the direction ([code]ShowArrowHead[/code], on by default; a symmetric quantity should turn it off, because an arrow would claim a direction the data does not have)."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/Flows"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "Routes by volume"
+XField = "start_lon"
+YField = "start_lat"
+ColorField = "value"
+SizeField = "value"
+Legend = 1
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Layers" type="VBoxContainer" parent="Scroll/Column"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Layers"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]5 · Three layers, one frame[/b]\nThe base map of section 2 with a bubble layer and a flow layer over it: three marks, three tables (the states from the map file, the cities and the routes from their own rows), one coordinate frame and one view. Marks paint in the order they were added — that is all \"layering\" is here — and a chart whose marks are all geographic draws no axes, no grid and no crosshair, which is what leaves the whole rectangle to the map."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/Layers"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
 mouse_filter = 1
 script = ExtResource("2_chart")
 Kind = 23
 Title = "Base map, bubbles and routes"
 XField = "category"
 YField = "value"
-ColorField = ""
+ColorField = "value"
+Legend = 4
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="HeatMap" type="VBoxContainer" parent="Scroll/Column"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/HeatMap"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]6 · A field over the map — January temperature[/b]
+[i]GeoFieldFillMark[/i] · the layer is a value for every point: the January mean 2 m air temperature at twenty-four US cities (ERA5 reanalysis via the Open-Meteo historical API, 2019-2023, CC BY 4.0 — Copernicus Climate Change Service / ECMWF), read at runtime and interpolated between the stations. The field is painted pixel by pixel, so the colour map is continuous and its edges are the field's own — the same layer draws a rainfall, pressure or density map. Field marks need a continuous space, which is why a chart of regions and a chart of a graph cannot use them. The states are drawn again as outlines [b]over[/b] the field - the same geometry, one layer up - because a translucent colour over thin borders leaves the borders barely there."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/HeatMap"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "January temperature (°C)"
+XField = "lon"
+YField = "lat"
+ColorField = "value"
+Legend = 4
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+[node name="Contours" type="VBoxContainer" parent="Scroll/Column"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/Contours"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]7 · The lines through the field — isotherms[/b]
+[i]GeoContourMark[/i] on the same temperature field · marching squares traces where the value is constant — here the −10, −5, 0, 5, 10 and 15 °C isotherms of a January map. The bands under them come from [code]GeoFieldFillMark[/code] and both read the [b]same[/b] field, so the colour map and its lines can never disagree. A hole in the field breaks a line instead of being crossed, and hovering a line reports its level. The map's borders are painted over the field and the lines over the borders, which is what a printed weather map does: the isolines are the subject."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/Contours"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "Isotherms"
+XField = "lon"
+YField = "lat"
+ColorField = "value"
 Legend = 4
 YAxisMinLimit = nan
 YAxisMaxLimit = nan

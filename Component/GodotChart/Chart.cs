@@ -62,6 +62,24 @@ public class AxisConfig
     public float? AutoScaleMargin { get; init; }
 
     /// <summary>
+    /// Keep the data off the ends of this axis, so the outermost element does not sit on the axis line: true
+    /// widens both ends of an automatically fitted numeric axis by <c>max(2% of the span, 4px in data units)</c>,
+    /// false (the default) leaves the domain on the data's exact range.
+    /// <para>
+    /// It is deliberately a <i>switch</i> and not a number: how much room a chart needs is decided by what it
+    /// draws - <see cref="Mark.PlotExtentPixels"/> is the declaration the fit reads for that, and a mark that
+    /// draws a width of its own (a dot, a bubble, a lollipop head, a milestone marker) gets it whether this is
+    /// on or off.
+    /// </para>
+    /// <para>
+    /// Not to be confused with <see cref="AutoScaleMargin"/>, which is a <i>band</i> the axis holds around the
+    /// data so its ticks stay put while a feed wobbles inside it. A margin is about the axis not moving, a
+    /// padding is about the data not touching the axis; a chart can ask for one, the other or both.
+    /// </para>
+    /// </summary>
+    public bool AutoScalePadding { get; init; }
+
+    /// <summary>
     /// Round the fitted domain out to a {1, 2, 5} x 10^n step, so the ticks and the grid change in jumps instead
     /// of drifting by a pixel every frame. Default false: the domain is exactly the data's range.
     /// </summary>
@@ -803,6 +821,19 @@ public partial class Chart : IDisposable
     }
 
     // ── Axis configuration ────────────────────────────────────
+
+    /// <summary>
+    /// Keep the data off the ends of <i>every</i> automatically fitted axis - the X axis included, which
+    /// <see cref="AxisConfig.AutoScaleMargin"/> never reached (it only ever reached the value axes).
+    /// <para>
+    /// One switch for the whole chart: true widens both ends of each fitted numeric axis by
+    /// <c>max(2% of its span, 4px in data units)</c>. A per-axis
+    /// <see cref="AxisConfig.AutoScalePadding"/> is read next to it - either one turns an axis' padding on -
+    /// and a mark that draws a width of its own is widened regardless of both (see
+    /// <see cref="Mark.PlotExtentPixels"/>). False (the default) is the exact range of the data.
+    /// </para>
+    /// </summary>
+    public bool AutoScalePadding { get; set; }
 
     /// <summary>
     /// Configure the X axis (title, description, tooltip).

@@ -61,6 +61,7 @@ public partial class ChartView : Control
 | `XAxisRange` / `YAxisRange` | `Vector2` | `(0, 0)` | 锁定该轴的 `(最小值, 最大值)` 范围；`(0, 0)` 表示按数据拟合。只对数值轴生效——类目轴会忽略它 |
 | `YAxisAutoScaleMargin` | `float` | `0` | 自动拟合时保留的域宽边距比例，小幅波动不再重拟合（`0` 表示数据一出域就重拟合） |
 | `YAxisNiceDomain` | `bool` | `false` | 把自动拟合出的域向外扩整到 `{1, 2, 5} x 10^n` 台阶 |
+| `AutoScalePadding` | `bool` | `false` | 让拟合出的轴两端留出余量，**数据**不贴轴线。在数据位置之外还要画出宽度的 mark（气泡、棒棒糖圆点、里程碑标记）无论开关如何都会得到这份余量；没有宽度的折线则只在这个开关打开时才有。与 `YAxisAutoScaleMargin` 不同：那个防的是*刻度*抖动 |
 | `YAxisMinLimit` / `YAxisMaxLimit` | `float` | `NaN` | 只钉住 Y 轴的一端（`NaN` 表示自由），另一端仍跟随数据 |
 | `SizeRange` | `Vector2` | `(0, 0)` | 尺寸通道的 `(最小, 最大)` 半径像素；`(0, 0)` 用 `PointSizeMin`…`PointSizeMin + PointSizeRange` |
 | `OpacityRange` | `Vector2` | `(0, 0)` | 透明度通道的 `(最小, 最大)`；`(0, 0)` 映射到完整 `0…1` |
@@ -189,6 +190,7 @@ view.SectionDashed = false;             // 实线（默认虚线）
 | `TickLabelSpacing` | `float?` | `null` | 该轴两个刻度标签之间的像素距离；`null` 用自动间距（X 轴取 `ChartTheme.TickLabelSpacing`，Y 轴取标签行高） |
 | `AutoScaleMargin` | `float?` | `null` | 粘性自动缩放的边距；数据在边距内时域不动 |
 | `NiceDomain` | `bool` | `false` | 拟合后把域扩到 {1, 2, 5}×10ⁿ 台阶 |
+| `AutoScalePadding` | `bool` | `false` | 图表级开关的按轴形式：`true` 表示这条轴上的数据不贴轴线（余量由代码算，没有数值可填） |
 | `MinLimit` / `MaxLimit` | `double?` | `null` | 只钉一端、另一端继续自动拟合 |
 
 ## Chart (主入口)
@@ -1725,6 +1727,7 @@ public interface ICanvas2D : IDisposable
     void Scale(float sx, float sy);
     void Rotate(float angle);
     void ClipRect(float x, float y, float w, float h);
+    void ClipPath(IPath2D path);         // 裁剪到任意形状，而不只是矩形
 
     void Tick();
     TextMetrics MeasureText(string text, FontSettings font);

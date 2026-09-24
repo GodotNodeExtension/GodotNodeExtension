@@ -8,45 +8,53 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 custom_minimum_size = Vector2(900, 640)
 script = ExtResource("1_demo")
-View = NodePath("Layout/Column/Columns/Left/View")
-Readout = NodePath("Layout/Column/Columns/Right/Readout")
+View = NodePath("Scroll/Layout/Column/Columns/Left/View")
+Readout = NodePath("Scroll/Layout/Column/Columns/Right/Readout")
 
-[node name="Layout" type="MarginContainer" parent="."]
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 0
+[node name="Layout" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/margin_left = 8
 theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 8
 
-[node name="Column" type="VBoxContainer" parent="Layout"]
+[node name="Column" type="VBoxContainer" parent="Scroll/Layout"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Header" type="RichTextLabel" parent="Layout/Column"]
+[node name="Header" type="RichTextLabel" parent="Scroll/Layout/Column"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
 fit_content = true
 scroll_active = false
 autowrap_mode = 3
-text = "[b][font_size=19]Layout and sizes (code)[/font_size][/b]\n[color=#93a1b5]One [b]ChartView[/b] node on the left, the numbers it lays itself out with on the right. Nothing here is estimated by the page: the minimum comes from [code]Chart.MinimumSize[/code] (title row + legend + X axis label row + axis title row + Y label column, plus [code]Chart.MinimumPlotSize[/code]), the rectangle the plot really got from [code]Chart.CurrentPlotArea[/code], and the node's own size from the layout around it. Press a key and the same numbers are read back three frames later, so every line - and the [b]Δ[/b] line under them - is a measurement.[/color]"
+text = "Layout budget: every number on the right is measured from the public API, never estimated. Press [b]T[/b] / [b]L[/b] / [b]A[/b] / [b]Y[/b] / [b]F[/b] / [b]M[/b] and [b]R[/b] / [b]S[/b] / [b]N[/b] / [b]P[/b] / [b]V[/b] / [b]W[/b] — each key moves one reservation, and the readout reports the Δ it caused."
 
-[node name="HeaderRule" type="HSeparator" parent="Layout/Column"]
+[node name="HeaderRule" type="HSeparator" parent="Scroll/Layout/Column"]
 layout_mode = 2
 
-[node name="Columns" type="HBoxContainer" parent="Layout/Column"]
+[node name="Columns" type="HBoxContainer" parent="Scroll/Layout/Column"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 8
 
-[node name="Left" type="VBoxContainer" parent="Layout/Column/Columns"]
+[node name="Left" type="VBoxContainer" parent="Scroll/Layout/Column/Columns"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Columns/Left"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Columns/Left"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -55,8 +63,9 @@ scroll_active = false
 autowrap_mode = 3
 text = "[b]A single ChartView node[/b] · Line · 12 rows · 2 series · the scene holds the node, its kind, its fields, its axes and the table; the script holds the keys, the theme and the readout"
 
-[node name="View" type="Control" parent="Layout/Column/Columns/Left"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Columns/Left"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 480)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 script = ExtResource("2_chart")
@@ -121,13 +130,13 @@ Rows = Array[Dictionary]([{
 "value": 169
 }])
 
-[node name="Right" type="VBoxContainer" parent="Layout/Column/Columns"]
+[node name="Right" type="VBoxContainer" parent="Scroll/Layout/Column/Columns"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 4
 
-[node name="ReadoutCaption" type="RichTextLabel" parent="Layout/Column/Columns/Right"]
+[node name="ReadoutCaption" type="RichTextLabel" parent="Scroll/Layout/Column/Columns/Right"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -136,7 +145,7 @@ scroll_active = false
 autowrap_mode = 3
 text = "[b]Readout[/b] · every figure below is quoted from Chart.MinimumSize, Chart.MinimumPlotSize, Chart.CurrentPlotArea, the chart's padding, the theme's own reservations and the node's Size"
 
-[node name="Readout" type="RichTextLabel" parent="Layout/Column/Columns/Right"]
+[node name="Readout" type="RichTextLabel" parent="Scroll/Layout/Column/Columns/Right"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -144,7 +153,7 @@ bbcode_enabled = true
 autowrap_mode = 3
 text = "measuring..."
 
-[node name="Keys" type="RichTextLabel" parent="Layout/Column"]
+[node name="Keys" type="RichTextLabel" parent="Scroll/Layout/Column"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true

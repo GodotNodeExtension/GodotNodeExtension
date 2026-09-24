@@ -140,6 +140,17 @@ public class GeoFlowMarkTest
         AssertThat(canvas.StrokeWidths.All(w => w == 3f)).IsTrue();
     }
 
+    [TestCase]
+    public void TheArrowHeadIsFilledAtTheEndOfEachCurve()
+    {
+        var (_, withArrow) = Draw(new GeoFlowMark { ShowArrowHead = true }, Routes());
+        var (_, without) = Draw(new GeoFlowMark { ShowArrowHead = false }, Routes());
+
+        // One filled head per curve: the same table with the heads off fills three fewer shapes (the comparison
+        // cancels whatever a frame always fills, which is what the baseline in Draw is for).
+        AssertThat(withArrow.FillCount - without.FillCount).IsEqual(3);
+    }
+
     // ── Shape and hit testing ──────────────────────────────────────────────
 
     [TestCase]

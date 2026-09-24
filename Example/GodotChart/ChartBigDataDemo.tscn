@@ -8,22 +8,30 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 custom_minimum_size = Vector2(900, 640)
 script = ExtResource("1_demo")
-Chart = NodePath("Layout/Column/Cell/Chart")
-Readout = NodePath("Layout/Column/Readout")
+Chart = NodePath("Scroll/Layout/Column/Cell/Chart")
+Readout = NodePath("Scroll/Layout/Column/Readout")
 
-[node name="Layout" type="MarginContainer" parent="."]
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 0
+[node name="Layout" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/margin_left = 8
 theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 8
 
-[node name="Column" type="VBoxContainer" parent="Layout"]
+[node name="Column" type="VBoxContainer" parent="Scroll/Layout"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Header" type="RichTextLabel" parent="Layout/Column"]
+[node name="Header" type="RichTextLabel" parent="Scroll/Layout/Column"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -32,15 +40,15 @@ scroll_active = false
 autowrap_mode = 3
 text = "[b][font_size=19]A real data set, 1296 points[/font_size][/b]\n[color=#93a1b5]World Bank [code]SP.POP.GROW[/code] (population growth, annual %), 24 countries, every year from 1970 to 2023, loaded from a CSV with [code]SetCsv[/code]. One series per country, one colour per series. [b]Wheel[/b] zooms the X axis around the pointer, [b]drag[/b] pans it and a [b]double click[/b] resets - a click on a [b]legend[/b] entry hides or shows that country. The Y axis shows percent, so the series are comparable across countries of very different size.[/color]"
 
-[node name="HeaderRule" type="HSeparator" parent="Layout/Column"]
+[node name="HeaderRule" type="HSeparator" parent="Scroll/Layout/Column"]
 layout_mode = 2
 
-[node name="Cell" type="VBoxContainer" parent="Layout/Column"]
+[node name="Cell" type="VBoxContainer" parent="Scroll/Layout/Column"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Cell"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Cell"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -49,8 +57,9 @@ scroll_active = false
 autowrap_mode = 3
 text = "[b]LineMark[/b] · ColorField = country (24 series) · ZoomMode = X (wheel + drag + double-click reset) · legend click toggles a series · [b]SectionMark[/b] = the dashed 0 % reference line · [b]LayeredRendering[/b] = hover redraws only the overlay\n[b]Exports[/b]  D Decimate (Auto → Off → On) · Z ZoomFactor 1.1 → 1.5 → 2.0 · B PanButton Left → Middle → Right · X ResetZoomOnDoubleClick on/off"
 
-[node name="Chart" type="Control" parent="Layout/Column/Cell"]
+[node name="Chart" type="Control" parent="Scroll/Layout/Column/Cell"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 480)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 script = ExtResource("2_chart")
@@ -71,7 +80,7 @@ LayeredRendering = true
 SectionColor = Color(1, 0.78, 0.35, 0.9)
 SectionLabelFormat = "0 % (no growth)"
 
-[node name="Readout" type="RichTextLabel" parent="Layout/Column"]
+[node name="Readout" type="RichTextLabel" parent="Scroll/Layout/Column"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true

@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://cu0bd8u1gc4jg"
+
+[deps]
+
+files=["res://Example/GodotChart/Assets/us-january-temperature. in degrees Celsius.translation", "res://Example/GodotChart/Assets/us-january-temperature. at twenty.translation"]
+
+source_file="res://Example/GodotChart/Assets/us-january-temperature.csv"
+dest_files=["res://Example/GodotChart/Assets/us-january-temperature. in degrees Celsius.translation", "res://Example/GodotChart/Assets/us-january-temperature. at twenty.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

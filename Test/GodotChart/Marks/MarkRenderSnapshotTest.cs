@@ -57,12 +57,22 @@ public class MarkRenderSnapshotTest
     /// does for the interval, box, candlestick, funnel, heatmap, timeline and treemap marks (the theme reached
     /// every square mark except this one). Same cells, only a rounder corner.
     /// </para>
+    /// <para>
+    /// Re-recorded for the three marks that draw a width <i>outside</i> their data position (a point's radius,
+    /// a lollipop's head, a milestone's marker): the fit now keeps room for it
+    /// (<c>Mark.PlotExtentPixels</c> - see <c>AxisPaddingTest</c>), so their value axis is wider than the data
+    /// and the recorded coordinates moved with it - <c>PointMark</c> on both axes, <c>LollipopMark</c> and
+    /// <c>MilestoneMark</c> on the one their axis has. Nothing is drawn differently: the same dot, head and
+    /// marker, at the position the wider domain puts them. Every other case is unchanged, which is the point -
+    /// a mark that stays inside its slot (a bar, a cell, a band) has nothing to make room for, and a line
+    /// stroked along the data has no width of its own (its hover marker is not part of the picture).
+    /// </para>
     /// </summary>
     private static readonly Dictionary<string, string> Expected = new()
 {
         ["IntervalMark"] = "D3E61228336B505F",
         ["LineMark"] = "F662208BCF0D8372",
-        ["PointMark"] = "9B851C59AA6005B4",
+        ["PointMark"] = "1107AF8F21E49983",
         ["PieMark"] = "2FB16388561A788E",
         ["RadarMark"] = "D8969055674A38F2",
         ["ViolinMark"] = "52F370BCF0109A2A",
@@ -74,16 +84,16 @@ public class MarkRenderSnapshotTest
         ["SunburstMark"] = "8CD462FD0B21F0C5",
         ["TreemapMark"] = "ACBEAD55F1CDC170",
         ["TimelineMark"] = "3273D2A642AC4F63",
-        ["LollipopMark"] = "8CE87EF5AA764C7F",
+        ["LollipopMark"] = "50B9E8B8A9DAB1E2",
         ["RangeAreaMark"] = "EBCB1765B10C81D7",
         ["BoxMark"] = "8529B3F7CBBD2D4D",
         ["CandlestickMark"] = "3E7B562D38627F33",
         ["HeatmapMark"] = "FA6F2FC3794C11D1",
-        ["MilestoneMark"] = "5AEF214ED028D18E",
+        ["MilestoneMark"] = "87DA6C25AE189383",
         // An annotation mark: the reference lines and the band it draws from its levels.
         ["SectionMark"] = "C52FFB5630D326B7",
         ["GeoBubbleMark"] = "68ADCACF21223029",
-        ["GeoFlowMark"] = "F21459CEAA53263E",
+        ["GeoFlowMark"] = "1F1779FF3DA17E70",
         ["GeoAreaMark"] = "7026907D9F6A1B43",
     };
 

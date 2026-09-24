@@ -2,7 +2,7 @@
 
 # Chart Types
 
-GodotChart supports 25 chart kinds (`ChartKind`) backed by 23 `Mark` classes (the annotation mark
+GodotChart supports 29 chart kinds (`ChartKind`) backed by 27 `Mark` classes (the annotation mark
 `SectionMark` is the 21st subclass and backs no kind), grouped below by
 coordinate system. The last group holds the waffle, which is a **Cartesian** mark that only turns the axes
 off (`UsesAxes => false`) - it is listed separately because it draws a grid instead of a scale. This guide
@@ -45,6 +45,10 @@ they can be renamed through the matching property, not through a channel.
 | Geographic areas (`GeoAreaMark`) | one region (or one grid cell) | the region's key field + `Color` value |
 | Geographic bubbles (`GeoBubbleMark`) | one bubble at a coordinate | `X` longitude, `Y` latitude, `Size`, `Color` |
 | Geographic flows (`GeoFlowMark`) | one curve between two coordinates | `start_lon` `start_lat` `end_lon` `end_lat` + `Size`, `Color` |
+| Geographic paths (`GeoPathMark`) | one line of the geometry (roads, rivers, borders) | the line's key field + `Color`, `Size` |
+| Geographic hexbins (`GeoHexbinMark`) | one hexagonal grid cell over the points | `X` longitude, `Y` latitude, `Size`, `Color` |
+| A geographic field (`GeoFieldFillMark`) | a value for every point of the map | `X` longitude, `Y` latitude, `Size` as the value |
+| Geographic isolines (`GeoContourMark`) | one level of the same field | `X` longitude, `Y` latitude, `Size` as the value |
 
 ---
 
@@ -1074,7 +1078,33 @@ so a table with no coordinates still draws a map.
 the four ends are the fields `start_lon` `start_lat` `end_lon` `end_lat` (renameable), the weight rides `Size`
 and `Color`, and the curve bulges away from the straight line by `Curvature` times its length, which is what
 keeps a dozen routes over one map readable instead of one thick line. A row with a broken end is skipped on its
-own. Like every geographic mark, its layer is hit-tested through the same projected geometry it drew.
+own, and the filled arrow head at the end of each curve says which way it runs (turn it off with
+`ShowArrowHead = false` for a symmetric quantity, where an arrow would claim a direction the data does not have). Like every geographic mark, its layer is hit-tested through the same projected geometry it drew.
+
+**Lines are a layer of their own.** `GeoPathMark` strokes the `LineString` parts of the features handed to it
+- roads, rivers, borders, routes - joined to the rows by `RowField` the way `GeoAreaMark` joins its regions. It
+is the line counterpart of the area mark in both directions: with a colour channel bound it is a data layer
+(each line coloured and widened by the row that joins to it), and with none it is the geometry layer a bubble or
+flow layer sits on. A `ChartView` of kind `GeoPath` with no geometry falls back the same way the area kind does,
+drawing one closed outline per category of the X field.
+
+**Hexagons answer "where is the data dense".** `GeoHexbinMark` bins the rows into a hexagonal grid and shades
+each cell by what fell in it, which is what a cloud of overlapping dots cannot say. The grid is built in the
+projected world, so the cells come out regular on screen whatever the frame does with latitude - they bin the
+*picture*, not the earth - and `Aggregate` (`Count` or `Mean`) decides what a cell's value is. `Radius` is the
+cell size as a fraction of the world's width.
+
+**A field is a value for every point.** `GeoFieldFillMark` paints a scalar field - a value defined everywhere -
+as a continuous colour ramp, and `GeoContourMark` strokes the level lines through the same field with marching
+squares. Hand the mark a field (`Field`: a `RasterField` of a model's grid, a `ScatterField` of stations) or let
+it build one from the rows: the position channels are the coordinates, `Size` is the value, and `Accumulate`
+picks the reading - interpolated between the stations (the default) or summed through a kernel of `Bandwidth`
+into a density. `Levels` on the contour mark is the set of values to trace (five evenly spaced ones when it is
+left empty), `Resolution` is the sampling grid both marks read the field on, and `ClipFeatures` confines the
+painting to a geometry - the land, for a weather map - with a vector clip where the backend has one. A page that
+would rather have the GPU paint the field hands the mark a `GodotFieldRasterizer` (see
+[Advanced Features](advanced.md#shader-rendered-fields)): the ramp then comes from a `Gradient`, and setting its
+interpolation mode to `Constant` turns the same field into the flat bands of a printed weather map.
 
 **Two layers, one mark.** With a colour channel bound the mark is the data layer. With `Shade = false` it draws
 outlines only - no fill, no legend entry - which is the base map a bubble or flow layer is laid on. The geographic demo page (`Example/GodotChart/ChartGeoDemo.tscn`) draws exactly that: one GeoJSON file,

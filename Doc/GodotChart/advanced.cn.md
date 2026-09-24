@@ -788,7 +788,41 @@ using (canvas.SaveScope())
     canvas.DrawRect(0, 0, 50, 50, paint);
 }
 // transforms auto-restored
+
+// 裁剪同样是「已保存的状态」，随作用域结束而消失。ClipRect 取矩形，ClipPath 取任意形状（含洞）——
+// 场被限制在陆地内就是靠裁剪到地图自身的轮廓，这让它的边缘在任何缩放下都是矢量边。
+using (canvas.SaveScope())
+{
+    using var clip = canvas.CreatePath().Circle(100, 100, 60);
+    canvas.ClipPath(clip);
+    canvas.DrawRect(0, 0, 200, 200, paint);
+}
 ```
+
+---
+
+### 着色器渲染的场
+
+场的 mark 默认在 CPU 上逐像素读场；把一个 `GodotFieldRasterizer` 交给它，这个节点就用随组件发布的着色器把场渲染成纹理
+（色带与放大都由 GPU 做），mark 再像画普通图片一样把这张纹理画出来 —— 逐像素的活就此离开 CPU。
+
+```csharp compile
+var ramp = new Gradient();
+ramp.SetColor(0, Colors.Blue);
+ramp.SetColor(1, Colors.Red);
+
+var rasteriser = new GodotFieldRasterizer { Ramp = ramp, Resolution = 256 };
+IScalarField field = null!;                 // 模式数据用 RasterField，站点数据用 ScatterField
+rasteriser.SetField(field);
+
+var fill = new GeoFieldFillMark { Field = field, Rasterizer = rasteriser };
+chart.Mark(fill);
+```
+
+观感由这条渐变决定：`Linear` 画连续色带，`Constant` 画印刷气象图那种**分级色块** —— 后者若在 CPU 上做，只能把色块边界
+当多边形逐条追出来。`Resolution` 是场自身的细节（纹理由 GPU 放大，不必等于它被画出来的尺寸）；本来就是网格的场（`RasterField`）改成按
+**它自己的**分辨率上传，一个采样一个 texel，于是滤波器在它们之间读出来的值与场自身的双线性读数一致。场没有值的采样点
+输出为透明，所以洞下面的地图仍然可见。不能跑着色器的设备会让 `IsAvailable` 为 false，mark 就退回自己光栅化。
 
 ---
 

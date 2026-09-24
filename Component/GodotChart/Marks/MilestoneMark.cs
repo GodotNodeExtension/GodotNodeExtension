@@ -33,6 +33,19 @@ public class MilestoneMark : Mark
     /// <summary>Marker radius in pixels.</summary>
     public float MarkerRadius { get; set; } = 6f;
 
+    /// <summary>
+    /// The marker's radius, and only sideways: the marker sits in its lane (its Y comes from the lane scale,
+    /// not from a value, see <c>Place</c>), so it never reaches out of its own row - and a lane axis is a
+    /// category axis, which has no ends to widen anyway.
+    /// </summary>
+    protected override float PlotExtentPixels => MarkerRadius;
+
+    /// <summary>The channels <see cref="PlotExtentPixels"/> covers; see <see cref="PlotExtentPixels"/>.</summary>
+    private static readonly Channel[] AlongTheEventAxis = [Channel.X];
+
+    /// <inheritdoc />
+    protected override Channel[] PlotExtentChannels => AlongTheEventAxis;
+
     /// <summary>Symbol used when the Shape channel is not encoded.</summary>
     public ShapeKind MarkerShape { get; set; } = ShapeKind.Circle;
 

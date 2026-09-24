@@ -227,6 +227,10 @@ public partial class ChartViewTest
         (ChartKind.GeoArea, typeof(GeoAreaMark)),
         (ChartKind.GeoBubble, typeof(GeoBubbleMark)),
         (ChartKind.GeoFlow, typeof(GeoFlowMark)),
+        (ChartKind.GeoPath, typeof(GeoPathMark)),
+        (ChartKind.GeoHexbin, typeof(GeoHexbinMark)),
+        (ChartKind.GeoFieldFill, typeof(GeoFieldFillMark)),
+        (ChartKind.GeoContour, typeof(GeoContourMark)),
     ];
 
     [TestCase]
@@ -1772,6 +1776,7 @@ public partial class ChartViewTest
             ("YAxisTickSpacing", () => view.YAxisTickSpacing = 90f),
             ("YAxisAutoScaleMargin", () => view.YAxisAutoScaleMargin = 0.2f),
             ("YAxisNiceDomain", () => view.YAxisNiceDomain = true),
+            ("AutoScalePadding", () => view.AutoScalePadding = true),
             ("YAxisMinLimit", () => view.YAxisMinLimit = 0f),
             ("YAxisMaxLimit", () => view.YAxisMaxLimit = 50f),
             ("SectionLevels", () => view.SectionLevels = [15f]),
