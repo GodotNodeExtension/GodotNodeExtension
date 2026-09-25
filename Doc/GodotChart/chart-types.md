@@ -1102,9 +1102,12 @@ it build one from the rows: the position channels are the coordinates, `Size` is
 picks the reading - interpolated between the stations (the default) or summed through a kernel of `Bandwidth`
 into a density. `Levels` on the contour mark is the set of values to trace (five evenly spaced ones when it is
 left empty), `Resolution` is the sampling grid both marks read the field on, and `ClipFeatures` confines the
-painting to a geometry - the land, for a weather map - with a vector clip where the backend has one. Bands that are **geometry** come from `GeoFieldBandMark`: for every break it fills the region the level line
-encloses, from the lowest break upwards, so a class boundary is a vector edge - and drawing the same values with
-`GeoContourMark` puts a line exactly on it. A page that would rather have the GPU paint the field hands the mark a
+painting to a geometry - the land, for a weather map - with a vector clip where the backend has one.
+`GeoFieldBandMark` fills the same field in **classes** - one flat colour per class - as geometry: with
+`Style = Cells` (the default) it paints the field's own grid, one square per reading, which is the blocky look of a
+gridded map, its steps being the data's own resolution and a cell with no value left unpainted; with
+`Style = Regions` it fills the smooth region each class's level line encloses, so drawing the same values with
+`GeoContourMark` puts a line exactly on a class boundary. A page that would rather have the GPU paint the field hands the mark a
 `GodotFieldRasterizer` (see
 [Advanced Features](advanced.md#shader-rendered-fields)): the ramp then comes from a `Gradient`, and setting its
 interpolation mode to `Constant` turns the same field into the flat bands of a printed weather map.

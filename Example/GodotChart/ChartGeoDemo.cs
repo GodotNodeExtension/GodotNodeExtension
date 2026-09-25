@@ -146,16 +146,17 @@ public partial class ChartGeoDemo : Control
         AddLayer(Layers, LayerBubbles(), xField: "lon", yField: "lat");
         AddLayer(Layers, LayerFlows(), xField: null, yField: null);
 
-        // A banded weather map: the same field as sections 6 and 7, in classes - the colour changes at the
-        // isotherms, so the bands and the lines agree by construction.
+        // A banded weather map: the same field as sections 6 and 7, cut into classes. The map is the field's own
+        // grid - one quarter-degree cell per reading, painted with the colour of the class it falls in - which is
+        // how a gridded map is drawn: the cells are the samples, and nothing is invented between them. The
+        // isotherms drawn over them name the classes; the cells step where those lines run.
         WhenVisible(Banded, () =>
         {
             var field = JanuaryField;
 
-            // The bands are geometry: each class is the region its lower break encloses, filled as a path - so an
-            // edge between two classes is a vector edge and stays one at any zoom.
+            // One class is one path, filled as the cells that carry it, and the states clip holds it on the land.
             // The legend of a banded map is one swatch per class, not a smooth bar: the colours are classes, so
-            // the scale is categorical, and the mark reads the same scale for the bands it paints.
+            // the scale is categorical, and the mark reads the same scale for the classes it paints.
             Banded.Legend = LegendPosition.Bottom;
             Banded.ConfigureChart = chart => chart.Scale(Channel.Color, ClassScale());
             AddLayer(Banded, new GeoFieldBandMark
@@ -163,7 +164,6 @@ public partial class ChartGeoDemo : Control
                          Field = field,
                          Breaks = Isotherms(),
                          ClipFeatures = _states,
-                         Resolution = 256,
                      },
                      xField: null, yField: null);
             // The borders over the bands, then the isotherms that name the boundaries.
