@@ -154,6 +154,9 @@ ChartTheme 有 107 个 `[Export]` 属性，分在 25 个 `[ExportGroup]` 里。�
 图例文字用主题字体（`ChartTheme.LabelFontSize` / `Family` / `Font`）测量，所以改字号时量宽与行高会一起
 变化，不会互相重叠。
 
+**连续**色阶（`SequentialColorScale` / `DivergingColorScale`，也就是场或分级色带用的那种）没有分类可列，所以它的图例
+画成**色带本身 + 两端标值**，随图例位置摆放；分类色阶（每个系列一个颜色）照旧画「色块 + 标签」的列表，两者的配置共用同一套。
+
 #### Polar / Segment — 极坐标
 
 | 属性 | 类型 | 默认值 | 说明 |

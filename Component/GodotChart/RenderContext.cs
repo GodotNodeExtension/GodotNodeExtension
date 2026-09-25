@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
@@ -103,6 +104,12 @@ public class RenderContext
     public ICategoricalColorScale? ColorScale { get; internal set; }
 
     /// <summary>
+    /// The continuous colour scale of this frame, or null when the chart colours by category. A legend draws one
+    /// of the two: the ramp with its ends labelled, or the list of category swatches.
+    /// </summary>
+    public IContinuousColorScale? ColorRamp { get; internal set; }
+
+    /// <summary>
     /// The plot area before <see cref="Chart.PlotAspectRatio"/> shaped the content: the rectangle the
     /// decorations (title, legend, axis labels and their titles) are laid out against, while
     /// <see cref="Plot"/> is the box the marks and the grid were given. The two are the same rectangle while
@@ -158,14 +165,25 @@ public readonly record struct LegendItemLayout(
 /// <param name="Items">The positioned items, in domain order.</param>
 /// <param name="Width">Width of the widest row (a horizontal legend) or of the column (a vertical one).</param>
 /// <param name="Height">Total height of the rows.</param>
+/// <param name="RampBar">
+/// For the legend of a continuous scale: the rectangle its ramp is drawn in, or null for a legend of items. It is
+/// part of the layout for the same reason the items are - the legend sits outside the axis labels, and only the
+/// layout knows where that is.
+/// </param>
 public readonly record struct LegendLayout(
-    IReadOnlyList<LegendItemLayout> Items, float Width, float Height);
+    IReadOnlyList<LegendItemLayout> Items, float Width, float Height, Rect2? RampBar = null);
 
 /// <summary>
 /// Shared legend layout computation used by both DrawLegend and TestLegendHit.
 /// </summary>
 internal static class LegendLayoutHelper
 {
+    /// <summary>
+    /// Room a ramp legend leaves at each end of its bar for a label as wide as "-123.4": the ends are named, and a
+    /// bar running edge to edge would leave the names nowhere to go.
+    /// </summary>
+    private const float RampLabelRoom = 58f;
+
     /// <summary>
     /// Width a vertical (left/right) legend needs: the swatch column plus the widest label, so the
     /// plot can reserve horizontal space before it is computed. The label font is the theme's - the
@@ -212,6 +230,68 @@ internal static class LegendLayoutHelper
     /// via <see cref="ICanvas2D.MeasureText"/>; otherwise a character-count heuristic is used.
     /// Returns null if legend should not be rendered.
     /// </summary>
+    /// <summary>
+    /// The layout of a ramp legend: no swatch items, and the strip the bar with its two labels needs - the plot's
+    /// own width for a bottom or top legend, and one line of text plus the bar's thickness either way. The plot
+    /// reserves exactly this, which is what keeps the bar off the data.
+    /// </summary>
+    /// <param name="plot">Plot rectangle the legend is laid out beside.</param>
+    /// <param name="cfg">Legend configuration (position and metrics).</param>
+    /// <param name="ramp">The continuous scale whose ends are labelled.</param>
+    /// <param name="canvas">Canvas to measure the two labels with, or null for the character-count heuristic.</param>
+    /// <param name="theme">Theme whose legend font and gaps are used.</param>
+    public static LegendLayout ComputeRamp(
+        PlotArea plot, LegendConfig cfg, IContinuousColorScale ramp,
+        ICanvas2D? canvas = null, ChartTheme? theme = null)
+    {
+        var legendTheme = theme ?? ChartTheme.Default;
+        var font = LegendFont(theme);
+        float thickness = MathF.Max(6f, cfg.SwatchSize * 0.7f);
+        float gap = MathF.Max(2f, legendTheme.LegendBottomGap * 0.5f);
+        float text = font.Size * font.LineHeightMultiplier;
+        float padding = MathF.Max(4f, cfg.Padding);
+
+        // The two labels are the only text this legend has, and for a side legend they are as wide as the strip
+        // has to be: measure them the same way the renderer will draw them.
+        string low = RampLabel(ramp.Min);
+        string high = RampLabel(ramp.Max);
+        float widest = 0f;
+        foreach (string label in new[] { low, high })
+        {
+            float width = canvas != null
+                ? canvas.MeasureText(label, font).Width
+                : label.Length * font.Size * legendTheme.LegendTextWidthFallbackRatio;
+            if (width > widest) widest = width;
+        }
+
+        // The rectangle handed in is the whole layout rectangle, axis labels included: the bar goes outside it,
+        // which is what keeps it off the tick labels it would otherwise be drawn over.
+        bool horizontal = cfg.Position is LegendPosition.Top or LegendPosition.Bottom;
+        // A horizontal legend goes one line of text below the plot - the room the axis labels take, exactly as the
+        // categorical legend's own placement does (see the first row's Y in Compute) - and the bar sits under that.
+        float line = padding + text + gap;
+        if (horizontal)
+        {
+            float barY = cfg.Position == LegendPosition.Bottom
+                ? plot.Y + plot.Height + line
+                : plot.Y - line - thickness;
+            var bar = new Rect2(plot.X + RampLabelRoom + padding, barY,
+                                MathF.Max(1f, plot.Width - (2f * (RampLabelRoom + padding))), thickness);
+            return new LegendLayout([], plot.Width, line + thickness, bar);
+        }
+
+        float sideX = cfg.Position == LegendPosition.Left
+            ? plot.X - gap - thickness
+            : plot.X + plot.Width + gap;
+        var sideBar = new Rect2(sideX, plot.Y + RampLabelRoom + padding, thickness,
+                                MathF.Max(1f, plot.Height - (2f * (RampLabelRoom + padding))));
+        return new LegendLayout([], gap + MathF.Max(thickness, widest), plot.Height, sideBar);
+    }
+
+    /// <summary>A ramp label, formatted the way the legend renderer draws it.</summary>
+    internal static string RampLabel(double value)
+        => value.ToString("0.###", CultureInfo.InvariantCulture);
+
     public static LegendLayout? Compute(
         PlotArea plot, LegendConfig cfg, ICategoricalColorScale colorScale,
         float offsetX, ICanvas2D? canvas = null,

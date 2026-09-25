@@ -82,6 +82,32 @@ public class LegendLayoutTest
         return captured;
     }
 
+    // ── A continuous colour scale ───────────────────────────────────────────
+
+    [TestCase]
+    public void AContinuousColourScaleIsDrawnAsARampWithItsEndsLabelled()
+    {
+        // A field colours by a continuous scale, and such a scale has no categories to list: its legend is the
+        // ramp itself with the two ends of the range named - and the layout it needs is what reserves the strip
+        // the bar is drawn in (without one the legend stage never ran at all, and the strip stayed empty).
+        var canvas = new FakeCanvas2D();
+        var chart = new Chart(canvas) { Width = 400f, Height = 300f };
+        var rows = new List<DataRow>();
+        for (int i = 0; i < 6; i++) rows.Add(D(("cat", $"C{i}"), ("value", 10.0 * i)));
+        chart.Data(rows);
+        chart.Mark(new PointMark());
+        chart.Encode(Channel.X, "cat");
+        chart.Encode(Channel.Y, "value");
+        chart.Encode(Channel.Color, "value");
+        chart.Scale(Channel.Color, new SequentialColorScale(0.0, 100.0));
+        chart.Legend(new LegendConfig { Position = LegendPosition.Bottom });
+        chart.Render();
+
+        AssertThat(canvas.Texts.Contains("0")).IsTrue();
+        AssertThat(canvas.Texts.Contains("100")).IsTrue();
+        AssertThat(canvas.FillColors.Count > 0).IsTrue();
+    }
+
     // ── Horizontal legend wrapping ──────────────────────────────────────────
 
     [TestCase]

@@ -297,6 +297,13 @@ public partial class Chart
             _scales.TryGet(Channel.Color) as ICategoricalColorScale;
         if (legendScale is { Domain.Count: 0 }) legendScale = null;
 
+        // A field colours by a continuous scale: it has no keys to list, so its legend is the ramp itself (see
+        // DefaultRenderers.DrawRampLegend) - and it needs a layout all the same, because the strip the bar goes in
+        // is what keeps it off the data.
+        IContinuousColorScale? legendRamp = legendScale is null
+            ? _scales.TryGet(Channel.Color) as IContinuousColorScale
+            : null;
+
         // The layout measures every label (an SKFont/SKTextBlob per item on the Skia backend), so it
         // is only recomputed when the layout version, the plot, the domain size or the legend
         // configuration changes (see LegendLayoutKey).
@@ -305,7 +312,7 @@ public partial class Chart
             // A chart without a legend renderer (external legend UI) must not build a layout either:
             // it used to cost a measurement pass per frame and left a phantom legend hit region.
             if (_legendConfig is not { Position: not LegendPosition.None } ||
-                legendScale == null ||
+                (legendScale == null && legendRamp == null) ||
                 LegendRenderer == null)
             {
                 _cachedLegendLayout = null;
@@ -313,14 +320,15 @@ public partial class Chart
             }
 
             var key = new LegendLayoutKey(
-                EffectiveLayoutVersion, area, legendScale.Domain.Count,
+                EffectiveLayoutVersion, area, (legendScale?.Domain.Count ?? 0) + (legendRamp is null ? 0 : 1000),
                 _legendConfig.Position, _legendConfig.SwatchSize,
                 _legendConfig.ItemSpacing, _legendConfig.Padding);
             if (_cachedLegendLayout != null && _cachedLegendLayoutKey == key)
                 return _cachedLegendLayout;
 
-            _cachedLegendLayout = LegendLayoutHelper.Compute(
-                area, _legendConfig, legendScale, OffsetX, _canvas, _theme);
+            _cachedLegendLayout = legendRamp is { } ramp
+                ? LegendLayoutHelper.ComputeRamp(area, _legendConfig, ramp, _canvas, _theme)
+                : LegendLayoutHelper.Compute(area, _legendConfig, legendScale!, OffsetX, _canvas, _theme);
             _cachedLegendLayoutKey = key;
             return _cachedLegendLayout;
         }
@@ -571,6 +579,7 @@ public partial class Chart
         ctx.HiddenSeries    = _hiddenSeries;
         ctx.MousePos        = _mousePos;
         ctx.ColorScale      = _scales.TryGet(Channel.Color) as ICategoricalColorScale;
+        ctx.ColorRamp       = _scales.TryGet(Channel.Color) as IContinuousColorScale;
         ctx.LegendLayout = CachedLegendLayout;
         return ctx;
     }

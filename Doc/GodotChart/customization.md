@@ -143,6 +143,11 @@ ChartTheme has 107 `[Export]` properties in 25 `[ExportGroup]`s. Here are the ma
 Legend text is measured with the theme font (`ChartTheme.LabelFontSize` / `Family` / `Font`), so item
 widths and row heights follow a font-size change instead of overlapping.
 
+A colour channel with a **continuous** scale - a `SequentialColorScale` or a `DivergingColorScale`, which is
+what a field or a choropleth ramp uses - has no categories to list, so its legend is drawn as the **ramp itself,
+with the two ends of the range labelled** in whatever position the legend takes. A categorical scale (a colour
+per series) draws the usual swatch-and-label list, and the two kinds share the same configuration.
+
 #### Polar / Segment
 
 | Property | Type | Default | Description |

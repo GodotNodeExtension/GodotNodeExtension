@@ -81,8 +81,22 @@ public interface IColorScale : IScale
 }
 
 /// <summary>
-/// A color scale with discrete categories. Only scales implementing this interface can drive a
-/// legend, because a legend needs the ordered category keys.
+/// A colour scale that maps a range rather than a set of keys. Where a categorical scale's legend lists its
+/// categories, a continuous one is drawn as the ramp itself with its two ends labelled: a field has no categories
+/// to list, and what a reader wants from its legend is what the colours mean.
+/// </summary>
+public interface IContinuousColorScale : IColorScale
+{
+    /// <summary>Value the ramp's first colour stands for.</summary>
+    double Min { get; }
+
+    /// <summary>Value the ramp's last colour stands for.</summary>
+    double Max { get; }
+}
+
+/// <summary>
+/// A color scale with discrete categories. A scale implementing this interface can drive a legend that lists its
+/// keys; a continuous scale drives one drawn as a ramp (see <see cref="IContinuousColorScale"/>).
 /// </summary>
 public interface ICategoricalColorScale : IColorScale
 {
@@ -617,7 +631,7 @@ public class ShapeScale : OrdinalScaleBase, ICategoricalShapeScale
 /// Sequential color scale that maps continuous numeric values to a color gradient.
 /// Useful for heatmaps and other color-intensity visualizations.
 /// </summary>
-public class SequentialColorScale : IColorScale
+public class SequentialColorScale : IContinuousColorScale
 {
     /// <summary>Minimum value of the domain.</summary>
     public double Min { get; private set; }
@@ -977,7 +991,7 @@ public class LogScale : IScale
 /// Maps values below the midpoint to the negative gradient,
 /// values above to the positive gradient, with the midpoint as a neutral color.
 /// </summary>
-public class DivergingColorScale : IColorScale
+public class DivergingColorScale : IContinuousColorScale
 {
     /// <summary>Minimum value of the domain.</summary>
     public double Min { get; private set; }

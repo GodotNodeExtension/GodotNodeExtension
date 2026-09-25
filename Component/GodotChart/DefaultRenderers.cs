@@ -1,4 +1,5 @@
 using System;
+
 using System.Collections.Generic;
 using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
@@ -12,6 +13,12 @@ namespace GodotNodeExtension.Component.GodotChart;
 /// </summary>
 public static class DefaultRenderers
 {
+    /// <summary>
+    /// How many stops a ramp legend's bar is painted with: enough for the gradient to read as the scale it stands
+    /// for, and few enough that the stops are one paint.
+    /// </summary>
+    private const int RampSteps = 12;
+
     private static float AxisTitleMargin(RenderContext ctx) => ctx.Theme.AxisTitleMargin;
 
     /// <summary>
@@ -681,11 +688,18 @@ public static class DefaultRenderers
     /// <summary>Draw the legend (swatch + label items).</summary>
     public static void DrawLegend(RenderContext ctx)
     {
-        var colorScale = ctx.ColorScale;
-        if (colorScale == null || colorScale.Domain.Count == 0) return;
 
         var cfg = ctx.LegendConfig;
         if (cfg is not { Position: not LegendPosition.None }) return;
+
+        if (ctx.ColorRamp is { } ramp)
+        {
+            DrawRampLegend(ctx, ramp, cfg);
+            return;
+        }
+
+        var colorScale = ctx.ColorScale;
+        if (colorScale == null || colorScale.Domain.Count == 0) return;
 
         var layout = ctx.LegendLayout ?? LegendLayoutHelper.Compute(ctx.Plot, cfg, colorScale, ctx.OffsetX, ctx.Canvas, ctx.Theme);
         if (layout == null) return;
@@ -724,6 +738,71 @@ public static class DefaultRenderers
                                 item.Y + swatchSize * ctx.Theme.LegendTextBaselineRatio, font, paint);
         }
     }
+
+    /// <summary>
+    /// A field's legend: the ramp itself, drawn as a bar with its two ends labelled. A continuous scale has no
+    /// keys to list - what it can say is which colour stands for the low end of the range and which for the high
+    /// one - so the key to a colour field is the ramp.
+    /// </summary>
+    private static void DrawRampLegend(RenderContext ctx, IContinuousColorScale ramp, LegendConfig cfg)
+    {
+        // The bar's rectangle comes from the layout, like every item of a categorical legend: the layout is what
+        // sits outside the axis labels, so computing the position here would draw over them.
+        if (ctx.LegendLayout?.RampBar is not { } barRect)
+        {
+            // A custom layout that does not place a bar (a host that kept its own legend): nothing to draw here.
+            return;
+        }
+
+        float thickness = MathF.Max(6f, cfg.SwatchSize * 0.7f);
+        float gap = MathF.Max(2f, ctx.Theme.LegendBottomGap * 0.5f);
+        bool horizontal = cfg.Position is LegendPosition.Top or LegendPosition.Bottom;
+        float barX = barRect.Position.X;
+        float barY = barRect.Position.Y;
+        float barWidth = barRect.Size.X;
+        float barHeight = barRect.Size.Y;
+
+        // The ramp is sampled from the scale rather than taken from a stored gradient: the scale is what colours
+        // the marks, so the key and the picture cannot drift apart, whatever scale a page installed.
+        var stops = new GradientStop[RampSteps + 1];
+        for (int i = 0; i <= RampSteps; i++)
+        {
+            double t = i / (double)RampSteps;
+            stops[i] = new GradientStop((float)t, ramp.MapColor(ramp.Min + (t * (ramp.Max - ramp.Min))));
+        }
+
+        using var barPaint = ctx.Canvas.CreatePaint();
+        barPaint.SetLinearGradient(barX, barY,
+                                   horizontal ? barX + barWidth : barX,
+                                   horizontal ? barY : barY + barHeight, stops);
+        using var bar = ctx.Canvas.CreatePath().Rect(barX, barY, barWidth, barHeight);
+        ctx.Canvas.Fill(bar, barPaint);
+
+        // The two ends, named. A vertical legend puts the high end at the top, where the value grows upwards.
+        string low = FormatRampValue(ramp.Min);
+        string high = FormatRampValue(ramp.Max);
+        var font = ThemedFont(ctx, TextAlign.Left);
+        using var textPaint = ctx.Canvas.CreatePaint();
+        textPaint.SetColor(ctx.AxisColor).SetAntiAlias(true);
+        if (horizontal)
+        {
+            float baseline = barY + ((thickness + font.Size) / 2f);
+            ctx.Canvas.DrawText(low, barX - ctx.Canvas.MeasureText(low, font).Width - gap, baseline, font, textPaint);
+            ctx.Canvas.DrawText(high, barX + barWidth + gap, baseline, font, textPaint);
+        }
+        else
+        {
+            // A side legend stacks its labels over and under the bar: centred on it, and no wider than the
+            // strip the layout reserved for them.
+            float highX = barX + (thickness / 2f) - (ctx.Canvas.MeasureText(high, font).Width / 2f);
+            float lowX = barX + (thickness / 2f) - (ctx.Canvas.MeasureText(low, font).Width / 2f);
+            ctx.Canvas.DrawText(high, highX, barY - gap, font, textPaint);
+            ctx.Canvas.DrawText(low, lowX, barY + barHeight + font.Size + gap, font, textPaint);
+        }
+    }
+
+    /// <summary>A ramp label: short and invariant, without a unit - the axis titles carry those.</summary>
+    private static string FormatRampValue(double value) => LegendLayoutHelper.RampLabel(value);
 
     /// <summary>
     /// Symbol the legend should show for a series key, or null when the Shape channel does not cover it
