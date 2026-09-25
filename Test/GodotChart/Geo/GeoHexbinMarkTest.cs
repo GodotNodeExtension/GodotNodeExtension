@@ -1,7 +1,9 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
+using System;
 using System.Collections.Generic;
 using GdUnit4;
+using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
@@ -95,5 +97,66 @@ public class GeoHexbinMarkTest
         var (cells, _) = Draw(new GeoHexbinMark(), []);
 
         AssertThat(cells).IsEqual(0);
+    }
+
+    [TestCase]
+    public void TheCellsTileTheirGridWithoutOverlappingCorners()
+    {
+        // The lattice and the drawn hexagon have to agree, and so do the two axes: a pointy-topped grid whose
+        // cells are drawn flat-topped overlaps its neighbours at the corners (2R wide where √3·R of room is
+        // wanted), and a lattice built without the frame's aspect spaces its rows for a world as tall as it is
+        // wide. Either way the cells no longer tile - so every cell has to meet each of its six neighbours along
+        // exactly one edge, both on a square world and on one twice as wide as it is tall.
+        AssertThat(GridProblem(worldWidth: 1f, worldHeight: 1f)).IsEqual("");
+        AssertThat(GridProblem(worldWidth: 2f, worldHeight: 1f)).IsEqual("");
+    }
+
+    /// <summary>
+    /// What is wrong with the honeycomb of a frame that size, or an empty string when its cells tile the grid.
+    /// </summary>
+    private static string GridProblem(float worldWidth, float worldHeight)
+    {
+        var canvas = new FakeCanvas2D();
+        using var chart = new Chart(canvas) { Width = 480f, Height = 320f };
+        chart.SetGeoFrame(GeoFrames.CustomPlane(0.0, 0.0, worldWidth, worldHeight));
+        chart.Data(TwoClusters());
+        chart.Mark(new GeoHexbinMark());
+        chart.Encode(Channel.X, "lon").Encode(Channel.Y, "lat");
+        chart.SetGeoViewport(0.5, 0.5, 0.0);
+        chart.Render();
+
+        const double Radius = 0.05;
+        var plot = chart.CurrentPlotArea!.Value;
+        var viewport = chart.GeoViewport!;
+        var frame = viewport.Frame;
+        float screenRadius = (float)(Radius * viewport.WorldWidthPixels);
+
+        Vector2 Centre(int q, int r)
+        {
+            var (u, v) = GeoHexbinMark.CentreOf(q, r, Radius, frame.Aspect);
+            var (x, y) = frame.Denormalize(u, v);
+            return viewport.Project(x, y, plot);
+        }
+
+        var origin = GeoHexbinMark.Hexagon(Centre(0, 0), screenRadius);
+        foreach (var (q, r) in new[] { (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1) })
+        {
+            var centre = Centre(q, r);
+            float apart = centre.DistanceTo(Centre(0, 0));
+            float wanted = screenRadius * (float)Math.Sqrt(3.0);
+            if (MathF.Abs(apart - wanted) > 0.5f)
+                return $"cell ({q},{r}) sits {apart:F2}px from its neighbour, not the {wanted:F2}px its radius gives";
+
+            int shared = 0;
+            foreach (var corner in origin)
+            {
+                foreach (var candidate in GeoHexbinMark.Hexagon(centre, screenRadius))
+                {
+                    if (corner.DistanceTo(candidate) < 0.01f) shared++;
+                }
+            }
+            if (shared != 2) return $"cell ({q},{r}) shares {shared} corner(s) with its neighbour, want 2";
+        }
+        return "";
     }
 }

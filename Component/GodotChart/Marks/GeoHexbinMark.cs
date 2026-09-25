@@ -31,11 +31,11 @@ public sealed class GeoHexbinMark : GeoMark
     public override GeoGeometrySource Source => GeoGeometrySource.Points;
 
     /// <summary>
-    /// Cell radius, as a fraction of the world's width (0.02 bins a 50 by 50 grid of hexagons over the whole
-    /// world), or 0 (the default) to size the cells from what is on screen. A world map and a map of one country
-    /// want very different cells, and the same fraction means one thing at world scale and another zoomed in: at
-    /// 0 the grid is a twenty-fourth of the width the plot shows, so the cells are cells of whatever is being
-    /// looked at.
+    /// Cell radius, as a fraction of the world's width (0.02 bins a grid about 29 hexagons wide and 33 deep over
+    /// the whole world), or 0 (the default) to size the cells from what is on screen. A world map and a map of one
+    /// country want very different cells, and the same fraction means one thing at world scale and another zoomed
+    /// in: at 0 the grid is a twenty-fourth of the width the plot shows, so the cells are cells of whatever is
+    /// being looked at.
     /// </summary>
     public float Radius { get; set; }
 
@@ -128,6 +128,10 @@ public sealed class GeoHexbinMark : GeoMark
         double radius = Radius > 0f ? Radius : AutoRadius(viewport, ctx.Plot);
         if (!(radius > 0)) return new HexLayer([]);
 
+        // The frame's aspect goes into the lattice with it: the two axes have to be on one scale, or rows spaced
+        // for a world as tall as it is wide pile up on each other (see HexOf).
+        double aspect = viewport.Frame.Aspect;
+
         // Bin in the normalized world: the hexagons come out regular on screen, which is what makes a hexbin
         // readable (binning in degrees would stretch them with latitude).
         var bins = new Dictionary<(int Q, int R), Bin>();
@@ -143,7 +147,7 @@ public sealed class GeoHexbinMark : GeoMark
             if (!double.IsFinite(x) || !double.IsFinite(y)) continue;
 
             var (u, v) = viewport.Frame.Normalize(x, y);
-            var (q, r) = HexOf(u, v, radius);
+            var (q, r) = HexOf(u, v, radius, aspect);
 
             if (!bins.TryGetValue((q, r), out var bin)) bin = new Bin(0.0, 0);
             double value = 1.0;
@@ -166,7 +170,7 @@ public sealed class GeoHexbinMark : GeoMark
         var cells = new List<Cell>(bins.Count);
         foreach (var ((q, r), bin) in bins)
         {
-            var (u, v) = CentreOf(q, r, radius);
+            var (u, v) = CentreOf(q, r, radius, aspect);
             var (x, y) = viewport.Frame.Denormalize(u, v);
             var centre = viewport.Project(x, y, ctx.Plot);
             double value = Aggregate switch
@@ -220,20 +224,41 @@ public sealed class GeoHexbinMark : GeoMark
     }
 
     /// <summary>
-    /// The hexagon a normalized point falls in, as axial coordinates. The grid is flat-topped: the point is
-    /// turned into cube coordinates, rounded to the nearest hexagon and turned back.
+    /// The hexagon a normalized point falls in, as axial coordinates. The grid is <b>pointy-topped</b> - cells
+    /// with a corner up and flat sides facing their neighbours - and its two axes are on one scale: a normalized
+    /// vertical position is divided by <paramref name="aspect"/> first, because the world is that much wider than
+    /// it is tall, so a step in v covers fewer pixels than the same step in u. Without that the rows are spaced
+    /// for a square world and the cells overlap their neighbours. The point is then turned into cube coordinates,
+    /// rounded to the nearest hexagon and turned back.
     /// </summary>
-    private static (int Q, int R) HexOf(double u, double v, double radius)
+    /// <param name="u">Normalized horizontal position in the frame.</param>
+    /// <param name="v">Normalized vertical position in the frame.</param>
+    /// <param name="radius">Cell radius, in units of the frame's width.</param>
+    /// <param name="aspect">Width of the frame against its height (see <see cref="IGeoFrame.Aspect"/>).</param>
+    /// <returns>Axial coordinates of the cell the point is in.</returns>
+    internal static (int Q, int R) HexOf(double u, double v, double radius, double aspect)
     {
-        double q = (((Sqrt3 / 3.0) * u) - (v / 3.0)) / radius;
-        double r = ((2.0 / 3.0) * v) / radius;
+        double height = aspect > 0 && double.IsFinite(aspect) ? aspect : 1.0;
+        double t = v / height;
+        double q = (((Sqrt3 / 3.0) * u) - (t / 3.0)) / radius;
+        double r = ((2.0 / 3.0) * t) / radius;
         return Round(q, r);
     }
 
-    /// <summary>The centre of a hexagon, in the normalized world.</summary>
-    private static (double U, double V) CentreOf(int q, int r, double radius)
+    /// <summary>
+    /// The centre of a hexagon, in the normalized world - the inverse of <see cref="HexOf"/>, with the vertical
+    /// position put back on the frame's own scale.
+    /// </summary>
+    /// <param name="q">Axial horizontal coordinate.</param>
+    /// <param name="r">Axial vertical coordinate.</param>
+    /// <param name="radius">Cell radius, in units of the frame's width.</param>
+    /// <param name="aspect">Width of the frame against its height (see <see cref="IGeoFrame.Aspect"/>).</param>
+    /// <returns>Normalized position of the cell's centre.</returns>
+    internal static (double U, double V) CentreOf(int q, int r, double radius, double aspect)
     {
-        return ((Sqrt3 * (q + (r / 2.0))) * radius, (1.5 * r) * radius);
+        double height = aspect > 0 && double.IsFinite(aspect) ? aspect : 1.0;
+        double t = (1.5 * r) * radius;
+        return ((Sqrt3 * (q + (r / 2.0))) * radius, t * height);
     }
 
     /// <summary>Round a cube coordinate to the nearest hexagon (the classic hex rounding).</summary>
@@ -252,13 +277,21 @@ public sealed class GeoHexbinMark : GeoMark
         return (rq, rr);
     }
 
-    /// <summary>The six corners of a flat-topped hexagon around a screen centre.</summary>
-    private static Vector2[] Hexagon(Vector2 centre, float radius)
+    /// <summary>
+    /// The six corners of a <b>pointy-topped</b> hexagon around a screen centre: a corner up, flat sides facing
+    /// the six neighbours the lattice puts around it. A flat-topped polygon on a pointy-topped lattice overlaps
+    /// its neighbours at the corners (the cells are wider than the spacing and shorter than the row pitch), which
+    /// is why the orientation and the lattice have to agree.
+    /// </summary>
+    /// <param name="centre">Screen position of the cell's centre.</param>
+    /// <param name="radius">Screen radius of the cell.</param>
+    /// <returns>The six corners, in path order.</returns>
+    internal static Vector2[] Hexagon(Vector2 centre, float radius)
     {
         var points = new Vector2[6];
         for (int i = 0; i < 6; i++)
         {
-            float angle = Mathf.Pi / 3f * i;
+            float angle = (Mathf.Pi / 3f * i) - (Mathf.Pi / 6f);
             points[i] = new Vector2(centre.X + (radius * Mathf.Cos(angle)),
                                     centre.Y + (radius * Mathf.Sin(angle)));
         }
