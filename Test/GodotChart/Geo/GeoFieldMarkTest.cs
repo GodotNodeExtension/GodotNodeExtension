@@ -142,6 +142,21 @@ public class GeoFieldMarkTest
     }
 
     [TestCase]
+    public void TheBandMarkTakesItsColoursFromTheClassScale()
+    {
+        // A categorical colour scale is what a banded map's legend lists: the bands take their colours from the
+        // same keys, so the swatches and the classes are the same colours in the same order.
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoFieldBandMark { Field = Plane(), Breaks = [0.5], Resolution = 16 };
+        using var chart = ChartWith(canvas, mark);
+        chart.Scale(Channel.Color, new ColorScale().Fit(["low", "high"], [Colors.Red, Colors.Blue]));
+        chart.Render();
+
+        AssertThat(canvas.FillColors.Contains(Colors.Red)).IsTrue();    // the class below the break
+        AssertThat(canvas.FillColors.Contains(Colors.Blue)).IsTrue();   // and the one above it
+    }
+
+    [TestCase]
     public void AHitSamplesTheField()
     {
         var canvas = new FakeCanvas2D();

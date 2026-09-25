@@ -154,10 +154,10 @@ public partial class ChartGeoDemo : Control
 
             // The bands are geometry: each class is the region its lower break encloses, filled as a path - so an
             // edge between two classes is a vector edge and stays one at any zoom.
-            // No legend: a legend of a colour *scale* is a smooth bar, and this section's colours are classes -
-            // the classes are named by the isotherms and described in the caption instead.
-            Banded.ConfigureChart = chart =>
-                chart.Scale(Channel.Color, new SequentialColorScale(FieldMin, FieldMax));
+            // The legend of a banded map is one swatch per class, not a smooth bar: the colours are classes, so
+            // the scale is categorical, and the mark reads the same scale for the bands it paints.
+            Banded.Legend = LegendPosition.Bottom;
+            Banded.ConfigureChart = chart => chart.Scale(Channel.Color, ClassScale());
             AddLayer(Banded, new GeoFieldBandMark
                      {
                          Field = field,
@@ -557,6 +557,30 @@ public partial class ChartGeoDemo : Control
         return new ScatterField(samples,
                                 domain: new Rect2(-125f, 24f, 59f, 26f),
                                 interpolator: ScalarInterpolators.InverseDistance(power: 2.0));
+    }
+
+    /// <summary>
+    /// The classes of the banded section: one key per class and the colour its band is painted with. The colours
+    /// are the ramp the continuous sections draw, read at the middle of each class - so the page's two readings of
+    /// the same temperatures agree, and the legend's swatches are the colours on the map.
+    /// </summary>
+    private ColorScale ClassScale()
+    {
+        var levels = Isotherms();
+        var ramp = new SequentialColorScale(FieldMin, FieldMax);
+        var keys = new List<string>();
+        var colours = new List<Color>();
+
+        for (int i = 0; i <= levels.Count; i++)
+        {
+            double low = i == 0 ? FieldMin : levels[i - 1];
+            double high = i == levels.Count ? FieldMax : levels[i];
+            keys.Add(i == 0 ? $"≤ {levels[0]:0}"
+                   : i == levels.Count ? $"> {levels[^1]:0}"
+                   : $"{levels[i - 1]:0} … {levels[i]:0}");
+            colours.Add(ramp.MapColor((low + high) / 2.0));
+        }
+        return new ColorScale().Fit(keys, colours);
     }
 
     /// <summary>The isotherms drawn over the field, in degrees Celsius: a January weather map's usual set.</summary>

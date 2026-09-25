@@ -65,7 +65,7 @@ public sealed class GeoFieldBandMark : GeoFieldMark
 
             // Everything below the first break is the first class, so the domain is painted with it and the bands
             // above are painted over it in ascending order - each one smaller than the one before.
-            paint.SetColor(BandColour(ctx, field, breaks[0], opacity)).SetAntiAlias(true);
+            paint.SetColor(BandColour(ctx, field, breaks[0], classIndex: 0, opacity)).SetAntiAlias(true);
             ctx.Canvas.Fill(DomainPath(ctx, field, viewport), paint);
 
             // Every break starts a class, the last one included: what lies above it is a class of its own, and
@@ -89,7 +89,7 @@ public sealed class GeoFieldBandMark : GeoFieldMark
                 }
 
                 double top = i + 1 < breaks.Count ? breaks[i + 1] : (hasRange ? highest : breaks[i]);
-                paint.SetColor(BandColour(ctx, field, (breaks[i] + top) / 2.0, opacity));
+                paint.SetColor(BandColour(ctx, field, (breaks[i] + top) / 2.0, classIndex: i + 1, opacity));
                 ctx.Canvas.Fill(band, paint);
             }
         }
@@ -114,9 +114,22 @@ public sealed class GeoFieldBandMark : GeoFieldMark
     /// <summary>How many classes a field is divided into when a page gives no breaks.</summary>
     private const int DerivedClasses = 6;
 
-    /// <summary>A band's colour: the scale read at the middle of the band, so a class is one flat colour.</summary>
-    private Color BandColour(MarkContext ctx, IScalarField field, double value, float opacity)
+    /// <summary>
+    /// A band's colour. A <b>categorical</b> colour scale on the chart is what a banded map normally has - one key
+    /// per class, which is also what its legend lists - and the band takes the colour of its own key, so the
+    /// classes in the picture and the swatches in the legend are the same colours in the same order. Without one
+    /// the band reads the continuous scale at the middle of its range, which is a ramp's colour for that band.
+    /// </summary>
+    private Color BandColour(MarkContext ctx, IScalarField field, double value, int classIndex, float opacity)
     {
+        if (ctx.Scales.TryGet(Channel.Color) is ICategoricalColorScale classes
+            && classIndex < classes.Domain.Count)
+        {
+            var painted = classes.MapColor(classes.Domain[classIndex]);
+            painted.A *= opacity;
+            return painted;
+        }
+
         var colour = ColourOf(ctx, field, value, FallbackColor);
         return colour with { A = colour.A * opacity };
     }

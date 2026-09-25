@@ -169,6 +169,24 @@ public abstract class OrdinalScaleBase : IScale
     public int IndexOf(string key) => _indexMap.GetValueOrDefault(key, -1);
 
     /// <summary>
+    /// Give this scale a domain by hand, in the order the categories belong in. A page that knows its categories
+    /// - a map's classes, a legend's fixed groups - does not have to present them as rows first.
+    /// </summary>
+    /// <param name="keys">Category keys, low to high (for a colour scale: the first one gets the first colour).</param>
+    protected void UseDomain(IEnumerable<string> keys)
+    {
+        _domain.Clear();
+        _domainSet.Clear();
+        _indexMap.Clear();
+        foreach (string key in keys)
+        {
+            if (!_domainSet.Add(key)) continue;
+            _indexMap[key] = _domain.Count;
+            _domain.Add(key);
+        }
+    }
+
+    /// <summary>
     /// The category's position in the domain spread over [0, 1] (0 for an unknown category). One category sits
     /// in the middle: a degenerate domain has no ends to spread over. The positional scales of a legend
     /// (<see cref="ColorScale"/>, <see cref="ShapeScale"/>) both answer exactly this.
@@ -505,6 +523,22 @@ public class ColorScale : OrdinalScaleBase, ICategoricalColorScale
     /// as the default instead of being an error.
     /// </summary>
     public Color[] Palette { get; set; } = ChartTheme.DefaultPalette;
+
+    /// <summary>
+    /// Give the scale its categories and their colours by hand: what a map of classes wants, where the categories
+    /// are the classes and the colours are the ones their bands are painted with. A mark that paints classes reads
+    /// this domain for its colours (see <c>GeoFieldBandMark</c>), so the legend and the picture cannot disagree.
+    /// </summary>
+    /// <param name="keys">Class keys, lowest class first; also what the legend labels are.</param>
+    /// <param name="colours">Colour of each class, in the same order (cycled when there are more classes).</param>
+    public ColorScale Fit(IReadOnlyList<string> keys, IReadOnlyList<Color> colours)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(colours);
+        Palette = [.. colours];
+        UseDomain(keys);
+        return this;
+    }
 
     // Returns [0,1] index (actual color obtained via MapColor)
     /// <inheritdoc />
