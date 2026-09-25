@@ -95,6 +95,24 @@ public interface IContinuousColorScale : IColorScale
 }
 
 /// <summary>
+/// A colour scale whose range is cut into classes: the boundaries in <see cref="Breaks"/> divide it into one class
+/// more than there are boundaries, and every value inside a class is painted with that class's own flat colour.
+/// <para>
+/// Where a continuous scale's legend is the ramp itself, a classed one is a bar cut into flat cells with its
+/// boundaries named at the joins - the key a temperature, rainfall or pressure map is read with. What a reader
+/// wants from it is not a sample of a ramp nobody paints, but which values each colour stands between.
+/// </para>
+/// </summary>
+public interface IClassedColorScale : IContinuousColorScale
+{
+    /// <summary>Class boundaries, low to high (one fewer than there are classes).</summary>
+    IReadOnlyList<double> Breaks { get; }
+
+    /// <summary>Colour of each class, lowest class first (one more than there are boundaries).</summary>
+    IReadOnlyList<Color> Colours { get; }
+}
+
+/// <summary>
 /// A color scale with discrete categories. A scale implementing this interface can drive a legend that lists its
 /// keys; a continuous scale drives one drawn as a ramp (see <see cref="IContinuousColorScale"/>).
 /// </summary>
@@ -167,24 +185,6 @@ public abstract class OrdinalScaleBase : IScale
 
     /// <summary>Returns the zero-based index of <paramref name="key"/> in the domain, or -1 if not found.</summary>
     public int IndexOf(string key) => _indexMap.GetValueOrDefault(key, -1);
-
-    /// <summary>
-    /// Give this scale a domain by hand, in the order the categories belong in. A page that knows its categories
-    /// - a map's classes, a legend's fixed groups - does not have to present them as rows first.
-    /// </summary>
-    /// <param name="keys">Category keys, low to high (for a colour scale: the first one gets the first colour).</param>
-    protected void UseDomain(IEnumerable<string> keys)
-    {
-        _domain.Clear();
-        _domainSet.Clear();
-        _indexMap.Clear();
-        foreach (string key in keys)
-        {
-            if (!_domainSet.Add(key)) continue;
-            _indexMap[key] = _domain.Count;
-            _domain.Add(key);
-        }
-    }
 
     /// <summary>
     /// The category's position in the domain spread over [0, 1] (0 for an unknown category). One category sits
@@ -524,22 +524,6 @@ public class ColorScale : OrdinalScaleBase, ICategoricalColorScale
     /// </summary>
     public Color[] Palette { get; set; } = ChartTheme.DefaultPalette;
 
-    /// <summary>
-    /// Give the scale its categories and their colours by hand: what a map of classes wants, where the categories
-    /// are the classes and the colours are the ones their bands are painted with. A mark that paints classes reads
-    /// this domain for its colours (see <c>GeoFieldBandMark</c>), so the legend and the picture cannot disagree.
-    /// </summary>
-    /// <param name="keys">Class keys, lowest class first; also what the legend labels are.</param>
-    /// <param name="colours">Colour of each class, in the same order (cycled when there are more classes).</param>
-    public ColorScale Fit(IReadOnlyList<string> keys, IReadOnlyList<Color> colours)
-    {
-        ArgumentNullException.ThrowIfNull(keys);
-        ArgumentNullException.ThrowIfNull(colours);
-        Palette = [.. colours];
-        UseDomain(keys);
-        return this;
-    }
-
     // Returns [0,1] index (actual color obtained via MapColor)
     /// <inheritdoc />
     public override double Map(object value) => MapToSpan(value);
@@ -748,6 +732,135 @@ public class SequentialColorScale : IContinuousColorScale
 
     /// <inheritdoc />
     public string Format(object value) => ScaleConvert.ToDouble(value, nameof(SequentialColorScale)).ToString("G4", CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// A colour scale of classes: the boundaries in <see cref="Breaks"/> cut the range into one class more than there
+/// are boundaries, and each class is one flat colour. The first and the last class are open - everything below the
+/// first boundary, everything above the last - as the "≤ x" and "&gt; y" classes of a weather map are.
+/// <para>
+/// It is the scale a classed field is drawn with: the marks and the legend read the same one, so the cells a reader
+/// counts in the key are the colours on the picture. <see cref="FromRamp"/> builds one out of a continuous ramp.
+/// </para>
+/// </summary>
+public class ClassColorScale : IClassedColorScale
+{
+    private readonly double[] _breaks;
+    private readonly Color[] _colours;
+
+    /// <summary>Create a classed colour scale.</summary>
+    /// <param name="min">Value the lowest class starts at; usually the field's own minimum.</param>
+    /// <param name="max">Value the highest class ends at; usually the field's own maximum.</param>
+    /// <param name="breaks">Class boundaries, low to high.</param>
+    /// <param name="colours">Colour of each class, lowest first: one more colour than there are boundaries.</param>
+    public ClassColorScale(double min, double max, IReadOnlyList<double> breaks, IReadOnlyList<Color> colours)
+    {
+        ArgumentNullException.ThrowIfNull(breaks);
+        ArgumentNullException.ThrowIfNull(colours);
+        if (!(max >= min))
+        {
+            throw new ArgumentException($"The highest value ({max}) is below the lowest ({min}).", nameof(max));
+        }
+
+        for (int i = 1; i < breaks.Count; i++)
+        {
+            if (!(breaks[i] > breaks[i - 1]))
+            {
+                throw new ArgumentException(
+                    $"The boundaries must rise: {breaks[i]} follows {breaks[i - 1]}.", nameof(breaks));
+            }
+        }
+
+        if (colours.Count != breaks.Count + 1)
+        {
+            throw new ArgumentException(
+                $"A classed scale has one colour per class: {breaks.Count + 1} wanted, {colours.Count} given.",
+                nameof(colours));
+        }
+
+        Min = min;
+        Max = max;
+        _breaks = [.. breaks];
+        _colours = [.. colours];
+    }
+
+    /// <summary>
+    /// The classes of a ramp: one flat colour per class, read at the middle of the class, so the classes are the
+    /// ramp's own colours - a stepped reading of the picture the continuous sections of a page draw.
+    /// </summary>
+    /// <param name="ramp">Continuous scale whose colours the classes take.</param>
+    /// <param name="breaks">Class boundaries, low to high.</param>
+    /// <returns>A classed scale over the ramp's own domain.</returns>
+    public static ClassColorScale FromRamp(IContinuousColorScale ramp, IReadOnlyList<double> breaks)
+    {
+        ArgumentNullException.ThrowIfNull(ramp);
+        ArgumentNullException.ThrowIfNull(breaks);
+
+        var colours = new Color[breaks.Count + 1];
+        for (int i = 0; i < colours.Length; i++)
+        {
+            double low = i == 0 ? ramp.Min : breaks[i - 1];
+            double high = i == breaks.Count ? ramp.Max : breaks[i];
+            colours[i] = ramp.MapColor((low + high) / 2.0);
+        }
+        return new ClassColorScale(ramp.Min, ramp.Max, breaks, colours);
+    }
+
+    /// <inheritdoc />
+    public double Min { get; private set; }
+
+    /// <inheritdoc />
+    public double Max { get; private set; }
+
+    /// <inheritdoc />
+    public IReadOnlyList<double> Breaks => _breaks;
+
+    /// <inheritdoc />
+    public IReadOnlyList<Color> Colours => _colours;
+
+    /// <summary>
+    /// The class a value falls in: 0 for everything below the first boundary, and the index of the boundary above
+    /// it otherwise. A value with no position (a NaN or an infinity) lands in the middle class, the same
+    /// "no position" convention as the rest of the family.
+    /// </summary>
+    /// <param name="value">Value to place.</param>
+    /// <returns>Index of the class, from 0 to <c>Breaks.Count</c>.</returns>
+    public int ClassOf(double value)
+    {
+        if (!double.IsFinite(value)) return _colours.Length / 2;
+        if (_breaks.Length == 0) return 0;
+        if (value < _breaks[0]) return 0;
+        for (int i = 1; i < _breaks.Length; i++)
+        {
+            if (value < _breaks[i]) return i;
+        }
+        return _breaks.Length;
+    }
+
+    /// <summary>Map a value to [0, 1] by its class: the lowest class sits at 0 and the highest at 1.</summary>
+    public double Map(object value)
+    {
+        // One class has no ends to spread over: it sits in the middle, as a one-category ordinal scale does.
+        if (_colours.Length <= 1) return 0.5;
+        return ClassOf(ScaleConvert.ToDouble(value, nameof(ClassColorScale))) / (double)(_colours.Length - 1);
+    }
+
+    /// <summary>Map a value to the colour of its class.</summary>
+    public Color MapColor(object value) => _colours[ClassOf(ScaleConvert.ToDouble(value, nameof(ClassColorScale)))];
+
+    /// <summary>
+    /// Fit the domain from the data. The classes stay the ones the page cut, only the range the legend's two ends
+    /// stand for follows the values.
+    /// </summary>
+    public void Fit(IEnumerable<object> domain)
+    {
+        if (!ScaleMath.TryMinMax(domain, out double min, out double max)) return;
+        Min = min;
+        Max = max;
+    }
+
+    /// <inheritdoc />
+    public string Format(object value) => ScaleConvert.ToDouble(value, nameof(ClassColorScale)).ToString("G4", CultureInfo.InvariantCulture);
 }
 
 /// <summary>

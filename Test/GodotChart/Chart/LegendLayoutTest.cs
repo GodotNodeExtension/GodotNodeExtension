@@ -108,6 +108,86 @@ public class LegendLayoutTest
         AssertThat(canvas.FillColors.Count > 0).IsTrue();
     }
 
+    // ── A classed colour scale ──────────────────────────────────────────────
+
+    [TestCase]
+    public void AClassedColourScaleIsDrawnAsOneCellPerClassWithItsBoundariesNamed()
+    {
+        // A classed field's key is the axis itself: the bar cut into one flat cell per class, the boundaries named
+        // where the cells meet. The cells are the colours the picture itself is painted with, so the key cannot
+        // describe a picture nobody drew - and the ends of the range stay unnamed, those classes being open.
+        var canvas = new FakeCanvas2D();
+        var bar = LegendGeometryOf(ClassedLegendChart(canvas, ClassedScale(), LegendPosition.Bottom))?.RampBar;
+        AssertThat(bar is not null).IsTrue();
+
+        var drawn = new FakeCanvas2D();
+        ClassedLegendChart(drawn, ClassedScale(), LegendPosition.Bottom).Render();
+
+        const int Classes = 5;
+        var cells = new List<(float X, float Y, float W, float H)>();
+        foreach (var rect in drawn.Rects)
+        {
+            // The cells are exactly what the layout reserved the bar for: one cell's width, the bar's own row.
+            if (MathF.Abs(rect.W - (bar!.Value.Size.X / Classes)) < 0.01f) cells.Add(rect);
+        }
+        AssertThat(cells.Count).IsEqual(Classes);
+        cells.Sort((a, b) => a.X.CompareTo(b.X));
+
+        float edge = bar!.Value.Position.X;
+        foreach (var cell in cells)
+        {
+            AssertThat(Mathf.Abs(cell.X - edge) < 0.01f).IsTrue();     // the neighbours share their edge…
+            AssertThat(Mathf.Abs(cell.Y - bar.Value.Position.Y) < 0.01f).IsTrue();
+            AssertThat(Mathf.Abs(cell.H - bar.Value.Size.Y) < 0.01f).IsTrue();
+            edge = cell.X + cell.W;                                    // …so the next one starts where it ends
+        }
+
+        // One number per boundary; the two open ends are not named (a ramp's legend names those instead).
+        foreach (string boundary in new[] { "10", "20", "30", "40" })
+            AssertThat(drawn.Texts.Contains(boundary)).IsTrue();
+        AssertThat(drawn.Texts.Contains("3")).IsFalse();
+        AssertThat(drawn.Texts.Contains("47")).IsFalse();
+
+        foreach (var colour in new[] { Colors.Blue, Colors.Green, Colors.Yellow, Colors.Orange, Colors.Red })
+            AssertThat(drawn.FillColors.Contains(colour)).IsTrue();
+    }
+
+    [TestCase]
+    public void AClassedLegendOnTheSideReservesItsBoundaryLabels()
+    {
+        // A side legend's numbers sit beside the bar, so the plot makes room for them before it is laid out:
+        // without the reservation the bar and its labels were drawn over the axis labels.
+        var withLegend = ClassedLegendChart(new FakeCanvas2D(), ClassedScale(), LegendPosition.Left);
+        withLegend.Render();
+        var withoutLegend = ClassedLegendChart(new FakeCanvas2D(), ClassedScale(), LegendPosition.None);
+        withoutLegend.Render();
+
+        AssertThat(withLegend.CurrentPlotArea!.Value.X > withoutLegend.CurrentPlotArea!.Value.X + 20f).IsTrue();
+    }
+
+    /// <summary>The classes these cases draw: five classes, four boundaries named at the joins.</summary>
+    private static ClassColorScale ClassedScale() => new(
+        min: 3.0,
+        max: 47.0,
+        breaks: [10.0, 20.0, 30.0, 40.0],
+        colours: [Colors.Blue, Colors.Green, Colors.Yellow, Colors.Orange, Colors.Red]);
+
+    /// <summary>A chart whose colour channel is a classed scale, with its legend where a case asks for it.</summary>
+    private static Chart ClassedLegendChart(FakeCanvas2D canvas, ClassColorScale scale, LegendPosition position)
+    {
+        var chart = new Chart(canvas) { Width = 500f, Height = 300f };
+        var rows = new List<DataRow>();
+        for (int i = 0; i < 6; i++) rows.Add(D(("cat", $"C{i}"), ("value", 10.0 * i)));
+        chart.Data(rows);
+        chart.Mark(new PointMark());
+        chart.Encode(Channel.X, "cat");
+        chart.Encode(Channel.Y, "value");
+        chart.Encode(Channel.Color, "value");
+        chart.Scale(Channel.Color, scale);
+        chart.Legend(new LegendConfig { Position = position });
+        return chart;
+    }
+
     // ── Horizontal legend wrapping ──────────────────────────────────────────
 
     [TestCase]

@@ -899,9 +899,8 @@ var fill = new GeoFieldFillMark { Field = field, Rasterizer = rasteriser };
 chart.Mark(fill);
 ```
 
-The gradient carries the look: `Linear` paints a continuous field, and `Constant` paints the flat classes a
-printed weather map is made of. The same classes are what `GeoFieldBandMark` paints as geometry on the CPU route -
-the field's own grid of cells, or the region each level line encloses. Put a
+The gradient carries the look: `Linear` paints a continuous field, and `Constant` paints the flat bands a
+printed weather map is made of, which a CPU raster could only do by tracing the band outlines as polygons. Put a
 `GeoContourMark` of the same values over the bands and a class boundary and a drawn isoline are the same line.
 
 The picture is read back a tick after the field is handed over, and a chart renders when something invalidates it

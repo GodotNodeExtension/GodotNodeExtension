@@ -144,9 +144,12 @@ Legend text is measured with the theme font (`ChartTheme.LabelFontSize` / `Famil
 widths and row heights follow a font-size change instead of overlapping.
 
 A colour channel with a **continuous** scale - a `SequentialColorScale` or a `DivergingColorScale`, which is
-what a field or a choropleth ramp uses - has no categories to list, so its legend is drawn as the **ramp itself,
-with the two ends of the range labelled** in whatever position the legend takes. A categorical scale (a colour
-per series) draws the usual swatch-and-label list, and the two kinds share the same configuration.
+what a continuous field or a choropleth ramp uses - has no categories to list, so its legend is drawn as the
+**ramp itself, with the two ends of the range labelled** in whatever position the legend takes. A **classed** scale
+(`ClassColorScale`: a range cut into classes, one flat colour each) draws a **classed axis** instead - the bar cut
+into one cell per class with the boundaries named where the cells meet, and no name on the open class at either end,
+which is how a temperature map's key is drawn. A categorical scale (a colour per series) draws the usual
+swatch-and-label list, and the three kinds share the same configuration.
 
 #### Polar / Segment
 

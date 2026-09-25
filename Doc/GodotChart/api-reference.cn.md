@@ -1207,8 +1207,10 @@ public class LogScale : IScale
 ### ColorScale
 
 消费方一律只测**接口**，从不测具体类：`IColorScale` 有 `Color MapColor(object value)`（原值 → 颜色），
-`ICategoricalColorScale : IColorScale` 再加上 `IReadOnlyList<string> Domain`——只有实现了分类接口的色阶才能驱动图例，
-因为图例需要有序的类目键。下面每个内置颜色标度都实现了其中之一，自定义颜色标度也只需要实现它们。
+`ICategoricalColorScale : IColorScale` 再加上 `IReadOnlyList<string> Domain`，`IContinuousColorScale : IColorScale`
+再加上定义域两端的 `Min` / `Max`，`IClassedColorScale : IContinuousColorScale` 再加上分档的 `Breaks` 与一档一个的
+`Colours`。实现哪一个，图例就按哪样画 —— 类目列表、色带本身、或分级轴 —— 下面每个内置颜色标度都实现了其中之一，
+自定义颜色标度也只需要实现它们。
 
 ```csharp
 public class ColorScale : OrdinalScaleBase, ICategoricalColorScale
@@ -1265,6 +1267,27 @@ public class DivergingColorScale : IColorScale
     public Color MapColor(object value);
 }
 ```
+
+### ClassColorScale
+
+```csharp
+public class ClassColorScale : IClassedColorScale
+{
+    public ClassColorScale(double min, double max, IReadOnlyList<double> breaks, IReadOnlyList<Color> colours);
+    public static ClassColorScale FromRamp(IContinuousColorScale ramp, IReadOnlyList<double> breaks);
+    public double Min { get; }
+    public double Max { get; }
+    public IReadOnlyList<double> Breaks { get; }     // 断点，低到高
+    public IReadOnlyList<Color> Colours { get; }     // 一档一个颜色：比断点多一个
+    public int ClassOf(double value);                // 档号；低于第一个断点的是第 0 档
+    public Color MapColor(object value);             // 该档的平色
+}
+```
+
+把值域**切成几档**的色阶：温度、降雨、气压这类「分级读」的地图，一档一个平色，首末两档开口（低于第一个断点、
+高于最后一个断点的全部）。它的图例是**分级轴本身** —— 色条切成一块一档的方格、断点值标在交接处 ——
+`FromRamp` 能把一条连续色带按每档中点读成分级色阶。`ClassOf` 把值落到档上（落在断点上的值属于**上面**那一档），
+非有限值落到中间那档。
 
 ### BandScale
 

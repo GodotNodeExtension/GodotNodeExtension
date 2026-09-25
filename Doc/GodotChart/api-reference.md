@@ -1261,10 +1261,12 @@ public class LogScale : IScale
 ### ColorScale
 
 Consumers always test the **interfaces**, never a concrete class: `IColorScale` has
-`Color MapColor(object value)` (raw value → colour) and `ICategoricalColorScale : IColorScale` adds
-`IReadOnlyList<string> Domain` - only a scale that implements the categorical one can drive a legend,
-because the legend needs the ordered category keys. Every built-in colour scale below implements one of
-them, and implementing them is all a custom colour scale has to do.
+`Color MapColor(object value)` (raw value → colour), `ICategoricalColorScale : IColorScale` adds
+`IReadOnlyList<string> Domain`, `IContinuousColorScale : IColorScale` adds the `Min` and `Max` of a range, and
+`IClassedColorScale : IContinuousColorScale` adds the class `Breaks` and one `Colours` entry per class. Which of
+them a scale implements is what its legend is drawn as - a list of keys, the ramp itself, or the classed axis - so
+every built-in colour scale below implements at least one of them, and implementing one is all a custom colour
+scale has to do.
 
 ```csharp
 public class ColorScale : OrdinalScaleBase, ICategoricalColorScale
@@ -1324,6 +1326,29 @@ public class DivergingColorScale : IColorScale
     public Color MapColor(object value);
 }
 ```
+
+### ClassColorScale
+
+```csharp
+public class ClassColorScale : IClassedColorScale
+{
+    public ClassColorScale(double min, double max, IReadOnlyList<double> breaks, IReadOnlyList<Color> colours);
+    public static ClassColorScale FromRamp(IContinuousColorScale ramp, IReadOnlyList<double> breaks);
+    public double Min { get; }
+    public double Max { get; }
+    public IReadOnlyList<double> Breaks { get; }     // class boundaries, low to high
+    public IReadOnlyList<Color> Colours { get; }     // one per class: one more than there are boundaries
+    public int ClassOf(double value);                // 0 for everything below the first boundary
+    public Color MapColor(object value);             // the flat colour of that class
+}
+```
+
+A scale that cuts a range into **classes**: the reading in steps a temperature, rainfall or pressure map is drawn
+with, one flat colour per class, and the first and the last class open (everything below the first boundary,
+everything above the last one). Its legend is the **classed axis itself** - the bar cut into one cell per class
+with the boundaries named where the cells meet - and `FromRamp` reads the classes off a continuous ramp, at the
+middle of each class. `ClassOf` places a value in its class (a value sitting on a boundary belongs to the class
+above it); a non-finite value lands in the middle class.
 
 ### BandScale
 

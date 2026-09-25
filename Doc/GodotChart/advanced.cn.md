@@ -843,8 +843,8 @@ var fill = new GeoFieldFillMark { Field = field, Rasterizer = rasteriser };
 chart.Mark(fill);
 ```
 
-观感由这条渐变决定：`Linear` 画连续色带，`Constant` 画印刷气象图那种**分级色块**。同样的分级色块在 CPU 路线上由
-`GeoFieldBandMark` 当几何画出来 —— 画场自身的方格，或填每个档的等值线所围的区域。把同一批数值的 `GeoContourMark` 叠在这种色块上，一个分类边界和一条画出来的等值线就是同一条线。
+观感由这条渐变决定：`Linear` 画连续色带，`Constant` 画印刷气象图那种**分级色块** —— 后者若在 CPU 上做，只能把色块边界
+当多边形逐条追出来。把同一批数值的 `GeoContourMark` 叠在这种色块上，一个分类边界和一条画出来的等值线就是同一条线。
 
 场的图是**交给节点之后隔一个 tick** 才读回来的，而图表只在「有事让它失效」时才重渲染 —— 不是 mark 改了主意就重画。所以当页面是在
 图表建好之后才接上 rasterizer 时，看到 `IsAvailable` 变 true 就要把该段再画一次，否则它停在第一帧的那张图上。`Resolution` 是场自身的细节（纹理由 GPU 放大，不必等于它被画出来的尺寸）；本来就是网格的场（`RasterField`）改成按

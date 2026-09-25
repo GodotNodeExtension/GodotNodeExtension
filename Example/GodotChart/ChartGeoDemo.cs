@@ -146,24 +146,28 @@ public partial class ChartGeoDemo : Control
         AddLayer(Layers, LayerBubbles(), xField: "lon", yField: "lat");
         AddLayer(Layers, LayerFlows(), xField: null, yField: null);
 
-        // A banded weather map: the same field as sections 6 and 7, cut into classes. The map is the field's own
-        // grid - one quarter-degree cell per reading, painted with the colour of the class it falls in - which is
-        // how a gridded map is drawn: the cells are the samples, and nothing is invented between them. The
-        // isotherms drawn over them name the classes; the cells step where those lines run.
+        // A banded weather map: the same field as sections 6 and 7, in classes - the colour changes at the
+        // isotherms, so the bands and the lines agree by construction.
         WhenVisible(Banded, () =>
         {
             var field = JanuaryField;
 
-            // One class is one path, filled as the cells that carry it, and the states clip holds it on the land.
-            // The legend of a banded map is one swatch per class, not a smooth bar: the colours are classes, so
-            // the scale is categorical, and the mark reads the same scale for the classes it paints.
+            // The bands are geometry: each class is the region its lower break encloses, filled as a path - so an
+            // edge between two classes is a vector edge and stays one at any zoom.
+            // Its key is the axis itself: one flat cell per class, the isotherms named where the cells meet. The
+            // classes take the colours of the ramp the sections above draw, so the page's two readings of the same
+            // field agree class for class - and the legend and the picture read the same scale, so they cannot
+            // disagree either.
             Banded.Legend = LegendPosition.Bottom;
-            Banded.ConfigureChart = chart => chart.Scale(Channel.Color, ClassScale());
+            Banded.ConfigureChart = chart => chart.Scale(
+                Channel.Color,
+                ClassColorScale.FromRamp(new SequentialColorScale(FieldMin, FieldMax), Isotherms()));
             AddLayer(Banded, new GeoFieldBandMark
                      {
                          Field = field,
                          Breaks = Isotherms(),
                          ClipFeatures = _states,
+                         Resolution = 256,
                      },
                      xField: null, yField: null);
             // The borders over the bands, then the isotherms that name the boundaries.
@@ -557,30 +561,6 @@ public partial class ChartGeoDemo : Control
         return new ScatterField(samples,
                                 domain: new Rect2(-125f, 24f, 59f, 26f),
                                 interpolator: ScalarInterpolators.InverseDistance(power: 2.0));
-    }
-
-    /// <summary>
-    /// The classes of the banded section: one key per class and the colour its band is painted with. The colours
-    /// are the ramp the continuous sections draw, read at the middle of each class - so the page's two readings of
-    /// the same temperatures agree, and the legend's swatches are the colours on the map.
-    /// </summary>
-    private ColorScale ClassScale()
-    {
-        var levels = Isotherms();
-        var ramp = new SequentialColorScale(FieldMin, FieldMax);
-        var keys = new List<string>();
-        var colours = new List<Color>();
-
-        for (int i = 0; i <= levels.Count; i++)
-        {
-            double low = i == 0 ? FieldMin : levels[i - 1];
-            double high = i == levels.Count ? FieldMax : levels[i];
-            keys.Add(i == 0 ? $"≤ {levels[0]:0}"
-                   : i == levels.Count ? $"> {levels[^1]:0}"
-                   : $"{levels[i - 1]:0} … {levels[i]:0}");
-            colours.Add(ramp.MapColor((low + high) / 2.0));
-        }
-        return new ColorScale().Fit(keys, colours);
     }
 
     /// <summary>The isotherms drawn over the field, in degrees Celsius: a January weather map's usual set.</summary>

@@ -229,19 +229,31 @@ public partial class Chart
         // A legend on the left/right needs horizontal space: without it the legend was drawn on top
         // of the axis labels (and could run past the chart edge).
         if (_legendConfig is { Position: LegendPosition.Left or LegendPosition.Right } sideCfg &&
-            _scales.TryGet(Channel.Color) is ICategoricalColorScale sideScale &&
             LegendRenderer != null)
         {
             // A right legend is drawn past the plot edge by the theme's LegendRightOffset on top of the
             // padding (see LegendLayoutHelper.Compute), so that offset is part of the reservation too -
             // without it the labels hang over the chart edge.
-            float sideLegendWidth =
-                LegendLayoutHelper.EstimateWidth(sideCfg, sideScale, _canvas, _theme) + sideCfg.Padding * 2f
-                + (sideCfg.Position == LegendPosition.Right ? _theme.LegendRightOffset : 0f);
-            if (sideCfg.Position == LegendPosition.Left)
-                f.ExtraLeftPad = MathF.Max(f.ExtraLeftPad, sideLegendWidth);
-            else
-                f.ExtraRightPad = MathF.Max(f.ExtraRightPad, sideLegendWidth);
+            float offset = sideCfg.Position == LegendPosition.Right ? _theme.LegendRightOffset : 0f;
+            // A classed scale's legend is the bar plus a column of boundary labels; a categorical one is the
+            // swatch column plus its widest key (a continuous ramp needs no reservation: its labels sit at the
+            // bar's own ends, inside the strip the padding already leaves).
+            float? reserved = _scales.TryGet(Channel.Color) switch
+            {
+                ICategoricalColorScale sideScale =>
+                    LegendLayoutHelper.EstimateWidth(sideCfg, sideScale, _canvas, _theme) + (sideCfg.Padding * 2f),
+                IClassedColorScale sideClasses =>
+                    LegendLayoutHelper.ClassesWidth(sideCfg, sideClasses, _canvas, _theme) + (sideCfg.Padding * 2f),
+                _ => null,
+            };
+            if (reserved is { } sideLegendWidth)
+            {
+                sideLegendWidth += offset;
+                if (sideCfg.Position == LegendPosition.Left)
+                    f.ExtraLeftPad = MathF.Max(f.ExtraLeftPad, sideLegendWidth);
+                else
+                    f.ExtraRightPad = MathF.Max(f.ExtraRightPad, sideLegendWidth);
+            }
         }
 
         // Reserve space for a horizontal legend. The first estimate is a single row; after the plot
@@ -319,8 +331,16 @@ public partial class Chart
                 return null;
             }
 
+            // What the layout's size depends on: the categories a swatch legend lists, or - for a bar - how many
+            // cells it has (a classed scale names its boundaries, and their labels are what a side legend measures).
+            int legendSize = legendRamp switch
+            {
+                IClassedColorScale classed => 2000 + classed.Colours.Count,
+                not null => 1000,
+                null => legendScale?.Domain.Count ?? 0,
+            };
             var key = new LegendLayoutKey(
-                EffectiveLayoutVersion, area, (legendScale?.Domain.Count ?? 0) + (legendRamp is null ? 0 : 1000),
+                EffectiveLayoutVersion, area, legendSize,
                 _legendConfig.Position, _legendConfig.SwatchSize,
                 _legendConfig.ItemSpacing, _legendConfig.Padding);
             if (_cachedLegendLayout != null && _cachedLegendLayoutKey == key)

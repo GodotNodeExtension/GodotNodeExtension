@@ -754,8 +754,17 @@ public static class DefaultRenderers
             return;
         }
 
-        float thickness = MathF.Max(6f, cfg.SwatchSize * 0.7f);
         float gap = MathF.Max(2f, ctx.Theme.LegendBottomGap * 0.5f);
+
+        // A classed scale is the same bar read in steps: one flat cell per class, the boundaries named where the
+        // cells meet - the key a temperature or rainfall map is read with.
+        if (ramp is IClassedColorScale classes)
+        {
+            DrawClassedBar(ctx, classes, cfg, barRect, gap);
+            return;
+        }
+
+        float thickness = MathF.Max(6f, cfg.SwatchSize * 0.7f);
         bool horizontal = cfg.Position is LegendPosition.Top or LegendPosition.Bottom;
         float barX = barRect.Position.X;
         float barY = barRect.Position.Y;
@@ -798,6 +807,70 @@ public static class DefaultRenderers
             float lowX = barX + (thickness / 2f) - (ctx.Canvas.MeasureText(low, font).Width / 2f);
             ctx.Canvas.DrawText(high, highX, barY - gap, font, textPaint);
             ctx.Canvas.DrawText(low, lowX, barY + barHeight + font.Size + gap, font, textPaint);
+        }
+    }
+
+    /// <summary>
+    /// A classed scale's bar: one flat cell per class - equal widths, neighbours sharing their edges - with the
+    /// boundaries named at the joins. The cells are the colours the picture itself is painted with, so the key says
+    /// which values each colour stands between, instead of showing a sample of a ramp nobody paints.
+    /// </summary>
+    /// <param name="ctx">Frame context the bar is drawn in.</param>
+    /// <param name="classes">The classed scale whose cells and boundaries are drawn.</param>
+    /// <param name="cfg">Legend configuration (its position says which side of the plot the labels go).</param>
+    /// <param name="bar">Rectangle the layout reserved for the bar.</param>
+    /// <param name="gap">Gap between the bar and the text, as the layout and the ramp legend use it.</param>
+    private static void DrawClassedBar(RenderContext ctx, IClassedColorScale classes, LegendConfig cfg,
+                                       Rect2 bar, float gap)
+    {
+        int count = classes.Colours.Count;
+        bool horizontal = cfg.Position is LegendPosition.Top or LegendPosition.Bottom;
+        var font = ThemedFont(ctx, TextAlign.Left);
+
+        // The bar is measured from its low end: the left for a horizontal legend, the bottom for a vertical one
+        // (the value grows upwards there, as the ramp's own legend has it). Every edge comes from this one
+        // expression, so neighbouring cells meet exactly - with the anti-aliasing off they tile the bar with
+        // neither a seam nor a double-painted line between two classes.
+        float Edge(int index) => horizontal
+            ? bar.Position.X + (bar.Size.X * index / count)
+            : bar.Position.Y + bar.Size.Y - (bar.Size.Y * index / count);
+
+        using var paint = ctx.Canvas.CreatePaint();
+        using var cell = ctx.Canvas.CreatePath();
+        for (int i = 0; i < count; i++)
+        {
+            cell.Reset();
+            if (horizontal)
+                cell.Rect(Edge(i), bar.Position.Y, Edge(i + 1) - Edge(i), bar.Size.Y);
+            else
+                cell.Rect(bar.Position.X, Edge(i + 1), bar.Size.X, Edge(i) - Edge(i + 1));
+            paint.SetColor(classes.Colours[i]).SetAntiAlias(false);
+            ctx.Canvas.Fill(cell, paint);
+        }
+
+        using var textPaint = ctx.Canvas.CreatePaint();
+        textPaint.SetColor(ctx.AxisColor).SetAntiAlias(true);
+        for (int i = 0; i < classes.Breaks.Count; i++)
+        {
+            // The join between the class below the boundary and the class above it, named on the side of the bar
+            // that faces away from the plot: that row (or column) is what the layout reserved.
+            string label = FormatRampValue(classes.Breaks[i]);
+            float width = ctx.Canvas.MeasureText(label, font).Width;
+            if (horizontal)
+            {
+                float x = Edge(i + 1) - (width / 2f);
+                float y = cfg.Position == LegendPosition.Bottom
+                    ? bar.Position.Y + bar.Size.Y + gap + font.Size
+                    : bar.Position.Y - gap;
+                ctx.Canvas.DrawText(label, x, y, font, textPaint);
+                continue;
+            }
+
+            float baseline = Edge(i + 1) + (font.Size * 0.35f);
+            float left = cfg.Position == LegendPosition.Left
+                ? bar.Position.X - gap - width
+                : bar.Position.X + bar.Size.X + gap;
+            ctx.Canvas.DrawText(label, left, baseline, font, textPaint);
         }
     }
 
