@@ -30,8 +30,14 @@ public sealed class GeoHexbinMark : GeoMark
     /// <inheritdoc />
     public override GeoGeometrySource Source => GeoGeometrySource.Points;
 
-    /// <summary>Cell radius, as a fraction of the world's width (0.02 bins a 50 by 50 grid of hexagons).</summary>
-    public float Radius { get; set; } = 0.02f;
+    /// <summary>
+    /// Cell radius, as a fraction of the world's width (0.02 bins a 50 by 50 grid of hexagons over the whole
+    /// world), or 0 (the default) to size the cells from what is on screen. A world map and a map of one country
+    /// want very different cells, and the same fraction means one thing at world scale and another zoomed in: at
+    /// 0 the grid is a twenty-fourth of the width the plot shows, so the cells are cells of whatever is being
+    /// looked at.
+    /// </summary>
+    public float Radius { get; set; }
 
     /// <summary>How the rows inside a cell are turned into one value.</summary>
     public GeoHexbinAggregate Aggregate { get; set; } = GeoHexbinAggregate.Count;
@@ -117,8 +123,10 @@ public sealed class GeoHexbinMark : GeoMark
 
     private HexLayer Build(MarkContext ctx)
     {
-        if (ctx.GeoViewport is not { } viewport || ctx.Data.Count == 0 || !(Radius > 0f))
-            return new HexLayer([]);
+        if (ctx.GeoViewport is not { } viewport || ctx.Data.Count == 0) return new HexLayer([]);
+
+        double radius = Radius > 0f ? Radius : AutoRadius(viewport, ctx.Plot);
+        if (!(radius > 0)) return new HexLayer([]);
 
         // Bin in the normalized world: the hexagons come out regular on screen, which is what makes a hexbin
         // readable (binning in degrees would stretch them with latitude).
@@ -135,24 +143,30 @@ public sealed class GeoHexbinMark : GeoMark
             if (!double.IsFinite(x) || !double.IsFinite(y)) continue;
 
             var (u, v) = viewport.Frame.Normalize(x, y);
-            var (q, r) = HexOf(u, v, Radius);
+            var (q, r) = HexOf(u, v, radius);
 
             if (!bins.TryGetValue((q, r), out var bin)) bin = new Bin(0.0, 0);
             double value = 1.0;
             if (Aggregate != GeoHexbinAggregate.Count && scale is not null
                 && ResolveEncode(ctx, Channel.Size, row) is { } size)
             {
-                double mapped = scale.Map(size);
-                value = double.IsFinite(mapped) ? mapped : 0.0;
+                double scaled = scale.Map(size);
+                value = double.IsFinite(scaled) ? scaled : 0.0;
             }
             bins[(q, r)] = new Bin(bin.Sum + value, bin.Count + 1);
         }
 
+        // The colour: a sequential scale the chart was given is used as it is. A categorical palette (or no
+        // scale at all) cannot say anything about a count - the values a bin holds are not the rows' categories -
+        // so the cells are coloured by the ramp their own aggregated values make, and the fallback colour is
+        // what a mark with a single value shows.
         var colourScale = ctx.Scales.TryGet(Channel.Color) as IColorScale;
+        bool mapped = colourScale is not null && colourScale is not ICategoricalColorScale;
+
         var cells = new List<Cell>(bins.Count);
         foreach (var ((q, r), bin) in bins)
         {
-            var (u, v) = CentreOf(q, r, Radius);
+            var (u, v) = CentreOf(q, r, radius);
             var (x, y) = viewport.Frame.Denormalize(u, v);
             var centre = viewport.Project(x, y, ctx.Plot);
             double value = Aggregate switch
@@ -161,11 +175,48 @@ public sealed class GeoHexbinMark : GeoMark
                 GeoHexbinAggregate.Mean => bin.Count > 0 ? bin.Sum / bin.Count : 0.0,
                 _ => bin.Count,
             };
-            var fill = colourScale?.MapColor(value) ?? FallbackColor;
-            cells.Add(new Cell(centre, (float)(Radius * viewport.WorldWidthPixels), value, bin.Count, fill));
+            cells.Add(new Cell(centre, (float)(radius * viewport.WorldWidthPixels), value, bin.Count, FallbackColor));
         }
 
+        var ramp = mapped ? null : RampOver(cells);
+        if (ramp is not null || mapped)
+        {
+            for (int i = 0; i < cells.Count; i++)
+            {
+                double value = cells[i].Value;
+                if (!double.IsFinite(value)) continue;
+                Color fill = mapped ? colourScale!.MapColor(value) : ramp!.MapColor(value);
+                cells[i] = cells[i] with { Fill = fill };
+            }
+        }
         return new HexLayer(cells);
+    }
+
+    /// <summary>
+    /// The radius a mark that does not name one gets: a twenty-fourth of the width the plot shows, so the grid is
+    /// always a readable number of cells across whatever the map is zoomed to.
+    /// </summary>
+    private static double AutoRadius(GeoViewport viewport, in PlotArea plot)
+    {
+        var visible = viewport.VisibleBounds(plot);
+        var (left, _) = viewport.Frame.Normalize(visible.MinX, visible.MinY);
+        var (right, _) = viewport.Frame.Normalize(visible.MaxX, visible.MaxY);
+        double span = Math.Abs(right - left);
+        return span > 0 ? span / 24.0 : 0.0;
+    }
+
+    /// <summary>The ramp the aggregated values make, or null when they are all the same (one colour, one cell).</summary>
+    private static SequentialColorScale? RampOver(IReadOnlyList<Cell> cells)
+    {
+        double min = double.PositiveInfinity;
+        double max = double.NegativeInfinity;
+        foreach (var cell in cells)
+        {
+            if (!double.IsFinite(cell.Value)) continue;
+            min = Math.Min(min, cell.Value);
+            max = Math.Max(max, cell.Value);
+        }
+        return max > min ? new SequentialColorScale(min, max) : null;
     }
 
     /// <summary>

@@ -34,7 +34,13 @@ public partial class GodotFieldRasterizer : Node
     /// Colour ramp of the field: its stops say which colour a value gets, and its interpolation mode says how -
     /// <c>Linear</c> for a continuous field, <c>Constant</c> for flat bands between the stops.
     /// </summary>
-    [Export] public Gradient? Ramp { get; set; }
+    [Export] public Gradient? Ramp
+    {
+        get => _ramp;
+        set { if (ReferenceEquals(_ramp, value)) return; _ramp = value; _needsPublish = true; }
+    }
+
+    private Gradient? _ramp;
 
     /// <summary>
     /// Samples per axis the field is read at. The texture is magnified by the GPU, so this is the field's own
@@ -44,9 +50,19 @@ public partial class GodotFieldRasterizer : Node
     [Export] public int Resolution { get; set; } = 256;
 
     /// <summary>Opacity the shader paints the field with; the mark's own opacity multiplies on top of it.</summary>
-    [Export] public float Opacity { get; set; } = 1f;
+    [Export] public float Opacity
+    {
+        get => _opacity;
+        set { if (Mathf.IsEqualApprox(_opacity, value)) return; _opacity = value; _needsPublish = true; }
+    }
+
+    private float _opacity = 1f;
 
     private SubViewport? _viewport;
+    private ImageTexture? _published;
+    private Gradient? _rampInUse;
+    private bool _needsPublish;
+    private int _publishDelay;
     private ColorRect? _quad;
     private ShaderMaterial? _material;
     private GradientTexture1D? _rampTexture;
@@ -54,19 +70,26 @@ public partial class GodotFieldRasterizer : Node
     private IScalarField? _field;
     private int _uploadedResolution;
 
-    /// <summary>The rendered field, for a canvas to draw, or null before a field was given to it.</summary>
-    public Texture2D? Surface => _fieldTexture is null ? null : _viewport?.GetTexture();
+    /// <summary>
+    /// The rendered field, for a canvas to draw, or null while there is nothing to draw yet. It is a texture this
+    /// node owns and re-creates whenever the field or the ramp changes - not the viewport's live one: a viewport
+    /// is blank until the engine has drawn a frame, and a caller that read it once would keep that blank frame (a
+    /// flat colour) for the rest of its life, however the field really looks.
+    /// </summary>
+    public Texture2D? Surface => _published;
 
     /// <summary>
     /// Whether this rasteriser can render: a device with shader support, a loaded shader and a field that has
     /// been set. A page checks it (or simply hands the node over: <see cref="GeoFieldFillMark"/> does) before
     /// relying on the GPU path.
     /// </summary>
-    public bool IsAvailable => IsInsideTree() && _viewport is not null && _fieldTexture is not null
-                               && ShaderOrDefault() is not null;
+    public bool IsAvailable => IsInsideTree() && _published is not null && ShaderOrDefault() is not null;
 
     /// <summary>Whether every rebuild is drawn with this rasteriser (false: the field was not set or has no extent).</summary>
     public bool HasField => _field is not null;
+
+    /// <summary>The picture's identity, for a caller that caches what it read: it changes with every publish.</summary>
+    public object PublishedId => _published ?? (object)this;
 
     /// <summary>
     /// Give the field to render. The values are read once, here, on the CPU - at <see cref="Resolution"/>
@@ -79,6 +102,7 @@ public partial class GodotFieldRasterizer : Node
         _field = field;
         _fieldTexture?.Dispose();
         _fieldTexture = null;
+        _needsPublish = false;
         _uploadedResolution = 0;
 
         if (field is null) return;
@@ -94,10 +118,29 @@ public partial class GodotFieldRasterizer : Node
     public override void _Ready() => EnsureSurface();
 
     /// <inheritdoc />
+    public override void _Process(double delta)
+    {
+        // A change is applied during this frame and drawn at the end of it, so the picture is read a tick later:
+        // reading now would publish the frame from *before* the change, and a caller would keep a flat field.
+        if (!_needsPublish) return;
+        if (_publishDelay > 0) { _publishDelay--; return; }
+        if (_viewport?.GetTexture() is not { } surface) return;
+
+        var image = surface.GetImage();
+        if (image is null) return;   // not drawn yet: the next tick tries again
+
+        _published?.Dispose();
+        _published = ImageTexture.CreateFromImage(image);
+        _needsPublish = false;
+    }
+
+    /// <inheritdoc />
     public override void _ExitTree()
     {
         _fieldTexture?.Dispose();
         _fieldTexture = null;
+        _published?.Dispose();
+        _published = null;
     }
 
     /// <summary>The shader in use: the one a page assigned, or the shipped default.</summary>
@@ -143,6 +186,7 @@ public partial class GodotFieldRasterizer : Node
             _viewport.Size = new Vector2I(Math.Max(1, Resolution), Math.Max(1, Resolution));
         }
 
+        SyncRamp();
         if (_fieldTexture is not null && _uploadedResolution != Resolution && _field is not null)
         {
             // The page asked for another resolution: the grid is re-read, because the texture follows it.
@@ -211,13 +255,15 @@ public partial class GodotFieldRasterizer : Node
 
         var image = Image.CreateFromData(columns, rows, false, Image.Format.Rf, bytes);
         _fieldTexture = ImageTexture.CreateFromImage(image);
+        // The field's texture is up: from here on a picture can be published (see MarkForPublish).
+        MarkForPublish();
         _material?.SetShaderParameter("field_texture", _fieldTexture);
         _material?.SetShaderParameter("value_min", (float)min);
         _material?.SetShaderParameter("value_max", (float)max);
         _material?.SetShaderParameter("field_opacity", 1f);
         _uploadedResolution = Resolution;
 
-        if (_rampTexture is not null) _rampTexture.Gradient = Ramp ?? DefaultRamp();
+        SyncRamp();
     }
 
     /// <summary>
@@ -226,8 +272,38 @@ public partial class GodotFieldRasterizer : Node
     /// </summary>
     private static double Fraction(int index, int count) => count <= 1 ? 0.5 : index / (double)(count - 1);
 
+    /// <summary>
+    /// Point the shader at the ramp in use. A changed ramp means the picture has to be drawn again - and the
+    /// default is created once, because creating it per call would look like a change on every frame.
+    /// </summary>
+    private void SyncRamp()
+    {
+        if (_rampTexture is null) return;
+        var ramp = Ramp ?? DefaultRamp();
+        if (ReferenceEquals(_rampInUse, ramp)) return;
+
+        _rampInUse = ramp;
+        _rampTexture.Gradient = ramp;
+        MarkForPublish();
+    }
+
+    /// <summary>
+    /// Ask for the picture to be drawn again, one tick from now (see <see cref="_Process"/>). Nothing is asked
+    /// for while no field has been given: the picture of an empty rasteriser is a flat colour, and a mark that
+    /// read that one would draw a flat field until something else made it look again.
+    /// </summary>
+    private void MarkForPublish()
+    {
+        _needsPublish = _fieldTexture is not null;
+        _publishDelay = 1;
+    }
+
+    private static Gradient? _defaultRamp;
+
     /// <summary>The ramp used when a page assigns none: a cold-to-warm field, the usual reading of a temperature.</summary>
-    private static Gradient DefaultRamp()
+    private static Gradient DefaultRamp() => _defaultRamp ??= CreateDefaultRamp();
+
+    private static Gradient CreateDefaultRamp()
     {
         var gradient = new Gradient();
         gradient.SetOffset(0, 0f);

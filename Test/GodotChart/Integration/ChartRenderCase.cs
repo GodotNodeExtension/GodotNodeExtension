@@ -259,8 +259,7 @@ public sealed record ChartRenderCase(
         }, MinInkRatio: 0.01f),
         // Geographic hexbins: the rows are points, and the cells of a hexagonal grid take the count (and the
         // value) of the points that fall in them.
-        new ChartRenderCase(ChartKind.GeoHexbin, "lon", "lat", "value", Cities(), SizeField: "value",
-                            MinInkRatio: 0.01f),
+        new ChartRenderCase(ChartKind.GeoHexbin, "lon", "lat", "", Cities(), MinInkRatio: 0.01f),
         // A field and its isolines read a table of stations, not a colour column: the mark interpolates the rows
         // into a field and colours it with its own ramp (a field is continuous; a palette belongs to categories).
         new ChartRenderCase(ChartKind.GeoFieldFill, "lon", "lat", "", Cities(), SizeField: "value"),

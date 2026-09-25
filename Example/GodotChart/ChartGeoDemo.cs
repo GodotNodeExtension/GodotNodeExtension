@@ -145,7 +145,9 @@ public partial class ChartGeoDemo : Control
 
         // Density, lines and the network: the same twelve cities and seven routes, three more readings of them.
         Configure(Hexbins, shade: false);
-        AddLayer(Hexbins, LayerHexbins(), xField: "lon", yField: "lat");
+        // A density has no column to encode: the cells are coloured by what fell into them, not by a row's value,
+        // so the layer is added without the size and colour encodes AddLayer would bind.
+        AddLayerWithoutEncodes(Hexbins, LayerHexbins(), xField: "lon", yField: "lat");
 
         Configure(Paths, shade: false);
         AddLayer(Paths, LayerPaths(), xField: null, yField: null);
@@ -158,7 +160,13 @@ public partial class ChartGeoDemo : Control
         // a page that opens on section 1 does not wait for a weather map nobody has scrolled to yet.
         WhenVisible(HeatMap, () =>
         {
+            // The field first: building it is what reads the range the legend is drawn over.
             var field = PrepareFieldRasterizer();
+
+            // A field is a continuous quantity, so the legend is a ramp - and the ramp it draws is the scale's own
+            // default gradient, which is the gradient the rasteriser paints with (see DefaultFieldRamp).
+            HeatMap.Legend = LegendPosition.Bottom;
+            HeatMap.ConfigureChart = chart => chart.Scale(Channel.Color, new SequentialColorScale(FieldMin, FieldMax));
             AddLayer(HeatMap, new GeoFieldFillMark
                      {
                          Field = field, Opacity = 0.7f, ClipFeatures = _states, Rasterizer = FieldRasterizer,
@@ -176,9 +184,11 @@ public partial class ChartGeoDemo : Control
 
         WhenVisible(Contours, () =>
         {
-            // The same field and the same rasteriser: the isolines are traced from the field either way, because
-            // a contour is geometry rather than a picture.
+            // The field first: building it is what reads the range the legend is drawn over.
             var field = PrepareFieldRasterizer();
+
+            Contours.Legend = LegendPosition.Bottom;
+            Contours.ConfigureChart = chart => chart.Scale(Channel.Color, new SequentialColorScale(FieldMin, FieldMax));
             AddLayer(Contours, new GeoFieldFillMark
                      {
                          Field = field, Opacity = 0.7f, ClipFeatures = _states, Rasterizer = FieldRasterizer,
@@ -388,24 +398,23 @@ public partial class ChartGeoDemo : Control
         return field;
     }
 
-    /// <summary>The page's own ramp: a cold north, a warm south, the reading the temperature table is drawn with.</summary>
-    private static Gradient DefaultFieldRamp() => new()
+    /// <summary>
+    /// The ramp the rasteriser paints with: the library's own sequential gradient, stop for stop. The field
+    /// sections draw their legend from a <see cref="SequentialColorScale"/>, and a picture whose colours came from
+    /// somewhere else would disagree with its own key.
+    /// </summary>
+    private static Gradient DefaultFieldRamp()
     {
-        // Both arrays, not SetOffset/SetColor: those edit the points a gradient already has, and a new one has
-        // two - a stop beyond them is an engine error, not a new colour.
-        Offsets = [0f, 0.38f, 0.62f, 0.82f, 1f],
-        Colors =
-        [
-            new Color(0.16f, 0.22f, 0.62f),
-            new Color(0.42f, 0.20f, 0.58f),
-            new Color(0.74f, 0.19f, 0.33f),
-            new Color(0.89f, 0.44f, 0.19f),
-            new Color(0.95f, 0.76f, 0.36f),
-        ],
-    };
+        var stops = SequentialColorScale.DefaultGradient;
+        var offsets = new float[stops.Length];
+        for (int i = 0; i < stops.Length; i++) offsets[i] = (float)i / (stops.Length - 1);
+
+        // Both arrays, not SetOffset/SetColor: those edit the points a gradient already has, and a new one has two.
+        return new Gradient { Offsets = offsets, Colors = stops };
+    }
 
     /// <summary>The temperature field as a raster: the station table, interpolated once onto a grid.</summary>
-    private static RasterField BuildJanuaryField()
+    private RasterField BuildJanuaryField()
     {
         var scatter = JanuaryTemperature();
 
@@ -422,8 +431,26 @@ public partial class ChartGeoDemo : Control
             }
         }
 
+        // The range the page's own legend is drawn over, read while the grid is built: a raster field does not
+        // hand its values out, and a legend needs the domain.
+        foreach (double value in values)
+        {
+            if (!double.IsFinite(value)) continue;
+            _fieldMin = Math.Min(_fieldMin, value);
+            _fieldMax = Math.Max(_fieldMax, value);
+        }
+
         return new RasterField(GridColumns, GridRows, values, new Rect2(-125f, 24f, 59f, 26f), noData: double.NaN);
     }
+
+    private double _fieldMin = double.PositiveInfinity;
+    private double _fieldMax = double.NegativeInfinity;
+
+    /// <summary>Lowest temperature the page's field holds, for the legend the field sections draw.</summary>
+    private double FieldMin => _fieldMin < double.PositiveInfinity ? _fieldMin : 0.0;
+
+    /// <summary>Highest temperature the page's field holds, for the legend the field sections draw.</summary>
+    private double FieldMax => _fieldMax > double.NegativeInfinity ? _fieldMax : 1.0;
 
     /// <summary>Samples per row of the page's field: 0.25 degrees from 125 W to 66 W.</summary>
     private const int GridColumns = 237;
@@ -468,6 +495,23 @@ public partial class ChartGeoDemo : Control
     /// <summary>The isotherms drawn over the field, in degrees Celsius: a January weather map's usual set.</summary>
     private static List<double> Isotherms() => [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0];
 
+    /// <summary>
+    /// Add a layer that brings its own table and encodes nothing itself - a density, a network: the mark reads
+    /// what it needs from its own rows, and a colour column would only colour every cell alike.
+    /// </summary>
+    private static void AddLayerWithoutEncodes(ChartView view, Mark layer, string? xField, string? yField)
+    {
+        if (xField is not null) layer.Encode(Channel.X, xField);
+        if (yField is not null) layer.Encode(Channel.Y, yField);
+
+        var previous = view.ConfigureChart;
+        view.ConfigureChart = chart =>
+        {
+            previous?.Invoke(chart);
+            chart.Mark(layer);
+        };
+    }
+
     /// <summary>The bubble layer of a section: twelve cities, sized by their own value.</summary>
     private static GeoBubbleMark LayerBubbles()
         => new() { Data = CityRows(), MinRadius = 5f, MaxRadius = 16f };
@@ -478,7 +522,7 @@ public partial class ChartGeoDemo : Control
 
     /// <summary>The hexbin layer of a section: the twelve cities counted into hexagonal cells.</summary>
     private static GeoHexbinMark LayerHexbins()
-        => new() { Data = CityRows(), Radius = 0.035f, StrokeWidth = 0f, Aggregate = GeoHexbinAggregate.Count };
+        => new() { Data = CityRows(), StrokeWidth = 0f, Aggregate = GeoHexbinAggregate.Count };
 
     /// <summary>
     /// The path layer of a section: the seven routes as plain lines. A path mark draws the lines of the geometry
