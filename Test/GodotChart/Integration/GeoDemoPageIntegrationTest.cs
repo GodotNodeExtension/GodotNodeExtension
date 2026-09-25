@@ -71,7 +71,7 @@ public partial class GeoDemoPageIntegrationTest
 
             var views = new List<ChartView>();
             Collect(instance, views);
-            AssertThat(views.Count).IsEqual(10);
+            AssertThat(views.Count).IsEqual(11);
 
             var problems = new List<string>();
             var report = new List<string>();
@@ -88,8 +88,13 @@ public partial class GeoDemoPageIntegrationTest
                     scroll.EnsureControlVisible(view);
                     await FramesAsync(tree, 2);
                 }
+                // The engine gives the page a frame every tick. A page that redraws a section (a rasteriser's
+                // picture arriving) rebuilds its chart, and the rebuild is framed in the *following* tick - so the
+                // test gives the page two frames around the pump, the same way the engine would.
                 if (instance is ChartGeoDemo demo) demo._Process(1.0 / 60.0);
-                ChartRenderHarness.Pump(view, 3);
+                ChartRenderHarness.Pump(view, 2);
+                if (instance is ChartGeoDemo again) again._Process(1.0 / 60.0);
+                ChartRenderHarness.Pump(view, 2);
 
                 var image = ChartRenderHarness.Pixels(view);
                 if (image is null)

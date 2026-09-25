@@ -900,7 +900,12 @@ chart.Mark(fill);
 ```
 
 The gradient carries the look: `Linear` paints a continuous field, and `Constant` paints the flat bands a
-printed weather map is made of, which a CPU raster could only do by tracing the band outlines as polygons.
+printed weather map is made of, which a CPU raster could only do by tracing the band outlines as polygons. Put a
+`GeoContourMark` of the same values over the bands and a class boundary and a drawn isoline are the same line.
+
+The picture is read back a tick after the field is handed over, and a chart renders when something invalidates it
+- not because a mark changed its mind. A page that wires the rasteriser after the chart was built therefore draws
+that section once more when `IsAvailable` turns true, or it keeps the picture of that first frame.
 `Resolution` is the field's own detail (the texture is magnified by the GPU, so it does not have to be the size
 it is drawn at); a field that already is a grid (`RasterField`) is published at **its** resolution instead, one
 sample per texel, so the filter reads between them exactly where the field's own bilinear reading would. A sample

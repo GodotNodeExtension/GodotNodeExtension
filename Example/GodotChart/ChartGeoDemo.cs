@@ -60,6 +60,15 @@ public partial class ChartGeoDemo : Control
     /// <summary>The cities and routes as a graph: the network itself, drawn in the map's frame.</summary>
     [Export] public ChartView Network { get; set; } = null!;
 
+    /// <summary>The same field in classes: flat bands whose edges are the isotherms, as a printed map has it.</summary>
+    [Export] public ChartView Banded { get; set; } = null!;
+
+    /// <summary>
+    /// The rasteriser of the banded section: the same field as the two above, with a stepped ramp - one colour per
+    /// class. It is a second node because the ramp is the node's, and the sections are drawn in the same frame.
+    /// </summary>
+    [Export] public GodotFieldRasterizer? BandedRasterizer { get; set; }
+
     /// <summary>
     /// Renders the page's field with a shader, or null (a scene without the node, a device without shader
     /// support) to let the field marks raster it themselves. The node is wired in the scene, like every other
@@ -143,6 +152,39 @@ public partial class ChartGeoDemo : Control
         AddLayer(Layers, LayerBubbles(), xField: "lon", yField: "lat");
         AddLayer(Layers, LayerFlows(), xField: null, yField: null);
 
+        // A banded weather map: the same field as sections 6 and 7, in classes - the colour changes at the
+        // isotherms, so the bands and the lines agree by construction.
+        WhenVisible(Banded, () =>
+        {
+            var field = JanuaryField;
+            if (BandedRasterizer is { } rasteriser)
+            {
+                rasteriser.Ramp = BandRamp();
+                rasteriser.SetField(field);
+            }
+
+            // No legend: a legend of a colour *scale* is a smooth bar, and this section's colours are classes -
+            // the classes are named by the isotherms and described in the caption instead. A legend of the
+            // classes themselves (a swatch each) is the next step for a banded map.
+            AddLayer(Banded, new GeoFieldFillMark
+                     {
+                         Field = field, Opacity = 1f, ClipFeatures = _states, Rasterizer = BandedRasterizer,
+                     },
+                     xField: null, yField: null);
+            // The borders over the bands, then the isotherms that name the boundaries.
+            AddLayer(Banded, BaseMapLayer(), xField: null, yField: null);
+            AddLayer(Banded, new GeoContourMark
+            {
+                Field = field,
+                Levels = Isotherms(),
+                LineWidth = 1.4f,
+                ClipFeatures = _states,
+            }, xField: null, yField: null);
+
+            Banded.Refresh();
+            DrawAgainWhenPublished(Banded, BandedRasterizer);
+        });
+
         // Density, lines and the network: the same twelve cities and seven routes, three more readings of them.
         Configure(Hexbins, shade: false);
         // A density has no column to encode: the cells are coloured by what fell into them, not by a row's value,
@@ -180,6 +222,7 @@ public partial class ChartGeoDemo : Control
             // not told about: <see cref="ChartView.Repaint"/> would only draw the frame it already has, which is
             // why the section stayed empty until this became a rebuild.
             HeatMap.Refresh();
+            DrawAgainWhenPublished(HeatMap, FieldRasterizer);
         });
 
         WhenVisible(Contours, () =>
@@ -208,6 +251,7 @@ public partial class ChartGeoDemo : Control
             // As in the heat map above: the mark is new to a chart that already exists, so the node has to build
             // again rather than redraw.
             Contours.Refresh();
+            DrawAgainWhenPublished(Contours, FieldRasterizer);
         });
 
         foreach (var view in AllSections())
@@ -225,6 +269,16 @@ public partial class ChartGeoDemo : Control
     /// </summary>
     public override void _Process(double delta)
     {
+        // A chart renders when something invalidates it, and the rasteriser's picture is not something a mark can
+        // notice: the sections wired below are drawn once more as soon as the picture they draw exists.
+        for (int i = _awaitingPicture.Count - 1; i >= 0; i--)
+        {
+            var (view, rasteriser) = _awaitingPicture[i];
+            if (!rasteriser.IsAvailable) continue;
+            _awaitingPicture.RemoveAt(i);
+            view.Refresh();
+        }
+
         if (_deferred.Count > 0)
         {
             var screen = GetViewportRect();
@@ -258,6 +312,17 @@ public partial class ChartGeoDemo : Control
         }
     }
 
+    /// <summary>
+    /// Draw <paramref name="view"/> once more when <paramref name="rasteriser"/> has a picture to draw: the
+    /// picture is read back a tick after the field is handed over, and a chart that was already rendered in that
+    /// tick would keep its own raster until something else invalidated it.
+    /// </summary>
+    private void DrawAgainWhenPublished(ChartView view, GodotFieldRasterizer? rasteriser)
+    {
+        if (rasteriser is null || rasteriser.IsAvailable) return;
+        _awaitingPicture.Add((view, rasteriser));
+    }
+
     /// <summary>The five sections, in page order.</summary>
     private IEnumerable<ChartView> AllSections()
     {
@@ -268,6 +333,7 @@ public partial class ChartGeoDemo : Control
         yield return Layers;
         yield return HeatMap;
         yield return Contours;
+        yield return Banded;
         yield return Hexbins;
         yield return Paths;
         yield return Network;
@@ -339,6 +405,13 @@ public partial class ChartGeoDemo : Control
     }
 
     private readonly List<(ChartView View, Action Wire)> _deferred = [];
+
+    /// <summary>
+    /// The sections whose rasteriser had no picture when they were wired. Each is drawn again once its picture
+    /// exists - the first render of a field section happens in the frame that wires it, a tick before the
+    /// rasteriser has read its own picture back.
+    /// </summary>
+    private readonly List<(ChartView View, GodotFieldRasterizer Rasteriser)> _awaitingPicture = [];
 
     /// <summary>
     /// The page's base map as a <b>layer</b> rather than as the node's own mark: the field sections paint their
@@ -494,6 +567,40 @@ public partial class ChartGeoDemo : Control
 
     /// <summary>The isotherms drawn over the field, in degrees Celsius: a January weather map's usual set.</summary>
     private static List<double> Isotherms() => [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0];
+
+    /// <summary>
+    /// The stepped ramp of the banded section: one stop per isotherm, and the gradient's own interpolation set to
+    /// <c>Constant</c> so a stop holds its colour until the next one. The stops sit at the isotherms' values, which
+    /// is what makes a class boundary and a drawn isoline the same line - the painting is in value space, so no
+    /// tracing is needed for the picture to line up.
+    /// </summary>
+    private Gradient BandRamp()
+    {
+        var colours = new[]
+        {
+            new Color(0.09f, 0.06f, 0.42f),   // below -10
+            new Color(0.24f, 0.00f, 0.66f),   // -10 .. -5
+            new Color(0.55f, 0.16f, 0.45f),   // -5 .. 0
+            new Color(0.85f, 0.24f, 0.31f),   // 0 .. 5
+            new Color(0.95f, 0.55f, 0.28f),   // 5 .. 10
+            new Color(0.99f, 0.80f, 0.45f),   // 10 .. 15
+            new Color(0.99f, 0.95f, 0.78f),   // above 15
+        };
+
+        double span = Math.Max(1e-6, FieldMax - FieldMin);
+        var levels = Isotherms();
+        var offsets = new float[levels.Count + 1];
+        offsets[0] = 0f;
+        for (int i = 0; i < levels.Count; i++)
+            offsets[i + 1] = (float)Math.Clamp((levels[i] - FieldMin) / span, 0.0, 1.0);
+
+        return new Gradient
+        {
+            InterpolationMode = Gradient.InterpolationModeEnum.Constant,
+            Offsets = offsets,
+            Colors = colours,
+        };
+    }
 
     /// <summary>
     /// Add a layer that brings its own table and encodes nothing itself - a density, a network: the mark reads
