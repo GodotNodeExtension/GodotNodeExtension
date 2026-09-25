@@ -94,6 +94,53 @@ public class GeoFieldMarkTest
         AssertThat(canvas.StrokeCount).IsEqual(3);
     }
 
+    /// <summary>How many fills the chart itself makes (a background): the baseline a mark's own fills are read against.</summary>
+    private static int FillsOfAnEmptyChart()
+    {
+        var canvas = new FakeCanvas2D();
+        using var chart = ChartWith(canvas, new GeoAreaMark { Features = [] });
+        chart.Render();
+        return canvas.FillCount;
+    }
+
+    [TestCase]
+    public void TheBandMarkFillsOneClassPerBreak()
+    {
+        // One fill for the values below the first break (the domain rectangle), then one per class above a break:
+        // the classes are painted in ascending order, so the smallest region is the one drawn last.
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoFieldBandMark { Field = Plane(), Breaks = [0.25, 0.5, 0.75], Resolution = 16 };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+
+        // The chart paints a background of its own; what the mark fills is what is counted here.
+        AssertThat(canvas.FillCount - FillsOfAnEmptyChart()).IsEqual(4);
+        AssertThat(canvas.NonFiniteCoordinateCount).IsEqual(0);
+    }
+
+    [TestCase]
+    public void TheBandMarkClipsToItsGeometryWithAPath()
+    {
+        // A banded map's field ends at the coast, and the clip is a path: the bands keep their vector edges.
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoFieldBandMark
+        {
+            Field = Plane(),
+            Breaks = [0.5],
+            Resolution = 16,
+            ClipFeatures =
+            [
+                new GeoGeometryBuilder().Polygon((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)).Feature("all", "all"),
+            ],
+        };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+
+        AssertThat(canvas.ClipPathCount).IsEqual(1);
+        AssertThat(canvas.SaveRestoreBalanced).IsTrue();
+        AssertThat(canvas.FillCount - FillsOfAnEmptyChart()).IsEqual(2);
+    }
+
     [TestCase]
     public void AHitSamplesTheField()
     {

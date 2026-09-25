@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
 [ext_resource type="Script" path="res://Component/GodotChart/Geo/GodotFieldRasterizer.cs" id="3_rasteriser"]
 
-[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours", "Banded", "Hexbins", "Paths", "Network", "FieldRasterizer", "BandedRasterizer")]
+[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours", "Banded", "Hexbins", "Paths", "Network", "FieldRasterizer")]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -24,7 +24,6 @@ Hexbins = NodePath("Scroll/Column/Hexbins/Map")
 Paths = NodePath("Scroll/Column/Paths/Map")
 Network = NodePath("Scroll/Column/Network/Map")
 Banded = NodePath("Scroll/Column/Banded/Map")
-BandedRasterizer = NodePath("BandedRasterizer")
 FieldRasterizer = NodePath("FieldRasterizer")
 
 [node name="Scroll" type="ScrollContainer" parent="."]
@@ -368,9 +367,6 @@ YField = "lat"
 Legend = 1
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
-
-[node name="BandedRasterizer" type="Node" parent="."]
-script = ExtResource("3_rasteriser")
 
 [node name="FieldRasterizer" type="Node" parent="."]
 script = ExtResource("3_rasteriser")

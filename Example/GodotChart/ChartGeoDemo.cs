@@ -64,12 +64,6 @@ public partial class ChartGeoDemo : Control
     [Export] public ChartView Banded { get; set; } = null!;
 
     /// <summary>
-    /// The rasteriser of the banded section: the same field as the two above, with a stepped ramp - one colour per
-    /// class. It is a second node because the ramp is the node's, and the sections are drawn in the same frame.
-    /// </summary>
-    [Export] public GodotFieldRasterizer? BandedRasterizer { get; set; }
-
-    /// <summary>
     /// Renders the page's field with a shader, or null (a scene without the node, a device without shader
     /// support) to let the field marks raster it themselves. The node is wired in the scene, like every other
     /// reference this page holds.
@@ -157,18 +151,19 @@ public partial class ChartGeoDemo : Control
         WhenVisible(Banded, () =>
         {
             var field = JanuaryField;
-            if (BandedRasterizer is { } rasteriser)
-            {
-                rasteriser.Ramp = BandRamp();
-                rasteriser.SetField(field);
-            }
 
+            // The bands are geometry: each class is the region its lower break encloses, filled as a path - so an
+            // edge between two classes is a vector edge and stays one at any zoom.
             // No legend: a legend of a colour *scale* is a smooth bar, and this section's colours are classes -
-            // the classes are named by the isotherms and described in the caption instead. A legend of the
-            // classes themselves (a swatch each) is the next step for a banded map.
-            AddLayer(Banded, new GeoFieldFillMark
+            // the classes are named by the isotherms and described in the caption instead.
+            Banded.ConfigureChart = chart =>
+                chart.Scale(Channel.Color, new SequentialColorScale(FieldMin, FieldMax));
+            AddLayer(Banded, new GeoFieldBandMark
                      {
-                         Field = field, Opacity = 1f, ClipFeatures = _states, Rasterizer = BandedRasterizer,
+                         Field = field,
+                         Breaks = Isotherms(),
+                         ClipFeatures = _states,
+                         Resolution = 256,
                      },
                      xField: null, yField: null);
             // The borders over the bands, then the isotherms that name the boundaries.
@@ -182,7 +177,6 @@ public partial class ChartGeoDemo : Control
             }, xField: null, yField: null);
 
             Banded.Refresh();
-            DrawAgainWhenPublished(Banded, BandedRasterizer);
         });
 
         // Density, lines and the network: the same twelve cities and seven routes, three more readings of them.
@@ -567,40 +561,6 @@ public partial class ChartGeoDemo : Control
 
     /// <summary>The isotherms drawn over the field, in degrees Celsius: a January weather map's usual set.</summary>
     private static List<double> Isotherms() => [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0];
-
-    /// <summary>
-    /// The stepped ramp of the banded section: one stop per isotherm, and the gradient's own interpolation set to
-    /// <c>Constant</c> so a stop holds its colour until the next one. The stops sit at the isotherms' values, which
-    /// is what makes a class boundary and a drawn isoline the same line - the painting is in value space, so no
-    /// tracing is needed for the picture to line up.
-    /// </summary>
-    private Gradient BandRamp()
-    {
-        var colours = new[]
-        {
-            new Color(0.09f, 0.06f, 0.42f),   // below -10
-            new Color(0.24f, 0.00f, 0.66f),   // -10 .. -5
-            new Color(0.55f, 0.16f, 0.45f),   // -5 .. 0
-            new Color(0.85f, 0.24f, 0.31f),   // 0 .. 5
-            new Color(0.95f, 0.55f, 0.28f),   // 5 .. 10
-            new Color(0.99f, 0.80f, 0.45f),   // 10 .. 15
-            new Color(0.99f, 0.95f, 0.78f),   // above 15
-        };
-
-        double span = Math.Max(1e-6, FieldMax - FieldMin);
-        var levels = Isotherms();
-        var offsets = new float[levels.Count + 1];
-        offsets[0] = 0f;
-        for (int i = 0; i < levels.Count; i++)
-            offsets[i + 1] = (float)Math.Clamp((levels[i] - FieldMin) / span, 0.0, 1.0);
-
-        return new Gradient
-        {
-            InterpolationMode = Gradient.InterpolationModeEnum.Constant,
-            Offsets = offsets,
-            Colors = colours,
-        };
-    }
 
     /// <summary>
     /// Add a layer that brings its own table and encodes nothing itself - a density, a network: the mark reads

@@ -1,6 +1,7 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
 using Godot;
@@ -117,6 +118,83 @@ public class GeoFieldTest
         AssertThat(field.TrySample(1.0, 0.0, out double between)).IsTrue();
         Approx(between, 2.0);
         AssertThat(field.TrySample(50.0, 50.0, out _)).IsFalse();
+    }
+
+    // ── Regions (the banded fill) ──────────────────────────────────────────
+
+    /// <summary>A raster of the unit square whose value is a function of the position.</summary>
+    private static RasterField Raster(Func<double, double, double> value, int columns = 33, int rows = 33)
+    {
+        var values = new double[columns * rows];
+        for (int row = 0; row < rows; row++)
+        {
+            for (int column = 0; column < columns; column++)
+            {
+                values[(row * columns) + column] =
+                    value(column / (double)(columns - 1), row / (double)(rows - 1));
+            }
+        }
+        return new RasterField(columns, rows, values, new Rect2(0f, 0f, 1f, 1f));
+    }
+
+    /// <summary>The signed area of a ring: positive when it runs counter-clockwise.</summary>
+    private static double SignedArea(IReadOnlyList<Vector2> ring)
+    {
+        double area = 0.0;
+        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+            area += ((double)ring[j].X * ring[i].Y) - ((double)ring[i].X * ring[j].Y);
+        return area / 2.0;
+    }
+
+    [TestCase]
+    public void TheRegionOfAPlaneIsTheHalfItKeeps()
+    {
+        // f(x, y) = x: everything at or above 0.5 is the right half of the square, closed along the domain edge.
+        var rings = ContourExtractor.Regions(Raster((x, _) => x), 0.5, resolution: 33);
+
+        AssertThat(rings.Count).IsEqual(1);
+        Approx(Math.Abs(SignedArea(rings[0])), 0.5, 0.02);
+
+        foreach (var point in rings[0])
+        {
+            AssertThat(point.X).IsGreater(0.49f);
+            AssertThat(point.X).IsLess(1.01f);
+        }
+    }
+
+    [TestCase]
+    public void TheRegionOfAHillIsARingAroundItsTop()
+    {
+        // A cone whose apex is the middle of the square: the region above 0.5 is a disc of radius 0.5.
+        var rings = ContourExtractor.Regions(Raster((x, y) => 1.0 - (Math.Sqrt(((x - 0.5) * (x - 0.5)) + ((y - 0.5) * (y - 0.5))))),
+                                             0.5, resolution: 65);
+
+        AssertThat(rings.Count).IsEqual(1);
+        Approx(Math.Abs(SignedArea(rings[0])), Math.PI * 0.25, 0.03);
+    }
+
+    [TestCase]
+    public void AHoleInTheRegionIsARingWoundTheOtherWay()
+    {
+        // High everywhere except a smaller square in the middle: two rings, and the fill's non-zero rule needs
+        // them wound opposite ways to leave the middle empty.
+        var rings = ContourExtractor.Regions(
+            Raster((x, y) => x is > 0.4f and < 0.6f && y is > 0.4f and < 0.6f ? 0.0 : 1.0),
+            0.5, resolution: 33);
+
+        AssertThat(rings.Count).IsEqual(2);
+        double first = SignedArea(rings[0]);
+        double second = SignedArea(rings[1]);
+        AssertThat(first * second < 0.0).IsTrue();
+
+        // What the fill keeps is the outer ring minus the hole: the net area, not the sum of the rings.
+        Approx(Math.Abs(first) - Math.Abs(second), 1.0 - 0.04, 0.03);
+    }
+
+    [TestCase]
+    public void ARegionBelowTheLevelIsEmpty()
+    {
+        AssertThat(ContourExtractor.Regions(Raster((x, _) => x), 2.0, resolution: 17).Count).IsEqual(0);
     }
 
     // ── Contours ───────────────────────────────────────────────────────────

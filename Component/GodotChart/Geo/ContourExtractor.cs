@@ -19,7 +19,7 @@ using Godot;
 /// stitching (and with it, label placement along a line) is a later step.
 /// </para>
 /// </summary>
-public static class ContourExtractor
+public static partial class ContourExtractor
 {
     /// <summary>Samples per axis used when a caller does not say; 128 is a good precision/speed trade-off.</summary>
     public const int DefaultResolution = 128;

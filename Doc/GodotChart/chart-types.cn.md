@@ -1010,7 +1010,8 @@ squares 描出同一张场的等值线。可以把场直接交给 mark（`Field`
 也可以让它从行构建：位置通道是坐标，`Size` 是值，`Accumulate` 决定读法 —— 站点之间插值（默认）或用 `Bandwidth`
 的核求和成密度。等值线 mark 的 `Levels` 是要描的值（留空则均匀取 5 条）；两个 mark 都用 `Resolution` 作为读场的
 采样网格；`ClipFeatures` 把绘制限制在一个几何内（气象图里就是陆地），后端有矢量裁剪时就走裁剪。
-想让 GPU 来画这张场的话，把 `GodotFieldRasterizer` 交给 mark（见[进阶功能](advanced.cn.md#着色器渲染的场)）：
+想要**几何**意义上的分级色块，用 `GeoFieldBandMark`：它按每个分级阈值把等值线围出的区域逐层填充（从最低阈值往上），
+所以分类边界是矢量边；再用 `GeoContourMark` 画同一批数值，线就正好落在边界上。想让 GPU 来画这张场的话，把 `GodotFieldRasterizer` 交给 mark（见[进阶功能](advanced.cn.md#着色器渲染的场)）：
 色带改由 `Gradient` 给出，把它的插值模式设成 `Constant`，同一张场就变成印刷气象图那种分级色块。
 
 **图自带几何。** `GeoGraphMark` 把 `GeoGraph` 画出来 —— 每个节点的坐标上一个点、两节点之间一条线 —— 这是「几何是连接而不是轮廓」
