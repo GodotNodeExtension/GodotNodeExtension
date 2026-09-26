@@ -111,7 +111,7 @@ public abstract class GeoFieldMark : GeoMark
                 minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
                 minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
             }
-            bandwidth = Math.Max(maxX - minX, maxY - minY) / 20.0;
+            bandwidth = DefaultBandwidth(Math.Max(maxX - minX, maxY - minY));
             if (!(bandwidth > 0)) bandwidth = 1.0;
         }
 
@@ -126,6 +126,16 @@ public abstract class GeoFieldMark : GeoMark
                                 radius: FieldRadius,
                                 accumulate: Accumulate);
     }
+
+    /// <summary>
+    /// The kernel bandwidth a field built from the rows gets when the page names neither a bandwidth nor a radius:
+    /// a twentieth of the samples' spread, which reads the rows as stations - each one its own bump, and what lies
+    /// between them interpolated. A mark that sums the rows into a surface (a heat map) wants the kernels to
+    /// overlap instead, and overrides this (see <see cref="GeoHeatmapMark"/>).
+    /// </summary>
+    /// <param name="spread">Widest extent of the samples, in frame units.</param>
+    /// <returns>Bandwidth to build the field with.</returns>
+    protected virtual double DefaultBandwidth(double spread) => spread / 20.0;
 
     private SequentialColorScale? _ramp;
     private IScalarField? _rampField;
@@ -202,7 +212,7 @@ public abstract class GeoFieldMark : GeoMark
 /// the zoom.
 /// </para>
 /// </summary>
-public sealed class GeoFieldFillMark : GeoFieldMark
+public class GeoFieldFillMark : GeoFieldMark
 {
     /// <summary>The mark's hover look stays in the data layer, so a layer cache cannot take it.</summary>
     public override bool InteractionStateInOverlay => false;
@@ -264,11 +274,34 @@ public sealed class GeoFieldFillMark : GeoFieldMark
     private IScalarField? _imageField;
     private IGeoFrame? _imageFrame;
     private int _imagePixels;
+    private int _imageConfig;
     private bool _imageMasked;
     private short[]? _coverage;
     private IReadOnlyList<GeoFeature>? _coverageFeatures;
     private IGeoFrame? _coverageFrame;
     private int _coveragePixels;
+
+    /// <summary>
+    /// Whether a sampled value is painted at all. A field map paints every value it reads; a mark that reads the
+    /// same field differently - a heat map, which leaves the density below its threshold out so the picture ends
+    /// where the reading does - says no here. The pixel is then left transparent, exactly like a value the field
+    /// has none of, so the map under the picture stays visible.
+    /// <para>
+    /// Readable in the assembly (not just by subclasses) so a test can state the rule a mark paints by without a
+    /// rendering device: the picture itself is an image only a device can read.
+    /// </para>
+    /// </summary>
+    /// <param name="field">Field the value was read from.</param>
+    /// <param name="value">Value read at that pixel.</param>
+    /// <returns>True to paint it.</returns>
+    protected internal virtual bool PaintsValue(IScalarField field, double value) => true;
+
+    /// <summary>
+    /// Extra identity of the picture a subclass draws. The image is reused while the field, the frame, the size and
+    /// the mask are the same, so a knob that changes the pixels themselves - a heat map's threshold - has to say so
+    /// here as well, or the picture built for the old setting is drawn again.
+    /// </summary>
+    protected virtual int ImageConfig => 0;
 
     /// <inheritdoc />
     public override void Render(MarkContext ctx)
@@ -383,7 +416,7 @@ public sealed class GeoFieldFillMark : GeoFieldMark
         bool masked = ClipFeatures.Count > 0 && !ctx.Canvas.Capabilities.SupportsPathClipping;
         if (_image is { } cached && ReferenceEquals(_imageCanvas, ctx.Canvas)
             && ReferenceEquals(_imageField, field) && ReferenceEquals(_imageFrame, frame)
-            && _imageMasked == masked && _imagePixels == pixels)
+            && _imageMasked == masked && _imagePixels == pixels && _imageConfig == ImageConfig)
         {
             image = cached;
             return true;
@@ -443,6 +476,14 @@ public sealed class GeoFieldFillMark : GeoFieldMark
                     continue;
                 }
 
+                // A value the mark itself does not paint (a heat map's density below its threshold) is left out
+                // the same way: the picture then ends where the reading does.
+                if (!PaintsValue(field, value))
+                {
+                    rgba[at + 3] = 0;
+                    continue;
+                }
+
                 var colour = ColourOf(ctx, field, value, FillColor);
                 rgba[at] = (byte)Math.Clamp(colour.R * 255f, 0f, 255f);
                 rgba[at + 1] = (byte)Math.Clamp(colour.G * 255f, 0f, 255f);
@@ -458,6 +499,7 @@ public sealed class GeoFieldFillMark : GeoFieldMark
         _imageFrame = frame;
         _imageMasked = masked;
         _imagePixels = pixels;
+        _imageConfig = ImageConfig;
         image = _image;
         return true;
     }

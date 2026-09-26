@@ -7,7 +7,7 @@ This file contains all available components in the GodotNodeExtension project.
 | Component | Version | Author | Description | Status |
 |-----------|---------|--------|-------------|---------|
 | [DynamicNumberLabel](Doc/DynamicNumberLabel/README.md) | 1.0.1 | shitake2333 | A custom Godot Label node for animated number display with customizable formatting and transitions | ✅ Complete |
-| [GodotChart](Doc/GodotChart/README.md) | 0.4.0-dev | shitake2333 | A declarative chart library for Godot with a SkiaSharp backend: 30 chart kinds (28 Mark classes, plus the SectionMark annotation mark) across Cartesian, polar, hierarchical, flow and geographic layouts with auto-inferred scales, theming, animation and hit testing. | 🚧 In Progress |
+| [GodotChart](Doc/GodotChart/README.md) | 0.4.0-dev | shitake2333 | A declarative chart library for Godot with a SkiaSharp backend: 31 chart kinds (29 Mark classes, plus the SectionMark annotation mark) across Cartesian, polar, hierarchical, flow and geographic layouts with auto-inferred scales, theming, animation and hit testing. | 🚧 In Progress |
 | [GodotMapsui](Doc/GodotMapsui/README.md) | 0.1.0 | shitake2333 | Interactive map control for Godot using Mapsui and SkiaSharp, with Vulkan GPU accelerated rendering via GodotSkia. | ✅ Complete |
 | [GodotSkia](Doc/GodotSkia/README.md) | 0.9.0 | shitake2333 | A 2D rendering bridge between SkiaSharp and Godot. Shares the engine's Vulkan surface with Skia's GRContext (with a CPU fallback for every other renderer, including the OpenGL compatibility renderer), and provides bidirectional Godot/Skia type converters, an image interop layer and diagnostics for the shared GPU context. | ✅ Complete |
 | [MarkdownView](Doc/MarkdownView/README.md) | 0.1.0-alpha | shitake2333 | Markdown rendering component for Godot built on RichTextCanvas. Parses Markdown via Markdig with support for syntax highlighting, LaTeX math, mermaid diagrams, and images. | 🚧 In Progress |
@@ -67,4 +67,4 @@ suite) and refreshes this file. Doing it by hand works too:
 This file is automatically updated when component_info.json files are modified.
 
 ---
-*Last updated: 2026-09-24 22:39:54 UTC*
+*Last updated: 2026-09-26 14:40:28 UTC*

@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
 [ext_resource type="Script" path="res://Component/GodotChart/Geo/GodotFieldRasterizer.cs" id="3_rasteriser"]
 
-[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours", "Banded", "Hexbins", "Paths", "Network", "FieldRasterizer")]
+[node name="ChartGeoDemo" type="MarginContainer" node_paths=PackedStringArray("Choropleth", "BaseMap", "Bubbles", "Flows", "Layers", "HeatMap", "Contours", "Banded", "Hexbins", "Paths", "Network", "HeatSpots", "FieldRasterizer")]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -24,6 +24,7 @@ Hexbins = NodePath("Scroll/Column/Hexbins/Map")
 Paths = NodePath("Scroll/Column/Paths/Map")
 Network = NodePath("Scroll/Column/Network/Map")
 Banded = NodePath("Scroll/Column/Banded/Map")
+HeatSpots = NodePath("Scroll/Column/HeatSpots/Map")
 FieldRasterizer = NodePath("FieldRasterizer")
 
 [node name="Scroll" type="ScrollContainer" parent="."]
@@ -367,6 +368,36 @@ YField = "lat"
 Legend = 1
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
+
+[node name="HeatSpots" type="VBoxContainer" parent="Scroll/Column"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Column/HeatSpots"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]12 · Where the cities cluster — density[/b]
+[i]GeoHeatmapMark[/i] · the same twelve cities summed through a kernel: section 8 counts them per hexagonal cell, this reads the surface they make between them. [i]FieldRadius[/i] is how far one city reaches, and [i]Threshold[/i] cuts the pale skirt off the picture, so it ends where the data does."
+fit_content = true
+scroll_active = false
+
+[node name="Map" type="Control" parent="Scroll/Column/HeatSpots"]
+custom_minimum_size = Vector2(880, 420)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 1
+script = ExtResource("2_chart")
+Kind = 23
+Title = "City density"
+XField = "lon"
+YField = "lat"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan
+
+
 
 [node name="FieldRasterizer" type="Node" parent="."]
 script = ExtResource("3_rasteriser")

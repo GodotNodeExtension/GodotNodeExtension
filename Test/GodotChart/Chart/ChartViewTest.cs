@@ -232,6 +232,7 @@ public partial class ChartViewTest
         (ChartKind.GeoFieldFill, typeof(GeoFieldFillMark)),
         (ChartKind.GeoContour, typeof(GeoContourMark)),
         (ChartKind.GeoGraph, typeof(GeoGraphMark)),
+        (ChartKind.GeoHeatmap, typeof(GeoHeatmapMark)),
     ];
 
     [TestCase]

@@ -2,7 +2,7 @@
 
 # 图表类型
 
-GodotChart 支持 30 种图表类型（`ChartKind`，由 28 个 `Mark` 类实现；另有不承载任何类型、只画参考线的注解 mark `SectionMark`，它是第 29 个子类），按坐标系分为四大类。本文档为每种图表提供属性说明和完整的构造示例。
+GodotChart 支持 31 种图表类型（`ChartKind`，由 29 个 `Mark` 类实现；另有不承载任何类型、只画参考线的注解 mark `SectionMark`，它是第 30 个子类），按坐标系分为四大类。本文档为每种图表提供属性说明和完整的构造示例。
 
 ## 数据结构一览
 
@@ -1014,7 +1014,9 @@ squares 描出同一张场的等值线。可以把场直接交给 mark（`Field`
 所以分类边界是矢量边；再用 `GeoContourMark` 画同一批数值，线就正好落在边界上。这种地图涂的是**分级色阶**
 （`ClassColorScale`：把值域切成几档、每档一个平色，首末两档开口），它的图例就是**分级轴本身** ——
 色条切成一块一档的方格、断点值标在块与块的交接处（温度图常见的那种）；`ClassColorScale.FromRamp` 能把一条连续
-色带按每档中点读成分级色阶。想让 GPU 来画这张场的话，把 `GodotFieldRasterizer` 交给 mark（见[进阶功能](advanced.cn.md#着色器渲染的场)）：
+色带按每档中点读成分级色阶。一张点表还可以直接读成**密度**：`GeoHeatmapMark` 把每行按 `FieldRadius` 的核加权累加
+再涂成色带，这就是「数据密在哪」的读法（点云给不出），`Threshold`（占场峰值的比例）把苍白的外晕切掉，
+画面就在数据边上收住。想让 GPU 来画这张场的话，把 `GodotFieldRasterizer` 交给 mark（见[进阶功能](advanced.cn.md#着色器渲染的场)）：
 色带改由 `Gradient` 给出，把它的插值模式设成 `Constant`，同一张场就变成印刷气象图那种分级色块。
 
 **图自带几何。** `GeoGraphMark` 把 `GeoGraph` 画出来 —— 每个节点的坐标上一个点、两节点之间一条线 —— 这是「几何是连接而不是轮廓」

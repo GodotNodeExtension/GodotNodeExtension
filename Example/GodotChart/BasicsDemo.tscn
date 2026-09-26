@@ -2000,3 +2000,72 @@ SectionBandTo = 2400.0
 SectionColor = Color(1, 0.78, 0.35, 0.9)
 SectionDashed = false
 SectionLabelFormat = "{0:N0}"
+
+[node name="Geo heatmap" type="VBoxContainer" parent="Scroll/Layout/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo heatmap"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]Geo heatmap[/b] · GeoHeatmapMark · the same twelve cities summed through a kernel: where they cluster becomes a density surface instead of a cloud of dots"
+fit_content = true
+scroll_active = false
+
+[node name="GeoHeatmapChart" type="Control" parent="Scroll/Layout/Grid/Geo heatmap"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("1_chart")
+Kind = 31
+Title = "Density"
+Rows = Array[Dictionary]([{
+"city": "Lisbon",
+"lat": 38.7,
+"lon": -9.1,
+"value": 42
+}, {
+"city": "Paris",
+"lat": 48.85,
+"lon": 2.35,
+"value": 78
+}, {
+"city": "Berlin",
+"lat": 52.5,
+"lon": 13.4,
+"value": 55
+}, {
+"city": "Rome",
+"lat": 41.9,
+"lon": 12.5,
+"value": 61
+}, {
+"city": "Dublin",
+"lat": 53.35,
+"lon": -6.26,
+"value": 33
+}, {
+"city": "Madrid",
+"lat": 40.42,
+"lon": -3.7,
+"value": 66
+}, {
+"city": "Warsaw",
+"lat": 52.23,
+"lon": 21.0,
+"value": 38
+}, {
+"city": "Vienna",
+"lat": 48.21,
+"lon": 16.37,
+"value": 51
+}])
+XField = "lon"
+YField = "lat"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan

@@ -106,6 +106,12 @@ public enum ChartKind
 
     /// <summary>A topological graph in a geographic frame: a point at each node's coordinate, a line per edge.</summary>
     GeoGraph = 30,
+
+    /// <summary>
+    /// A geographic density heat map: the rows summed through a kernel into a field, painted as a ramp - the
+    /// "where is it dense" reading of a table of points.
+    /// </summary>
+    GeoHeatmap = 31,
 }
 
 /// <summary>
@@ -1630,6 +1636,7 @@ public partial class ChartView : Control
             ChartKind.GeoFieldFill => new GeoFieldFillMark(),
             ChartKind.GeoContour => new GeoContourMark(),
             ChartKind.GeoGraph => new GeoGraphMark(),
+            ChartKind.GeoHeatmap => new GeoHeatmapMark(),
             _ => new IntervalMark(),
         };
         if (mark is LineMark decimated) decimated.Decimate = _decimate;

@@ -392,6 +392,7 @@ public class ChartViewRenderIntegrationTest
                     ChartKind.GeoHexbin   => CheckGeoShades(probe, "hexagon cells", 2),
                     ChartKind.GeoFieldFill => CheckGeoShades(probe, "field ramp", 6),
                     ChartKind.GeoContour  => CheckGeoLines(probe, "isolines"),
+                    ChartKind.GeoHeatmap  => CheckGeoShades(probe, "heat field", 6),
                     ChartKind.GeoGraph    => CheckGeoLines(probe, "graph edges"),
                     _ => Unprobed(probe),
                 };

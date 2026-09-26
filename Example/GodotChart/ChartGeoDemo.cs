@@ -63,6 +63,9 @@ public partial class ChartGeoDemo : Control
     /// <summary>The same field in classes: flat bands whose edges are the isotherms, as a printed map has it.</summary>
     [Export] public ChartView Banded { get; set; } = null!;
 
+    /// <summary>The same cities summed through a kernel: the density as one smooth surface.</summary>
+    [Export] public ChartView HeatSpots { get; set; } = null!;
+
     /// <summary>
     /// Renders the page's field with a shader, or null (a scene without the node, a device without shader
     /// support) to let the field marks raster it themselves. The node is wired in the scene, like every other
@@ -194,6 +197,10 @@ public partial class ChartGeoDemo : Control
 
         Configure(Network, shade: false);
         AddLayer(Network, LayerNetwork(), xField: null, yField: null);
+
+        // …and the density reading of the same cities: not which cell they fall in but the surface they make.
+        Configure(HeatSpots, shade: false);
+        AddLayerWithoutEncodes(HeatSpots, LayerHeatSpots(), xField: "lon", yField: "lat");
 
         // The field sections are the expensive ones (a metre-long list of samples, a raster, a coverage mask),
         // and they sit below the fold: their layers are wired the first time the section is actually on screen, so
@@ -335,6 +342,7 @@ public partial class ChartGeoDemo : Control
         yield return Hexbins;
         yield return Paths;
         yield return Network;
+        yield return HeatSpots;
     }
 
     /// <summary>
@@ -594,6 +602,14 @@ public partial class ChartGeoDemo : Control
     /// <summary>The hexbin layer of a section: the twelve cities counted into hexagonal cells.</summary>
     private static GeoHexbinMark LayerHexbins()
         => new() { Data = CityRows(), StrokeWidth = 0f, Aggregate = GeoHexbinAggregate.Count };
+
+    /// <summary>
+    /// The heat map layer of a section: the twelve cities summed through a kernel. Three degrees is what makes the
+    /// surface readable on this map - the default radius (a sixth of the rows' own spread) blurs the cities into
+    /// one warm patch - and the threshold cuts the pale skirt off, so the picture ends where the density does.
+    /// </summary>
+    private static GeoHeatmapMark LayerHeatSpots()
+        => new() { Data = CityRows(), FieldRadius = 3.0, Threshold = 0.15 };
 
     /// <summary>
     /// The path layer of a section: the seven routes as plain lines. A path mark draws the lines of the geometry

@@ -71,7 +71,7 @@ public partial class GeoDemoPageIntegrationTest
 
             var views = new List<ChartView>();
             Collect(instance, views);
-            AssertThat(views.Count).IsEqual(11);
+            AssertThat(views.Count).IsEqual(12);
 
             var problems = new List<string>();
             var report = new List<string>();

@@ -2,8 +2,8 @@
 
 # Chart Types
 
-GodotChart supports 30 chart kinds (`ChartKind`) backed by 28 `Mark` classes (the annotation mark
-`SectionMark` is the 21st subclass and backs no kind), grouped below by
+GodotChart supports 31 chart kinds (`ChartKind`) backed by 29 `Mark` classes (the annotation mark
+`SectionMark` is the 30th subclass and backs no kind), grouped below by
 coordinate system. The last group holds the waffle, which is a **Cartesian** mark that only turns the axes
 off (`UsesAxes => false`) - it is listed separately because it draws a grid instead of a scale. This guide
 gives the data shape, the field conventions and a construction example for every kind; the full property
@@ -47,6 +47,7 @@ they can be renamed through the matching property, not through a channel.
 | Geographic flows (`GeoFlowMark`) | one curve between two coordinates | `start_lon` `start_lat` `end_lon` `end_lat` + `Size`, `Color` |
 | Geographic paths (`GeoPathMark`) | one line of the geometry (roads, rivers, borders) | the line's key field + `Color`, `Size` |
 | Geographic hexbins (`GeoHexbinMark`) | one hexagonal grid cell over the points | `X` longitude, `Y` latitude, `Size`, `Color` |
+| A geographic density heat map (`GeoHeatmapMark`) | a density summed from the points | `X` longitude, `Y` latitude, `Size` as the row's weight |
 | A geographic field (`GeoFieldFillMark`) | a value for every point of the map | `X` longitude, `Y` latitude, `Size` as the value |
 | Geographic isolines (`GeoContourMark`) | one level of the same field | `X` longitude, `Y` latitude, `Size` as the value |
 | A geographic graph (`GeoGraphMark`) | one node, or one edge between two nodes | `id` + `X`/`Y` for a node, `source`/`target` for an edge |
@@ -1107,7 +1108,10 @@ encloses, from the lowest break upwards, so a class boundary is a vector edge - 
 `GeoContourMark` puts a line exactly on it. Such a map is painted with a **classed scale** (`ClassColorScale`: a
 range cut into classes of one flat colour each, the first and the last class open), and its legend is the **classed
 axis itself** - the bar cut into one cell per class, the boundaries named where the cells meet, which is how a
-temperature map's key is drawn; `ClassColorScale.FromRamp` reads the classes off a continuous ramp. A page that would rather have the GPU paint the field hands the mark a
+temperature map's key is drawn; `ClassColorScale.FromRamp` reads the classes off a continuous ramp. A table of
+points can also be read straight as a **density**: `GeoHeatmapMark` sums each row through a kernel of `FieldRadius`
+and paints the sum, which answers "where is it dense" in a way a cloud of dots cannot, with `Threshold` - a
+fraction of the hottest part of the field - cutting the pale skirt off the picture. A page that would rather have the GPU paint the field hands the mark a
 `GodotFieldRasterizer` (see
 [Advanced Features](advanced.md#shader-rendered-fields)): the ramp then comes from a `Gradient`, and setting its
 interpolation mode to `Constant` turns the same field into the flat bands of a printed weather map.
