@@ -991,7 +991,7 @@ chart.Scale(Channel.Color, new SequentialColorScale(0.0, 100.0));   // 色阶，
 `name`、`id` 或数据源携带的任何属性比对 —— 真实的"浙江"对"浙江省"这类差异由 `GeoDataJoiner` 的比较器解决，
 三种未匹配策略也在那里。没有对应行的区域照样会画出来，填上"无数据"色：只加载到一半的地图会说出来，而不是变空白。
 
-**几何可以来自任何地方。** `GeoJsonReader.ParseFile` 读 `FeatureCollection`（点、线、带洞的多边形）；
+**几何可以来自任何地方。** `GeoJsonReader.ParseFile` 读 `FeatureCollection` 或 TopoJSON 的 `Topology`（点、线、带洞的多边形；共享弧、量化变换与反向索引都在读入时展开）；
 `GeoGeometryBuilder` 用代码造同样的要素（含瓦片网格）；而 `ChartView` 的 `GeoArea` 类型在完全没有几何时，会把
 X 字段的各个类目排成一张网格 —— 所以只有表格、没有任何坐标也能画出地图。
 

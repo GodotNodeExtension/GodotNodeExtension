@@ -617,11 +617,14 @@ public static IReadOnlyList<GeoFeature> Parse(ReadOnlySpan<byte> utf8Json, IColl
 public static IReadOnlyList<GeoFeature> ParseFile(string path, ICollection<string>? issues = null);
 ```
 
-Points, lines and polygons (with holes) and their multi forms are read; a `GeometryCollection` is not.
+Points, lines and polygons (with holes) and their multi forms are read; a GeoJSON `GeometryCollection` is not.
+**TopoJSON** is read too, recognised by its `type: "Topology"`: a shared arc is stored once and written into
+every ring that names it, a negative index means the reversed arc, and a quantising `transform` is applied on
+the way in - so a `.topojson` file and a `.geojson` one take the same call.
 Data that is not quite valid is skipped with a note - in the `issues` collection if you passed one, and
 once as a warning either way - instead of taking a whole file down: field data is rarely perfect. What it
 does not do: it does not know whether your coordinates are degrees or world units (the frame decides), it
-does not repair ring winding (see `GeoMath.RingIsClockwise`), and it does not read TopoJSON.
+does not repair ring winding (see `GeoMath.RingIsClockwise`), and it does not keep TopoJSON's topology.
 `ParseFile` goes through Godot's file access, so a `res://` path works in an exported game.
 
 ### GeoGeometryBuilder

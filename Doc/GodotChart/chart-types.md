@@ -1076,7 +1076,8 @@ and matches it against the feature's `name`, its `id`, or any property its sourc
 for the three missing strategies. A region whose row is missing is still drawn, in the no-data colour: a map
 that half loaded says so instead of going blank.
 
-**The geometry can come from anywhere.** `GeoJsonReader.ParseFile` reads a `FeatureCollection` (points, lines,
+**The geometry can come from anywhere.** `GeoJsonReader.ParseFile` reads a `FeatureCollection` or a TopoJSON
+`Topology` (points, lines,
 polygons with holes); `GeoGeometryBuilder` writes the same features in code, including a tile grid; and a
 `ChartView` of kind `GeoArea` with no geometry at all turns the categories of its X field into a grid of cells,
 so a table with no coordinates still draws a map.

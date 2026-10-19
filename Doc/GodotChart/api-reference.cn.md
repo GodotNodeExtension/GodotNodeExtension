@@ -595,11 +595,13 @@ public static IReadOnlyList<GeoFeature> Parse(ReadOnlySpan<byte> utf8Json, IColl
 public static IReadOnlyList<GeoFeature> ParseFile(string path, ICollection<string>? issues = null);
 ```
 
-点、线、带洞的多边形以及它们的 multi 形式都会读；`GeometryCollection` 不读。不太合规的数据会被跳过并记一笔
+点、线、带洞的多边形以及它们的 multi 形式都会读；GeoJSON 的 `GeometryCollection` 不读。**TopoJSON** 按顶层
+`type: "Topology"` 自动识别：共享弧只存一份、反向索引（`~i`）取反、量化变换在读入时展开，于是 `.topojson`
+与 `.geojson` 用同一个调用。不太合规的数据会被跳过并记一笔
 （传了 `issues` 集合就写进集合，不管传没传都会有一条汇总 warning），而不是让整份文件失败 —— 真实地图数据很少
 完全规范。它不做的事：不知道你的坐标是度还是世界单位（那是参照系决定的）、不修正环的绕向（见
-`GeoMath.RingIsClockwise`）、不读 TopoJSON。`ParseFile` 走 Godot 的文件访问，所以导出后的游戏里
-`res://` 路径也能用。
+`GeoMath.RingIsClockwise`）、不保留 TopoJSON 的拓扑（共享弧写进每个要素，不修复也不简化）。`ParseFile` 走
+Godot 的文件访问，所以导出后的游戏里 `res://` 路径也能用。
 
 ### GeoGeometryBuilder
 

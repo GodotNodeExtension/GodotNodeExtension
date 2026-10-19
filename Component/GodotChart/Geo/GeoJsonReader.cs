@@ -176,19 +176,22 @@ public sealed class GeoFeature
 }
 
 /// <summary>
-/// Reads GeoJSON into <see cref="GeoFeature"/> values: a <c>FeatureCollection</c>, a single
-/// <c>Feature</c>, or a bare geometry.
+/// Reads map documents into <see cref="GeoFeature"/> values: GeoJSON - a <c>FeatureCollection</c>, a single
+/// <c>Feature</c>, or a bare geometry - and <b>TopoJSON</b> (a <c>Topology</c>), which is the form a lot of
+/// published boundary data is stored in.
 /// <para>
-/// The reader is deliberately small and offline: no network, no coordinate system, no topology, no
-/// simplification. It understands the geometry types a chart can draw (point, line, polygons with holes,
-/// and their multi forms), keeps every property, and records what it could not use in the caller's
-/// <c>issues</c> collection - an unreadable coordinate is skipped with a note instead of taking the whole
-/// file down, because real map data from the field is rarely perfectly valid.
+/// The reader is deliberately small and offline: no network, no coordinate system, no simplification. It
+/// understands the geometry types a chart can draw (point, line, polygons with holes, and their multi forms),
+/// keeps every property, and records what it could not use in the caller's <c>issues</c> collection - an
+/// unreadable coordinate is skipped with a note instead of taking the whole file down, because real map data from
+/// the field is rarely perfectly valid.
 /// </para>
 /// <para>
-/// What it does not do: it does not know whether the coordinates are degrees or world units (the frame
-/// decides), it does not repair ring winding (see <see cref="GeoMath.RingIsClockwise"/>), and it does not
-/// read TopoJSON.
+/// A Topology is converted on the way in (<c>TopoJsonReader</c>): its shared arcs are decoded and each object
+/// becomes the same rings, lines and points a GeoJSON file would have produced, so a page reads either format with
+/// the same call. What it does not do: it does not know whether the coordinates are degrees or world units (the
+/// frame decides), it does not repair ring winding (see <see cref="GeoMath.RingIsClockwise"/>), and it does not
+/// keep TopoJSON's topology - shared arcs are written into each feature, not repaired or simplified.
 /// </para>
 /// </summary>
 public static class GeoJsonReader
@@ -198,6 +201,13 @@ public static class GeoJsonReader
         PropertyNameCaseInsensitive = true,
         AllowTrailingCommas = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
+    };
+
+    /// <summary>The same leniency for the document itself, which is parsed before its type is known.</summary>
+    private static readonly JsonDocumentOptions DocumentOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
     };
 
     /// <summary>
@@ -213,16 +223,16 @@ public static class GeoJsonReader
     public static IReadOnlyList<GeoFeature> Parse(string json, ICollection<string>? issues = null)
     {
         ArgumentNullException.ThrowIfNull(json);
-        GeoJsonDocumentDto? document;
+        JsonDocument document;
         try
         {
-            document = JsonSerializer.Deserialize<GeoJsonDocumentDto>(json, Options);
+            document = JsonDocument.Parse(json, DocumentOptions);
         }
         catch (JsonException exception)
         {
-            return ParseDocument(null, issues, $"not valid JSON: {exception.Message}");
+            return Failed(issues, $"not valid JSON: {exception.Message}");
         }
-        return ParseDocument(document, issues);
+        using (document) return ParseRoot(document.RootElement, issues);
     }
 
     /// <summary>Parse GeoJSON from UTF-8 bytes; see <see cref="Parse(string, ICollection{string}?)"/>.</summary>
@@ -230,16 +240,18 @@ public static class GeoJsonReader
     /// <param name="issues">Optional collection that receives one line per problem found.</param>
     public static IReadOnlyList<GeoFeature> Parse(ReadOnlySpan<byte> utf8Json, ICollection<string>? issues = null)
     {
-        GeoJsonDocumentDto? document;
+        // JsonDocument reads memory, not a span: one copy of the file, and then the same parse as the string
+        // overload - which is what lets one call read either format.
+        JsonDocument document;
         try
         {
-            document = JsonSerializer.Deserialize<GeoJsonDocumentDto>(utf8Json, Options);
+            document = JsonDocument.Parse(utf8Json.ToArray(), DocumentOptions);
         }
         catch (JsonException exception)
         {
-            return ParseDocument(null, issues, $"not valid JSON: {exception.Message}");
+            return Failed(issues, $"not valid JSON: {exception.Message}");
         }
-        return ParseDocument(document, issues);
+        using (document) return ParseRoot(document.RootElement, issues);
     }
 
     /// <summary>
@@ -259,30 +271,43 @@ public static class GeoJsonReader
     }
 
     /// <summary>
-    /// Turn a parsed document into features, collecting the problems and reporting them once. The warning
-    /// is pushed whether or not the caller asked for the details: map data that half loaded has to be
-    /// visible in the console, while the collection is for the caller that wants to handle it.
+    /// Read one document: a Topology or GeoJSON, decided by what the file says it is. Problems are collected in
+    /// the caller's collection (or in a local one) and summarised in one warning, whether or not the caller asked
+    /// for the details - map data that half loaded has to be visible in the console.
     /// </summary>
-    private static List<GeoFeature> ParseDocument(GeoJsonDocumentDto? document,
-                                                  ICollection<string>? issues,
-                                                  string? problem = null)
+    private static List<GeoFeature> ParseRoot(JsonElement root, ICollection<string>? issues)
     {
         var local = issues is null ? new List<string>() : null;
         ICollection<string> sink = issues ?? local!;
-
         int before = sink.Count;
-        if (problem is not null) sink.Add(problem);
 
-        var features = document is null ? [] : Convert(document, sink);
+        var features = TopoJsonReader.IsTopology(root)
+            ? TopoJsonReader.Convert(root, sink)
+            : Convert(root.Deserialize<GeoJsonDocumentDto>(Options), sink);
 
-        int found = sink.Count - before;
-        if (found > 0)
-        {
-            GD.PushWarning(
-                $"[GodotChart] GeoJSON: {found} problem(s) skipped while reading " +
-                $"({string.Join("; ", FirstFew(sink, before))}).");
-        }
+        Report(sink, before);
         return features;
+    }
+
+    /// <summary>Report a document that could not be parsed at all, and hand back no features.</summary>
+    private static List<GeoFeature> Failed(ICollection<string>? issues, string problem)
+    {
+        var local = issues is null ? new List<string>() : null;
+        ICollection<string> sink = issues ?? local!;
+        int before = sink.Count;
+        sink.Add(problem);
+        Report(sink, before);
+        return [];
+    }
+
+    /// <summary>Summarise what a read skipped: the details are in the collection, the console gets one line.</summary>
+    private static void Report(ICollection<string> sink, int before)
+    {
+        int found = sink.Count - before;
+        if (found <= 0) return;
+        GD.PushWarning(
+            $"[GodotChart] GeoJSON: {found} problem(s) skipped while reading " +
+            $"({string.Join("; ", FirstFew(sink, before))}).");
     }
 
     private static List<GeoFeature> Convert(GeoJsonDocumentDto? document, ICollection<string>? issues)
@@ -508,7 +533,7 @@ public static class GeoJsonReader
     }
 
     /// <summary>JSON scalars as CLR values; a nested object or array is kept as its JSON text.</summary>
-    private static object? ReadProperty(JsonElement element)
+    internal static object? ReadProperty(JsonElement element)
         => element.ValueKind switch
         {
             JsonValueKind.String => element.GetString(),
@@ -520,7 +545,7 @@ public static class GeoJsonReader
         };
 
     /// <summary>GeoJSON allows a string or a number as an identifier.</summary>
-    private static string? ReadId(JsonElement? id)
+    internal static string? ReadId(JsonElement? id)
         => id switch
         {
             null => null,
