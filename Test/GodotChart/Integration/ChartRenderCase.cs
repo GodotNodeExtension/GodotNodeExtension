@@ -267,6 +267,9 @@ public sealed record ChartRenderCase(
                             MinInkRatio: 0.01f),
         // A density heat map: the same stations summed through a kernel, so the picture is where they cluster.
         new ChartRenderCase(ChartKind.GeoHeatmap, "lon", "lat", "", Cities(), MinInkRatio: 0.01f),
+        // A dot-density map: one dot per unit of each region's value, so the grid of categories fills with dots.
+        new ChartRenderCase(ChartKind.GeoDotDensity, "city", "", "", Cities(), SizeField: "value",
+                            MinInkRatio: 0.005f),
 
         // A topological graph: the rows that carry a coordinate are the nodes, the rows that carry a source and a
         // target are the edges, so one table describes a network - and the mark draws the lines and the stops.

@@ -2,7 +2,7 @@
 
 # 图表类型
 
-GodotChart 支持 31 种图表类型（`ChartKind`，由 29 个 `Mark` 类实现；另有不承载任何类型、只画参考线的注解 mark `SectionMark`，它是第 30 个子类），按坐标系分为四大类。本文档为每种图表提供属性说明和完整的构造示例。
+GodotChart 支持 32 种图表类型（`ChartKind`，由 30 个 `Mark` 类实现；另有不承载任何类型、只画参考线的注解 mark `SectionMark`，它是第 31 个子类），按坐标系分为四大类。本文档为每种图表提供属性说明和完整的构造示例。
 
 ## 数据结构一览
 
@@ -36,6 +36,7 @@ GodotChart 支持 31 种图表类型（`ChartKind`，由 29 个 `Mark` 类实现
 | 弦图 | 一条弦 | `source` `target` + `Y` 权重 |
 | 华夫饼图 | 某个类目在网格中占的份额 | `Y` 权重、`Color` |
 | 地理区域（`GeoAreaMark`） | 一个区域（或一个网格单元） | 区域的关键字段 + `Color` 数值 |
+| 地理点阵（`GeoDotDensityMark`） | 每 `Unit` 一个点，撒在区域内 | 区域的关键字段 + `Size` 数值 |
 | 地理气泡（`GeoBubbleMark`） | 某个坐标上的一个气泡 | `X` 经度、`Y` 纬度、`Size`、`Color` |
 | 地理流动（`GeoFlowMark`） | 两个坐标之间的一条曲线 | `start_lon` `start_lat` `end_lon` `end_lat` + `Size`、`Color` |
 
@@ -982,6 +983,9 @@ chart.Mark(area)
 chart.SetGeoFrame(GeoFrames.Wgs84());
 chart.Scale(Channel.Color, new SequentialColorScale(0.0, 100.0));   // 色阶，而不是一档一色
 ```
+
+区域的值也可以读成**点**：`GeoDotDensityMark` 在区域内为每 `Unit` 个单位撒一个点 —— 多岛的区域按面积分配点数、
+洞里的位置留空 —— 于是既看得出「有多少」，也看得出「落在区域里的哪里」。填色说的是一个数是多少，点阵说的是有多少。
 
 **一行就是一个区域。** 关联读取数据行的某个字段（默认是 X 字段，也可以指定 mark 的 `RowField`），与要素的
 `name`、`id` 或数据源携带的任何属性比对 —— 真实的"浙江"对"浙江省"这类差异由 `GeoDataJoiner` 的比较器解决，

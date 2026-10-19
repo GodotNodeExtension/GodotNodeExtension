@@ -187,12 +187,12 @@ view.YField = "revenue";     // ... and this one is read for every row
 A row that does not carry the named field just contributes no value for that channel (no error), which is
 why rows of one chart may carry different field sets.
 
-`ChartKind` covers all 31 built-in kinds (`Bar`, `Line`, `Area`, `Scatter`, `RangeArea`, `Pie`, `Donut`,
+`ChartKind` covers all 32 built-in kinds (`Bar`, `Line`, `Area`, `Scatter`, `RangeArea`, `Pie`, `Donut`,
 `Radar`, `Violin`, `Box`, `Candlestick`, `Heatmap`, `Treemap`, `Sunburst`, `Sankey`, `Chord`,
 `Gauge`, `Funnel`, `Waffle`, `Timeline`, `Lollipop`, `Milestone`, `GeoArea`, `GeoBubble`, `GeoFlow`,
-`GeoPath`, `GeoHexbin`, `GeoFieldFill`, `GeoContour`, `GeoGraph`, `GeoHeatmap`) - 31 kinds backed by 29 `Mark`
+`GeoPath`, `GeoHexbin`, `GeoFieldFill`, `GeoContour`, `GeoGraph`, `GeoHeatmap`, `GeoDotDensity`) - 32 kinds backed by 30 `Mark`
 classes (`Line` and `Area` share `LineMark`, `Pie` and `Donut` share `PieMark`; the annotation mark
-`SectionMark` is the 30th subclass and backs no kind). The kind is always
+`SectionMark` is the 31st subclass and backs no kind). The kind is always
 explicit - there is no auto-detection. Field names default to the library conventions (`category`, `value`,
 `series`); kinds with extra data read `lower`, `min/q1/median/q3/max`, `open/high/low/close`,
 `start/end`, `source/target` and `parent` — use `ConfigureMark` if your rows use other names.
@@ -392,6 +392,6 @@ fields to channels, **Axis** styles the axes, and a frame is committed inside th
 ## Next Steps
 
 - [Need more control](#need-more-control) (above) — drop to the canvas when `ChartView` is not enough
-- [Chart Types](chart-types.md) — Learn how to build all 31 chart kinds
+- [Chart Types](chart-types.md) — Learn how to build all 32 chart kinds
 - [Customization & Theming](customization.md) — Deep dive into themes, scales, axes
 - [Advanced Features](advanced.md) — Animation, interaction, real-time streaming

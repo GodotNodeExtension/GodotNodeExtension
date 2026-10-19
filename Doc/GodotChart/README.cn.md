@@ -2,7 +2,7 @@
 
 # GodotChart 文档
 
-GodotChart 是一个基于 **Grammar of Graphics** 设计理念的 Godot 声明式图表库，使用 C# 和 SkiaSharp 构建。它提供流畅的 API 来创建丰富的交互式图表：31 个 `ChartKind`（由 29 个 `Mark` 类实现，另有注解 mark `SectionMark`）、动画系统、主题定制及完整的用户交互体验。
+GodotChart 是一个基于 **Grammar of Graphics** 设计理念的 Godot 声明式图表库，使用 C# 和 SkiaSharp 构建。它提供流畅的 API 来创建丰富的交互式图表：32 个 `ChartKind`（由 30 个 `Mark` 类实现，另有注解 mark `SectionMark`）、动画系统、主题定制及完整的用户交互体验。
 
 ## 图表一览
 
@@ -75,7 +75,7 @@ new Chart(canvas)
 | 文档 | 内容 |
 |------|------|
 | [快速入门](getting-started.cn.md) | 环境准备、第一个图表、基本概念 |
-| [图表类型](chart-types.cn.md) | 31 种图表类型的详细说明与示例代码 |
+| [图表类型](chart-types.cn.md) | 32 种图表类型的详细说明与示例代码 |
 | [定制与主题](customization.cn.md) | 主题系统、标度（Scale）、坐标轴、图例、自定义渲染器 |
 | [高级功能](advanced.cn.md) | 动画系统、交互事件、工具提示、实时数据流、数据变换、复合图表 |
 | [API 参考](api-reference.cn.md) | 所有公共类、方法、属性的完整列表 |

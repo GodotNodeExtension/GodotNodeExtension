@@ -393,6 +393,7 @@ public class ChartViewRenderIntegrationTest
                     ChartKind.GeoFieldFill => CheckGeoShades(probe, "field ramp", 6),
                     ChartKind.GeoContour  => CheckGeoLines(probe, "isolines"),
                     ChartKind.GeoHeatmap  => CheckGeoShades(probe, "heat field", 6),
+                    ChartKind.GeoDotDensity => CheckGeoDots(probe),
                     ChartKind.GeoGraph    => CheckGeoLines(probe, "graph edges"),
                     _ => Unprobed(probe),
                 };
@@ -1337,6 +1338,38 @@ public class ChartViewRenderIntegrationTest
             inside = content;
         }
         return runs;
+    }
+
+    /// <summary>
+    /// A geographic dot-density map: many small marks spread over their regions, so more cells of a coarse grid
+    /// hold strong content than a handful of bubbles ever would - and a map that draws one shape where it should
+    /// draw hundreds of dots fails here.
+    /// </summary>
+    private static string CheckGeoDots(KindProbe p)
+    {
+        const int Columns = 8, Rows = 5;
+        var filled = new bool[Columns * Rows];
+        int cells = 0;
+        for (float x = p.Plot.X + 1f; x < p.Plot.X + p.Plot.Width - 1f; x += 3f)
+        {
+            for (float y = p.Plot.Y + 1f; y < p.Plot.Y + p.Plot.Height - 1f; y += 3f)
+            {
+                if (!p.IsStrongAt(x, y)) continue;
+                int column = Math.Min(Columns - 1, (int)((x - p.Plot.X) / p.Plot.Width * Columns));
+                int row = Math.Min(Rows - 1, (int)((y - p.Plot.Y) / p.Plot.Height * Rows));
+                int cell = (row * Columns) + column;
+                if (filled[cell]) continue;
+                filled[cell] = true;
+                cells++;
+            }
+        }
+
+        if (cells < 6)
+        {
+            p.Fail("dots", $"only {cells} cell(s) of the plot hold dots");
+            return "no dots";
+        }
+        return $"{cells} cell(s) hold dots";
     }
 
     private static string CheckGeoBubble(KindProbe p)

@@ -66,6 +66,9 @@ public partial class ChartGeoDemo : Control
     /// <summary>The same cities summed through a kernel: the density as one smooth surface.</summary>
     [Export] public ChartView HeatSpots { get; set; } = null!;
 
+    /// <summary>The states' population as dots: one per half a million people, placed inside the state.</summary>
+    [Export] public ChartView Dots { get; set; } = null!;
+
     /// <summary>
     /// Renders the page's field with a shader, or null (a scene without the node, a device without shader
     /// support) to let the field marks raster it themselves. The node is wired in the scene, like every other
@@ -201,6 +204,11 @@ public partial class ChartGeoDemo : Control
         // …and the density reading of the same cities: not which cell they fall in but the surface they make.
         Configure(HeatSpots, shade: false);
         AddLayerWithoutEncodes(HeatSpots, LayerHeatSpots(), xField: "lon", yField: "lat");
+
+        // …and the same state values as dots: how many, not which colour - one dot per half a million people.
+        Configure(Dots, shade: false);
+        Dots.SetValues(values);
+        AddLayer(Dots, LayerDots(), xField: null, yField: null);
 
         // The field sections are the expensive ones (a metre-long list of samples, a raster, a coverage mask),
         // and they sit below the fold: their layers are wired the first time the section is actually on screen, so
@@ -343,6 +351,7 @@ public partial class ChartGeoDemo : Control
         yield return Paths;
         yield return Network;
         yield return HeatSpots;
+        yield return Dots;
     }
 
     /// <summary>
@@ -610,6 +619,21 @@ public partial class ChartGeoDemo : Control
     /// </summary>
     private static GeoHeatmapMark LayerHeatSpots()
         => new() { Data = CityRows(), FieldRadius = 3.0, Threshold = 0.15 };
+
+    /// <summary>
+    /// The dot layer of a section: one dot per half a million people, inside the state the population belongs to.
+    /// The states come in as geometry on the mark and are joined to the page's value table by category, the same
+    /// join the shaded sections use.
+    /// </summary>
+    private GeoDotDensityMark LayerDots() => new()
+    {
+        Features = _states,
+        RowField = JoinField,
+        FeatureKey = "name",
+        KeyComparer = GeoDataJoiner.LooseKeys,
+        Unit = 0.5,
+        DotRadius = 1.7f,
+    };
 
     /// <summary>
     /// The path layer of a section: the seven routes as plain lines. A path mark draws the lines of the geometry

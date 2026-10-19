@@ -2069,3 +2069,48 @@ XField = "lon"
 YField = "lat"
 YAxisMinLimit = nan
 YAxisMaxLimit = nan
+
+[node name="Geo dots" type="VBoxContainer" parent="Scroll/Layout/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Grid/Geo dots"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+bbcode_enabled = true
+autowrap_mode = 3
+text = "[b]Geo dots[/b] · GeoDotDensityMark · one dot per unit of a region's value, so a row of 63 is sixty-three dots and a row of 18 is eighteen"
+fit_content = true
+scroll_active = false
+
+[node name="GeoDotDensityChart" type="Control" parent="Scroll/Layout/Grid/Geo dots"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 1
+script = ExtResource("1_chart")
+Kind = 32
+Title = "Dots per value"
+Rows = Array[Dictionary]([{
+"value": 42,
+"zone": "North"
+}, {
+"value": 18,
+"zone": "East"
+}, {
+"value": 63,
+"zone": "South"
+}, {
+"value": 27,
+"zone": "West"
+}, {
+"value": 35,
+"zone": "Centre"
+}])
+XField = "zone"
+YField = "value"
+SizeField = "value"
+YAxisMinLimit = nan
+YAxisMaxLimit = nan

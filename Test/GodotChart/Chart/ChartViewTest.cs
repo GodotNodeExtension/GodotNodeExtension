@@ -233,6 +233,7 @@ public partial class ChartViewTest
         (ChartKind.GeoContour, typeof(GeoContourMark)),
         (ChartKind.GeoGraph, typeof(GeoGraphMark)),
         (ChartKind.GeoHeatmap, typeof(GeoHeatmapMark)),
+        (ChartKind.GeoDotDensity, typeof(GeoDotDensityMark)),
     ];
 
     [TestCase]

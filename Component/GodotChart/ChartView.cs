@@ -112,6 +112,12 @@ public enum ChartKind
     /// "where is it dense" reading of a table of points.
     /// </summary>
     GeoHeatmap = 31,
+
+    /// <summary>
+    /// A geographic dot-density map: one dot per unit of each region's value, placed inside the region - the
+    /// "how much is here, and where in here" reading of a table of regions.
+    /// </summary>
+    GeoDotDensity = 32,
 }
 
 /// <summary>
@@ -1637,6 +1643,7 @@ public partial class ChartView : Control
             ChartKind.GeoContour => new GeoContourMark(),
             ChartKind.GeoGraph => new GeoGraphMark(),
             ChartKind.GeoHeatmap => new GeoHeatmapMark(),
+            ChartKind.GeoDotDensity => new GeoDotDensityMark(),
             _ => new IntervalMark(),
         };
         if (mark is LineMark decimated) decimated.Decimate = _decimate;
@@ -1730,10 +1737,34 @@ public partial class ChartView : Control
             return;
         }
 
-        if (mark is not GeoAreaMark area) return;
-        if (area.Features.Count > 0) return; // the caller brought geometry: it wins
-        if (!TryCategoryGrid(out var ids, out int columns, out int rows)) return;
+        if (mark is GeoAreaMark area)
+        {
+            if (area.Features.Count > 0) return; // the caller brought geometry: it wins
+            if (!TryCategoryGrid(out var ids, out int columns, out int rows)) return;
 
+            area.Features = CategoryGrid(ids, columns);
+            area.RowField = XFieldName();
+            FrameGrid(chart, columns, rows);
+            return;
+        }
+
+        if (mark is not GeoDotDensityMark dots) return;
+        if (dots.Features.Count > 0) return; // the caller brought geometry: it wins
+        if (!TryCategoryGrid(out var cells, out int gridColumns, out int gridRows)) return;
+
+        dots.Features = CategoryGrid(cells, gridColumns);
+        dots.RowField = XFieldName();
+        FrameGrid(chart, gridColumns, gridRows);
+    }
+
+    /// <summary>
+    /// One square per category, in the order they first appear: the geometry a table with no map file gets, for
+    /// the marks that read regions (an area map, a dot map). The caller has already asked for the grid.
+    /// </summary>
+    /// <param name="ids">Category keys, in the order the rows first carry them.</param>
+    /// <param name="columns">How many cells a row of the grid holds.</param>
+    private static List<GeoFeature> CategoryGrid(List<string> ids, int columns)
+    {
         var builder = new GeoGeometryBuilder();
         var features = new List<GeoFeature>(ids.Count);
         for (int index = 0; index < ids.Count; index++)
@@ -1744,10 +1775,7 @@ public partial class ChartView : Control
                 .Polygon((x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1))
                 .Feature(ids[index], ids[index]));
         }
-
-        area.Features = features;
-        area.RowField = XFieldName();
-        FrameGrid(chart, columns, rows);
+        return features;
     }
 
     /// <summary>

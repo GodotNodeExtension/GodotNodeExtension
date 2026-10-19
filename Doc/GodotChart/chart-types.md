@@ -2,8 +2,8 @@
 
 # Chart Types
 
-GodotChart supports 31 chart kinds (`ChartKind`) backed by 29 `Mark` classes (the annotation mark
-`SectionMark` is the 30th subclass and backs no kind), grouped below by
+GodotChart supports 32 chart kinds (`ChartKind`) backed by 30 `Mark` classes (the annotation mark
+`SectionMark` is the 31st subclass and backs no kind), grouped below by
 coordinate system. The last group holds the waffle, which is a **Cartesian** mark that only turns the axes
 off (`UsesAxes => false`) - it is listed separately because it draws a grid instead of a scale. This guide
 gives the data shape, the field conventions and a construction example for every kind; the full property
@@ -48,6 +48,7 @@ they can be renamed through the matching property, not through a channel.
 | Geographic paths (`GeoPathMark`) | one line of the geometry (roads, rivers, borders) | the line's key field + `Color`, `Size` |
 | Geographic hexbins (`GeoHexbinMark`) | one hexagonal grid cell over the points | `X` longitude, `Y` latitude, `Size`, `Color` |
 | A geographic density heat map (`GeoHeatmapMark`) | a density summed from the points | `X` longitude, `Y` latitude, `Size` as the row's weight |
+| A geographic dot-density map (`GeoDotDensityMark`) | one dot per unit of a region's value | the region's key field + `Size` as the value |
 | A geographic field (`GeoFieldFillMark`) | a value for every point of the map | `X` longitude, `Y` latitude, `Size` as the value |
 | Geographic isolines (`GeoContourMark`) | one level of the same field | `X` longitude, `Y` latitude, `Size` as the value |
 | A geographic graph (`GeoGraphMark`) | one node, or one edge between two nodes | `id` + `X`/`Y` for a node, `source`/`target` for an edge |
@@ -1064,6 +1065,10 @@ chart.Mark(area)
 chart.SetGeoFrame(GeoFrames.Wgs84());
 chart.Scale(Channel.Color, new SequentialColorScale(0.0, 100.0));   // a ramp, not a colour per category
 ```
+
+A region's value also reads as **dots**: `GeoDotDensityMark` places one dot per `Unit` of it inside the region - a
+region chosen by area when the feature is several islands, its holes left empty - so a reader sees how many there
+are **and** where in the region they sit. A filled region says what one number is; a dot map says how much.
 
 **One row is one region.** The join reads a field of the row (the X field by default, or the mark's `RowField`)
 and matches it against the feature's `name`, its `id`, or any property its source carries - see
