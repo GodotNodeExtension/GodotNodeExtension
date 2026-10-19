@@ -643,10 +643,18 @@ var route = new GeoGeometryBuilder().Line((0, 0), (20, 10), (40, 5)).Feature("ro
 // A tile map is a grid of square features, each identified for a join.
 IReadOnlyList<GeoFeature> cells = GeoGeometryBuilder.Grid(rows: 8, columns: 12,
                                                           idOf: (row, column) => $"r{row}c{column}");
+
+// A shape drawn in a vector tool: its SVG path data, filled (a ring inside another is a hole) or stroked.
+var island = new GeoGeometryBuilder().Path("M0 0 L40 0 L40 30 Z M10 10 L10 20 L20 20 Z").Feature("island");
+var coast = new GeoGeometryBuilder().Path("M0 0 C10 20 30 20 40 0", outline: true).Feature("coast");
 ```
 
 A geometry holds polygons, lines or points - not a mix of them - and mixing them, adding a hole before an
 outer ring, or giving a ring too few points throws instead of producing something no mark could read.
+`Path` reads every command a drawing tool emits (moveto, line, horizontal and vertical line, cubic and quadratic
+curves with their smooth forms, elliptical arc, close; absolute or relative, with implicit repetition), flattens
+each curve into `CurveSegments` segments (16 by default), and mirrors a drawing tool's y-down canvas into the
+frame unless `SvgYDown` is false.
 
 ### GeoGraph
 

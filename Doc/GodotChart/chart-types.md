@@ -1078,7 +1078,9 @@ that half loaded says so instead of going blank.
 
 **The geometry can come from anywhere.** `GeoJsonReader.ParseFile` reads a `FeatureCollection` or a TopoJSON
 `Topology` (points, lines,
-polygons with holes); `GeoGeometryBuilder` writes the same features in code, including a tile grid; and a
+polygons with holes); `GeoGeometryBuilder` writes the same features in code, including a tile grid and an SVG
+path (`Path` - the `d` data of a shape drawn in a vector tool, its curves flattened, its rings read as a fill or
+its subpaths as outlines); and a
 `ChartView` of kind `GeoArea` with no geometry at all turns the categories of its X field into a grid of cells,
 so a table with no coordinates still draws a map.
 

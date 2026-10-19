@@ -3,6 +3,7 @@ namespace GodotNodeExtension.Component.GodotChart;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Godot;
 
 /// <summary>
 /// Builds geographic geometry in code: a game level, a procedurally generated map, an abstract layout
@@ -22,6 +23,19 @@ public sealed class GeoGeometryBuilder
     private bool _hasLine;
     private bool _hasPoint;
     private bool _openPolygon;
+
+    /// <summary>
+    /// Segments one curve or elliptical arc of <see cref="Path"/> is flattened into (default 16, clamped to
+    /// 2-512). More segments make a large curve smoother and a whole map more expensive.
+    /// </summary>
+    public int CurveSegments { get; set; } = 16;
+
+    /// <summary>
+    /// Whether an SVG path's y axis grows downwards - true, the default, because that is how a drawing tool's
+    /// canvas is laid out. Such a path is mirrored into the frame's y-up coordinates, so an imported map comes out
+    /// the right way up; set it false for data that was exported y-up.
+    /// </summary>
+    public bool SvgYDown { get; set; } = true;
 
     /// <summary>
     /// Add a polygon: an outer ring, plus the holes added by <see cref="Hole"/> before the next polygon.
@@ -65,6 +79,84 @@ public sealed class GeoGeometryBuilder
     {
         _parts.Add(new GeoRing([new GeoPoint(x, y)], false));
         _hasPoint = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Add an SVG path: the <c>d</c> data of a shape drawn in a vector tool - a map, a level, a logo. Curves and
+    /// elliptical arcs are flattened into line segments (<see cref="CurveSegments"/> of them each), because a
+    /// geometry here is made of rings, lines and points.
+    /// </summary>
+    /// <param name="data">
+    /// The path data: moveto, line, horizontal and vertical line, cubic and quadratic curves with their smooth
+    /// forms, elliptical arc and close, absolute (upper case) or relative (lower case), with implicit repetition.
+    /// </param>
+    /// <param name="outline">
+    /// True reads the path as a stroke - each subpath one line, closed where the data closed it. False (the
+    /// default) reads it as a fill - each subpath a ring, and a ring inside another is a hole.
+    /// </param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentException">The data holds no subpath with enough points to draw.</exception>
+    public GeoGeometryBuilder Path(string data, bool outline = false)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(data);
+        var problems = new List<string>();
+        var subpaths = SvgPath.Parse(data, CurveSegments, problems, SvgYDown);
+
+        var rings = new List<GeoRing>();
+        if (outline)
+        {
+            foreach (var subpath in subpaths)
+            {
+                if (subpath.Points.Count < 2) continue;
+                var points = new List<GeoPoint>(subpath.Points);
+                // A closed subpath is closed here too: one extra point at the start repeats its own coordinate,
+                // which is what makes the stroke join instead of leaving a gap at the seam.
+                if (subpath.Closed) points.Add(points[0]);
+                rings.Add(new GeoRing(points, false));
+            }
+        }
+        else
+        {
+            var outlines = new List<List<GeoPoint>>();
+            foreach (var subpath in subpaths)
+            {
+                if (subpath.Points.Count >= 3) outlines.Add(subpath.Points);
+            }
+
+            // A ring inside another is a hole, exactly as an SVG fill reads it; the depth decides, so a lake on an
+            // island in a lake (two rings deep) is filled and its pond is not.
+            for (int i = 0; i < outlines.Count; i++)
+            {
+                int depth = 0;
+                for (int other = 0; other < outlines.Count; other++)
+                {
+                    if (other != i && GeoMath.PointInPolygon(outlines[i][0], outlines[other])) depth++;
+                }
+                rings.Add(new GeoRing(outlines[i], (depth % 2) == 1));
+            }
+        }
+
+        if (rings.Count == 0)
+            throw new ArgumentException("The path holds no subpath with enough points to draw.", nameof(data));
+
+        _parts.AddRange(rings);
+        if (outline)
+        {
+            _hasLine = true;
+        }
+        else
+        {
+            _hasPolygon = true;
+            _openPolygon = true;
+        }
+
+        if (problems.Count > 0)
+        {
+            GD.PushWarning(
+                $"[GodotChart] GeoGeometryBuilder.Path: {problems.Count} problem(s) while reading the path " +
+                $"({problems[0]}). What could be read was added.");
+        }
         return this;
     }
 

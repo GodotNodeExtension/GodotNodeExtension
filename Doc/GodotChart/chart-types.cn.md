@@ -992,7 +992,8 @@ chart.Scale(Channel.Color, new SequentialColorScale(0.0, 100.0));   // 色阶，
 三种未匹配策略也在那里。没有对应行的区域照样会画出来，填上"无数据"色：只加载到一半的地图会说出来，而不是变空白。
 
 **几何可以来自任何地方。** `GeoJsonReader.ParseFile` 读 `FeatureCollection` 或 TopoJSON 的 `Topology`（点、线、带洞的多边形；共享弧、量化变换与反向索引都在读入时展开）；
-`GeoGeometryBuilder` 用代码造同样的要素（含瓦片网格）；而 `ChartView` 的 `GeoArea` 类型在完全没有几何时，会把
+`GeoGeometryBuilder` 用代码造同样的要素（含瓦片网格与 **SVG 路径** —— `Path` 读矢量工具画的那段 `d` 数据，
+曲线展平成折线，默认按填充读成环（包含在别的环里的就是洞），`outline: true` 则读成折线）；而 `ChartView` 的 `GeoArea` 类型在完全没有几何时，会把
 X 字段的各个类目排成一张网格 —— 所以只有表格、没有任何坐标也能画出地图。
 
 **流动有两个坐标。** `GeoFlowMark` 为每一行画一条从起点到终点的曲线 —— 两端来自 `start_lon` `start_lat`

@@ -618,10 +618,16 @@ var route = new GeoGeometryBuilder().Line((0, 0), (20, 10), (40, 5)).Feature("ro
 // 格子地图就是一格一个方形要素，每格都带 id，方便和表格关联。
 IReadOnlyList<GeoFeature> cells = GeoGeometryBuilder.Grid(rows: 8, columns: 12,
                                                           idOf: (row, column) => $"r{row}c{column}");
+
+// 矢量工具里画的形状：SVG 的路径数据，按填充读（环里的环就是洞），或按描边读。
+var island = new GeoGeometryBuilder().Path("M0 0 L40 0 L40 30 Z M10 10 L10 20 L20 20 Z").Feature("island");
+var coast = new GeoGeometryBuilder().Path("M0 0 C10 20 30 20 40 0", outline: true).Feature("coast");
 ```
 
 一份几何只能是多边形、线或点中的一种，不能混用；混用、在外环之前加洞、或者给的顶点太少都会抛异常，而不是产出
-没有任何 mark 读得懂的东西。
+没有任何 mark 读得懂的东西。`Path` 读矢量工具会写的全部命令（移动、直线、水平/垂直、三次与二次曲线及其平滑形式、
+椭圆弧、闭合；绝对或相对，参数可隐式重复），每条曲线按 `CurveSegments` 段展平（默认 16），并把画布的 y-down
+坐标镜像进参照系（`SvgYDown = false` 关掉镜像）。
 
 ### GeoGraph
 
