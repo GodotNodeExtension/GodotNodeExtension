@@ -1,5 +1,6 @@
-namespace GodotNodeExtension.Component.GodotChart;
+namespace GodotNodeExtension.Component.GodotChart.Marks;
 
+using Geo;
 using System;
 using System.Collections.Generic;
 using Godot;
@@ -213,9 +214,16 @@ public sealed class GeoDotDensityMark : GeoMark
             for (int dot = 0; dot < take; dot++) dots.Add(Place(parts, random));
             drawn += take;
 
-            var rings = new List<GeoRing>(parts.Count);
-            foreach (var part in parts) rings.Add(GeoPaths.ProjectRing(part.Outer, viewport, ctx.Plot));
-            regions.Add(new Region(row, rowIndex, dots, rings, CentreOf(rings[0]),
+            var hits = new List<HitPart>(parts.Count);
+            foreach (var part in parts)
+            {
+                var outer = GeoPaths.ProjectRing(part.Outer, viewport, ctx.Plot);
+                var holes = new List<GeoRing>(part.Holes.Count);
+                foreach (var hole in part.Holes)
+                    holes.Add(GeoPaths.ProjectRing(hole, viewport, ctx.Plot));
+                hits.Add(new HitPart(outer, holes));
+            }
+            regions.Add(new Region(row, rowIndex, dots, hits, CentreOf(hits[0].Outer),
                                    LabelOf(Features[index], value, take)));
         }
 
@@ -333,17 +341,23 @@ public sealed class GeoDotDensityMark : GeoMark
         return GeoBounds.FromCorners(minX, minY, maxX, maxY);
     }
 
-    /// <summary>Whether a screen point is inside a region: inside its outer ring and outside every hole.</summary>
+    /// <summary>Whether a screen point is inside one of a region's parts: in its outer ring and outside its holes.</summary>
     private static bool Contains(Region region, GeoPoint point)
     {
-        bool inside = false;
-        foreach (var ring in region.Rings)
+        foreach (var part in region.Parts)
         {
-            if (!GeoMath.PointInPolygon(point, ring.Points)) continue;
-            if (ring.IsHole) return false;
-            inside = true;
+            if (!GeoMath.PointInPolygon(point, part.Outer.Points)) continue;
+
+            bool inHole = false;
+            foreach (var hole in part.Holes)
+            {
+                if (!GeoMath.PointInPolygon(point, hole.Points)) continue;
+                inHole = true;
+                break;
+            }
+            if (!inHole) return true;
         }
-        return inside;
+        return false;
     }
 
     /// <summary>Midpoint of the outer ring's box: the element centre a tooltip and a label anchor to.</summary>
@@ -408,9 +422,12 @@ public sealed class GeoDotDensityMark : GeoMark
         public GeoBounds Bounds { get; } = bounds;
     }
 
-    /// <summary>One region's dots and hit-test rings.</summary>
+    /// <summary>One area of a region for hit testing: its projected outer ring and its projected holes.</summary>
+    private sealed record HitPart(GeoRing Outer, IReadOnlyList<GeoRing> Holes);
+
+    /// <summary>One region's dots and hit-test areas.</summary>
     private sealed record Region(DataRow? Row, int RowIndex, IReadOnlyList<GeoPoint> Dots,
-                                 IReadOnlyList<GeoRing> Rings, GeoPoint Anchor, string Label);
+                                 IReadOnlyList<HitPart> Parts, GeoPoint Anchor, string Label);
 
     /// <summary>Every region of one layout.</summary>
     private sealed record DotLayer(IReadOnlyList<Region> Regions);

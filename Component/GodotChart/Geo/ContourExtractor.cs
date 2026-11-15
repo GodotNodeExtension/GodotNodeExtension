@@ -1,4 +1,4 @@
-namespace GodotNodeExtension.Component.GodotChart;
+namespace GodotNodeExtension.Component.GodotChart.Geo;
 
 using System;
 using System.Collections.Generic;

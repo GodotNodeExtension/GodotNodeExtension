@@ -699,7 +699,9 @@ Usage:
 chart.Transform(new BinTransform { Field = "value", BinCount = 4 });
 ```
 
-Transforms can be chained and execute in the order they are added.
+Transforms can be chained and execute in the order they are added. Adding one after the chart has
+rendered refits the automatic scales on the next frame; a scale configured with `Scale` or
+`ScaleDomain` is kept.
 
 ---
 

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
+using GodotNodeExtension.Component.GodotChart.Geo;
+using GodotNodeExtension.Component.GodotChart.Marks;
 
 namespace GodotNodeExtension.Example.GodotChart;
 

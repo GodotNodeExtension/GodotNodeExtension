@@ -1,5 +1,6 @@
 namespace GodotNodeExtension.Tests.GodotChart.Support;
 
+using GodotNodeExtension.Component.GodotChart.Geo;
 using System.Collections.Generic;
 using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Canvas;

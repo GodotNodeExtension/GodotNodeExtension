@@ -824,7 +824,7 @@ new IntervalMark
 
 ## 所有 Mark 子类
 
-承载 `ChartKind` 的 20 个子类。注解 mark `SectionMark`——参考线与区间带，不对应任何类型——记在
+承载 `ChartKind` 的 30 个子类。注解 mark `SectionMark`——参考线与区间带，不对应任何类型——记在
 `ChartView` 的 `Section*` 导出那一节。
 
 ### IntervalMark

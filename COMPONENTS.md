@@ -10,9 +10,6 @@ This file contains all available components in the GodotNodeExtension project.
 | [GodotChart](Doc/GodotChart/README.md) | 0.4.0-dev | shitake2333 | A declarative chart library for Godot with a SkiaSharp backend: 32 chart kinds (30 Mark classes, plus the SectionMark annotation mark) across Cartesian, polar, hierarchical, flow and geographic layouts with auto-inferred scales, theming, animation and hit testing. | 🚧 In Progress |
 | [GodotMapsui](Doc/GodotMapsui/README.md) | 0.1.0 | shitake2333 | Interactive map control for Godot using Mapsui and SkiaSharp, with Vulkan GPU accelerated rendering via GodotSkia. | ✅ Complete |
 | [GodotSkia](Doc/GodotSkia/README.md) | 0.9.0 | shitake2333 | A 2D rendering bridge between SkiaSharp and Godot. Shares the engine's Vulkan surface with Skia's GRContext (with a CPU fallback for every other renderer, including the OpenGL compatibility renderer), and provides bidirectional Godot/Skia type converters, an image interop layer and diagnostics for the shared GPU context. | ✅ Complete |
-| [MarkdownView](Doc/MarkdownView/README.md) | 0.1.0-alpha | shitake2333 | Markdown rendering component for Godot built on RichTextCanvas. Parses Markdown via Markdig with support for syntax highlighting, LaTeX math, mermaid diagrams, and images. | 🚧 In Progress |
-| [PaperDoll](Doc/PaperDoll/README.md) | 0.1.0-alpha | shitake2333 | A data-driven 2D character system: vector outlines bound to a 2D skeleton with linear blend skinning, body-shape parameters that drive bone transforms, and layered flat-colour rendering through a Skia surface on a Godot Control. Dolls, body parts and garments are one JSON asset format where every cross-reference is a name. The shipped base body was extracted from the original kisekae Flash part libraries by an importer that belongs to the repository's development tools, not to the component. | 🚧 In Progress |
-| [RichTextCanvas](Doc/RichTextCanvas/README.md) | 0.1.0-alpha | shitake2333 | Format-agnostic self-drawing rich text rendering engine with typewriter playback, text effects, block extensions, and syntax highlighting | 🚧 In Progress |
 | [Typography](Doc/Typography/README.md) | 0.4.1-dev | shitake2333 | Multi-language typography server: language profiles (clreq/jlreq/klreq/ilreq parameters, prohibition class sets, right-to-left and Indic scripts), Unicode line breaking and bidirectional text (UAX #9 through Unicode.Bidi, with P2/P3, L1, L2 and mirroring done here), a boundary model that carries break and spacing decisions, HarfBuzz shaping with language-aware glyph-level output, display-form substitution (quotation marks, ellipsis, sentence marks), automatic hyphenation from TeX patterns, ruby and emphasis marks, image-text mixed layout with polygon wrapping, and an async server architecture | 🚧 In Progress |
 
 
@@ -67,4 +64,4 @@ suite) and refreshes this file. Doing it by hand works too:
 This file is automatically updated when component_info.json files are modified.
 
 ---
-*Last updated: 2026-10-19 17:45:57 UTC*
+*Last updated: 2026-11-15 16:15:27 UTC*

@@ -150,6 +150,57 @@ public class ChartDataTest
         Approx(FirstValue(chart), 112);
     }
 
+    /// <summary>
+    /// A transform added after the first render is a data-pipeline change: the automatic scales have
+    /// to refit and the data version has to move, or marks and the layer cache keep the old domain.
+    /// </summary>
+    [TestCase]
+    public void AddingATransformRefitsAutoScalesAndBumpsTheDataVersion()
+    {
+        var probe = new CapturingMark();
+        var chart = new Chart(new FakeCanvas2D());
+        chart.Data(new List<DataRow> { D(("value", 1.0)), D(("value", 2.0)) });
+        chart.Mark(probe);
+        chart.Encode(Channel.X, "value");
+        chart.Encode(Channel.Y, "value");
+
+        chart.Render();
+        int dataVersionBefore = probe.LastDataVersion;
+        AssertThat(chart.TryGetDomain(Channel.Y, out _, out double maxBefore)).IsTrue();
+        AssertThat(maxBefore < 100).IsTrue();   // the untransformed domain
+
+        chart.Transform(new CountingAddTransform(100));
+        chart.Render();
+
+        AssertThat(probe.LastDataVersion != dataVersionBefore).IsTrue();
+        AssertThat(chart.TryGetDomain(Channel.Y, out _, out double maxAfter)).IsTrue();
+        AssertThat(maxAfter > 100).IsTrue();
+        Approx(FirstValue(chart), 101);
+    }
+
+    /// <summary>
+    /// The refit must not replace a scale the caller configured explicitly: only the scales the
+    /// previous fit inferred are dropped.
+    /// </summary>
+    [TestCase]
+    public void AddingATransformKeepsAnExplicitlyConfiguredScale()
+    {
+        var chart = new Chart(new FakeCanvas2D());
+        chart.Data(new List<DataRow> { D(("value", 1.0)), D(("value", 2.0)) });
+        chart.Mark(new CapturingMark());
+        chart.Encode(Channel.X, "value");
+        chart.Encode(Channel.Y, "value");
+        chart.Scale(Channel.Y, new LinearScale(0, 5));
+
+        chart.Render();
+        chart.Transform(new CountingAddTransform(100));
+        chart.Render();
+
+        AssertThat(chart.TryGetDomain(Channel.Y, out double min, out double max)).IsTrue();
+        Approx(min, 0);
+        Approx(max, 5);
+    }
+
     [TestCase]
     public void GetRenderDataSnapshotIsTransformedData()
     {

@@ -79,6 +79,19 @@ public sealed class FakeCanvas2D : ICanvas2D
     /// <summary>Images drawn: (X, Y, Width, Height, Opacity), in order.</summary>
     public List<(float X, float Y, float W, float H, float Opacity)> ImageDraws { get; } = [];
 
+    /// <summary>
+    /// When true, <see cref="LoadImage(int, int, byte[])"/> records the buffer and returns a handle instead of
+    /// throwing. Default false: the fake refuses images, which is what keeps a mark that should not rasterise
+    /// from quietly doing so in a test.
+    /// </summary>
+    public bool AcceptImages { get; init; }
+
+    /// <summary>RGBA buffers passed to <see cref="LoadImage(int, int, byte[])"/>, copied, in call order.</summary>
+    public List<byte[]> LoadedImages { get; } = [];
+
+    /// <summary>Dimensions of the buffers in <see cref="LoadedImages"/>, in the same order.</summary>
+    public List<(int Width, int Height)> LoadedImageSizes { get; } = [];
+
     /// <summary>Rects passed to DrawRect / path Rect() calls.</summary>
     public List<(float X, float Y, float W, float H)> Rects { get; } = [];
 
@@ -413,7 +426,15 @@ public sealed class FakeCanvas2D : ICanvas2D
     public IEnumerable<Color> TextColorsOf(string text)
         => TextDraws.Where(d => d.Text == text).Select(d => d.Color);
 
-    public IImageHandle LoadImage(int width, int height, byte[] rgbaPixels) => throw new NotSupportedException();
+    public IImageHandle LoadImage(int width, int height, byte[] rgbaPixels)
+    {
+        if (!AcceptImages) throw new NotSupportedException();
+
+        LoadedImages.Add((byte[])rgbaPixels.Clone());
+        LoadedImageSizes.Add((width, height));
+        return new FakeImageHandle(width, height);
+    }
+
     public IImageHandle LoadImage(Texture2D texture) => throw new NotSupportedException();
     public void DrawImage(IImageHandle image, float x, float y, float dstW, float dstH, float opacity = 1f)
     {

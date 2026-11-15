@@ -1,5 +1,6 @@
 namespace GodotNodeExtension.Component.GodotChart;
 
+using Geo;
 using System;
 using Godot;
 

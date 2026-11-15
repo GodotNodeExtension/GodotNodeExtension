@@ -1,5 +1,6 @@
-namespace GodotNodeExtension.Component.GodotChart;
+namespace GodotNodeExtension.Component.GodotChart.Marks;
 
+using Geo;
 using System;
 using System.Collections.Generic;
 using Godot;
@@ -42,7 +43,11 @@ public abstract class GeoFieldMark : GeoMark
     /// </summary>
     public bool Accumulate { get; set; }
 
-    /// <summary>Samples per axis used to read the field (contours, bands, the value range); cost is its square.</summary>
+    /// <summary>
+    /// Samples per axis used to read the field for contours, bands and the automatic value range; the cost is its
+    /// square. This is not the fill bitmap's pixel grid: the fill sizes that from the plot with
+    /// <c>SamplesPerPixel</c>, <c>ResolutionStep</c> and <c>MaxPixels</c>.
+    /// </summary>
     public int Resolution { get; set; } = ContourExtractor.DefaultResolution;
 
     private IScalarField? _builtField;
@@ -54,17 +59,17 @@ public abstract class GeoFieldMark : GeoMark
     /// <summary>
     /// The field this mark draws: the one handed over, or one built from the rows.
     /// <para>
-    /// The built field is cached against the <b>data</b>, not the layout: a field is what the rows mean, so it
-    /// stays while the map is dragged, zoomed or resized, and is rebuilt only when the rows, the data version or
-    /// the field's own knobs change. Caching it against the layout would re-walk the whole table on every frame
-    /// of a pan.
+    /// The built field is cached against the <b>data</b> and the encodings it reads, not the layout: a field is
+    /// what the rows mean, so it stays while the map is dragged, zoomed or resized, and is rebuilt only when the
+    /// rows, the data version, the effective X/Y/Size encoding or the field's own knobs change. Caching it against
+    /// the layout would re-walk the whole table on every frame of a pan.
     /// </para>
     /// </summary>
     protected IScalarField ResolveField(MarkContext ctx)
     {
         if (Field is { } given) return given;
 
-        int config = HashCode.Combine(FieldRadius, Bandwidth, Accumulate);
+        int config = HashCode.Combine(FieldRadius, Bandwidth, Accumulate, EffectiveEncodeSignature(ctx));
         if (_builtField is not null && ReferenceEquals(_builtFieldOwner, ctx.OwnerId)
             && ReferenceEquals(_builtFieldData, ctx.Data)
             && _builtFieldDataVersion == ctx.DataVersion
@@ -80,6 +85,36 @@ public abstract class GeoFieldMark : GeoMark
         _builtFieldConfig = config;
         return _builtField;
     }
+
+    /// <summary>
+    /// Identity of the encodings the built field reads. Unlike <see cref="MarkContext.LayoutVersion"/> this changes
+    /// only when X, <see cref="Mark.YChannel"/> or Size resolves to a different field or constant, so a pan, a zoom
+    /// or a resize can still reuse the built field.
+    /// </summary>
+    private int EffectiveEncodeSignature(MarkContext ctx)
+        => HashCode.Combine(
+            (int)YChannel,
+            EncodeSignature(ctx, Channel.X),
+            EncodeSignature(ctx, YChannel),
+            EncodeSignature(ctx, Channel.Size));
+
+    /// <summary>Identity of one channel's effective encoding: mark-local first, chart-level second.</summary>
+    private int EncodeSignature(MarkContext ctx, Channel channel)
+    {
+        IEncodeValue? encode = GetLocalEncode(channel) ?? ctx.Encodes.TryGet(channel);
+        return HashCode.Combine((int)channel, EncodeValueSignature(encode));
+    }
+
+    /// <summary>Value identity of one encoding, stable across the frame-to-frame instances of one binding.</summary>
+    private static int EncodeValueSignature(IEncodeValue? encode) => encode switch
+    {
+        FieldEncode field => HashCode.Combine(1, field.FieldName is { } name
+            ? StringComparer.Ordinal.GetHashCode(name)
+            : 0),
+        ConstantEncode constant => HashCode.Combine(2, constant.Value.GetHashCode()),
+        null => 0,
+        _ => HashCode.Combine(3, encode.GetType().GetHashCode()),
+    };
 
     private ScatterField BuildField(MarkContext ctx)
     {
@@ -139,6 +174,7 @@ public abstract class GeoFieldMark : GeoMark
 
     private SequentialColorScale? _ramp;
     private IScalarField? _rampField;
+    private int _rampResolution = -1;
 
     /// <summary>
     /// The colour a value is painted with: the colour channel's scale when the chart has one that can read a
@@ -159,9 +195,10 @@ public abstract class GeoFieldMark : GeoMark
             return scale.MapColor(value);
         }
 
-        if (!ReferenceEquals(_rampField, field))
+        if (!ReferenceEquals(_rampField, field) || _rampResolution != Resolution)
         {
             _rampField = field;
+            _rampResolution = Resolution;
             _ramp = TryValueRange(field, Resolution, out double min, out double max) && max > min
                 ? new SequentialColorScale(min, max)
                 : null;
@@ -275,6 +312,7 @@ public class GeoFieldFillMark : GeoFieldMark
     private IGeoFrame? _imageFrame;
     private int _imagePixels;
     private int _imageConfig;
+    private int _imageColour;
     private bool _imageMasked;
     private short[]? _coverage;
     private IReadOnlyList<GeoFeature>? _coverageFeatures;
@@ -302,6 +340,48 @@ public class GeoFieldFillMark : GeoFieldMark
     /// here as well, or the picture built for the old setting is drawn again.
     /// </summary>
     protected virtual int ImageConfig => 0;
+
+    /// <summary>
+    /// Identity of the colours the image is painted with: the continuous colour scale (its range and its own
+    /// stops), the fallback <see cref="FillColor"/> and the resolution the automatic ramp is measured at.
+    /// <para>
+    /// The image is reused while these are unchanged, so a scale that is replaced or edited in place, a new
+    /// fallback colour or a different sampling resolution has to change this signature - otherwise the pixels
+    /// built for the previous colours are drawn again.
+    /// </para>
+    /// </summary>
+    private int ColourSignature(MarkContext ctx)
+    {
+        IColorScale? scale = ctx.Scales.TryGet(Channel.Color) is IColorScale candidate
+            && candidate is not ICategoricalColorScale ? candidate : null;
+        return HashCode.Combine(ColourScaleSignature(scale), FillColor, Resolution);
+    }
+
+    /// <summary>Identity of a continuous colour scale's state, including the stops of the built-in ramps.</summary>
+    private static int ColourScaleSignature(IColorScale? scale) => scale switch
+    {
+        null => 0,
+        IClassedColorScale classed => HashCode.Combine(classed.Min, classed.Max,
+            SequenceHash(classed.Breaks), SequenceHash(classed.Colours)),
+        SequentialColorScale sequential => HashCode.Combine(sequential.Min, sequential.Max,
+            SequenceHash(sequential.Gradient)),
+        DivergingColorScale diverging => HashCode.Combine(diverging.Min, diverging.Max,
+            diverging.MidPoint, diverging.Symmetric, diverging.NegativeColor, diverging.MidColor,
+            diverging.PositiveColor),
+        IContinuousColorScale continuous => HashCode.Combine(continuous.Min, continuous.Max,
+            scale.GetType().GetHashCode()),
+        _ => scale.GetHashCode(),
+    };
+
+    /// <summary>Order-sensitive hash of a colour, break or gradient list.</summary>
+    private static int SequenceHash<T>(IReadOnlyList<T>? values)
+    {
+        if (values is null) return 0;
+
+        var hash = new HashCode();
+        foreach (T value in values) hash.Add(value);
+        return hash.ToHashCode();
+    }
 
     /// <inheritdoc />
     public override void Render(MarkContext ctx)
@@ -357,6 +437,13 @@ public class GeoFieldFillMark : GeoFieldMark
             MarkType = nameof(GeoFieldFillMark),
         };
     }
+
+    /// <summary>Whether the cached coverage mask matches the current clip geometry, frame and image size.</summary>
+    private bool MaskMatches(IGeoFrame frame, int pixels)
+        => ClipFeatures.Count == _coverageFeatures?.Count
+           && ReferenceEquals(ClipFeatures, _coverageFeatures)
+           && ReferenceEquals(_coverageFrame, frame)
+           && _coveragePixels == pixels;
 
     /// <summary>
     /// The field's image, rebuilt only when the field or the resolution level changes, plus the rectangle its
@@ -414,9 +501,12 @@ public class GeoFieldFillMark : GeoFieldMark
         // edge into the image at the image's resolution - correct, but never sharper than the raster. Which of
         // the two an image was built for is part of its identity, or one would be served for the other.
         bool masked = ClipFeatures.Count > 0 && !ctx.Canvas.Capabilities.SupportsPathClipping;
+        bool maskStale = masked && !MaskMatches(frame, pixels);
+        int colourConfig = ColourSignature(ctx);
         if (_image is { } cached && ReferenceEquals(_imageCanvas, ctx.Canvas)
             && ReferenceEquals(_imageField, field) && ReferenceEquals(_imageFrame, frame)
-            && _imageMasked == masked && _imagePixels == pixels && _imageConfig == ImageConfig)
+            && _imageMasked == masked && !maskStale && _imagePixels == pixels
+            && _imageConfig == ImageConfig && _imageColour == colourConfig)
         {
             image = cached;
             return true;
@@ -424,10 +514,7 @@ public class GeoFieldFillMark : GeoFieldMark
 
         // The coverage mask is built from the geometry once per image size: it is viewport-independent (both the
         // raster and the mask live in the frame's own space), so a pan or a zoom never rebuilds it either.
-        if (masked && !(ClipFeatures.Count == _coverageFeatures?.Count
-                        && ReferenceEquals(ClipFeatures, _coverageFeatures)
-                        && ReferenceEquals(_coverageFrame, frame)
-                        && _coveragePixels == pixels))
+        if (masked && maskStale)
         {
             var bounds = new GeoBounds(field.Domain.Position.X, field.Domain.Position.Y,
                                        field.Domain.Position.X + field.Domain.Size.X,
@@ -485,10 +572,13 @@ public class GeoFieldFillMark : GeoFieldMark
                 }
 
                 var colour = ColourOf(ctx, field, value, FillColor);
-                rgba[at] = (byte)Math.Clamp(colour.R * 255f, 0f, 255f);
-                rgba[at + 1] = (byte)Math.Clamp(colour.G * 255f, 0f, 255f);
-                rgba[at + 2] = (byte)Math.Clamp(colour.B * 255f, 0f, 255f);
-                rgba[at + 3] = (byte)Math.Clamp(colour.A * 255f, 0f, 255f);
+                // LoadImage takes RGBA8 with premultiplied alpha (see ICanvas2D); writing straight RGB
+                // here made every translucent field pixel blend too bright.
+                float alpha = Math.Clamp(colour.A, 0f, 1f);
+                rgba[at] = (byte)Math.Clamp(colour.R * alpha * 255f, 0f, 255f);
+                rgba[at + 1] = (byte)Math.Clamp(colour.G * alpha * 255f, 0f, 255f);
+                rgba[at + 2] = (byte)Math.Clamp(colour.B * alpha * 255f, 0f, 255f);
+                rgba[at + 3] = (byte)Math.Clamp(alpha * 255f, 0f, 255f);
             }
         }
 
@@ -500,6 +590,7 @@ public class GeoFieldFillMark : GeoFieldMark
         _imageMasked = masked;
         _imagePixels = pixels;
         _imageConfig = ImageConfig;
+        _imageColour = colourConfig;
         image = _image;
         return true;
     }

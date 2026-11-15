@@ -1,5 +1,6 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
+using GodotNodeExtension.Component.GodotChart.Geo;
 using System;
 using GdUnit4;
 using Godot;

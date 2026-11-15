@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
+using GodotNodeExtension.Component.GodotChart.Geo;
 
 namespace GodotNodeExtension.Component.GodotChart;
 

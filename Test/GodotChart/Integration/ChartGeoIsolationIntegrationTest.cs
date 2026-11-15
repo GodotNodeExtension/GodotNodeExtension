@@ -2,6 +2,7 @@ namespace GodotNodeExtension.Tests.GodotChart;
 
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
+using GodotNodeExtension.Component.GodotChart.Geo;
 using static GdUnit4.Assertions;
 
 /// <summary>

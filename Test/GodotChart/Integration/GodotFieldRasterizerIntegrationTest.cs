@@ -1,5 +1,7 @@
 namespace GodotNodeExtension.Tests.GodotChart;
 
+using GodotNodeExtension.Component.GodotChart.Geo;
+using GodotNodeExtension.Component.GodotChart.Marks;
 using System;
 using System.Threading.Tasks;
 using GdUnit4;

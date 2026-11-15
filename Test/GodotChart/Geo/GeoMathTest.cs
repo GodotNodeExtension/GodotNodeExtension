@@ -1,9 +1,9 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
+using GodotNodeExtension.Component.GodotChart.Geo;
 using System;
 using System.Collections.Generic;
 using GdUnit4;
-using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
 
 /// <summary>

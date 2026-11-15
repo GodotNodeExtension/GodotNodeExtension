@@ -1110,8 +1110,12 @@ squares. Hand the mark a field (`Field`: a `RasterField` of a model's grid, a `S
 it build one from the rows: the position channels are the coordinates, `Size` is the value, and `Accumulate`
 picks the reading - interpolated between the stations (the default) or summed through a kernel of `Bandwidth`
 into a density. `Levels` on the contour mark is the set of values to trace (five evenly spaced ones when it is
-left empty), `Resolution` is the sampling grid both marks read the field on, and `ClipFeatures` confines the
-painting to a geometry - the land, for a weather map - with a vector clip where the backend has one. Bands that are **geometry** come from `GeoFieldBandMark`: for every break it fills the region the level line
+left empty), and `ClipFeatures` confines the painting to a geometry - the land, for a weather map - with a
+vector clip where the backend has one. `Resolution` (128 by default) is the sampling grid the contour and band
+marks read the field on and the grid the automatic colour range is measured on; it does not set the fill's
+pixel size. The fill is a bitmap whose edge follows the plot at `SamplesPerPixel` (0.5 by default), is rounded
+up to `ResolutionStep` (128) and is capped at `MaxPixels` (1024). A `GodotFieldRasterizer` brings its own
+`Resolution` for the texture it publishes. Bands that are **geometry** come from `GeoFieldBandMark`: for every break it fills the region the level line
 encloses, from the lowest break upwards, so a class boundary is a vector edge - and drawing the same values with
 `GeoContourMark` puts a line exactly on it. Such a map is painted with a **classed scale** (`ClassColorScale`: a
 range cut into classes of one flat colour each, the first and the last class open), and its legend is the **classed

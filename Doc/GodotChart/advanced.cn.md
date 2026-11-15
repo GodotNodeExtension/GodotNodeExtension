@@ -651,7 +651,8 @@ public class MovingAverageTransform : IDataTransform
 chart.Transform(new BinTransform { Field = "value", BinCount = 4 });
 ```
 
-变换可以链式组合，按添加顺序依次执行。
+变换可以链式组合，按添加顺序依次执行。在图表已经渲染后追加变换，会在下一帧重新拟合自动比例尺；
+用 `Scale` 或 `ScaleDomain` 显式配置的比例尺/域保持不变。
 
 ---
 

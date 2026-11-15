@@ -2,7 +2,7 @@
 
 # GodotChart Documentation
 
-GodotChart is a declarative chart library for Godot built on **Grammar of Graphics** principles, using C# and SkiaSharp. It provides a fluent API for creating rich, interactive charts: 25 `ChartKind` values backed by 23 `Mark` classes (the annotation mark `SectionMark` is the 24th subclass), an animation system, theme customization, and full user interaction support.
+GodotChart is a declarative chart library for Godot built on **Grammar of Graphics** principles, using C# and SkiaSharp. It provides a fluent API for creating rich, interactive charts: 32 `ChartKind` values backed by 30 `Mark` classes (the annotation mark `SectionMark` is the 31st subclass), an animation system, theme customization, and full user interaction support.
 
 ## Chart gallery
 
@@ -54,7 +54,7 @@ GodotChart employs a four-layer architecture:
 | **Data** | Data modeling & transforms | `DataRow`, `BinTransform` |
 | **Encoding** | Map data fields to visual channels | `Channel`, `FieldEncode`, `ConstantEncode` |
 | **Scale** | Map data values to [0, 1] range | `LinearScale`, `OrdinalScale`, `LogScale`, etc. |
-| **Mark** | Render encodings as graphics | 20 `Mark` classes for the kinds (21 subclasses in total) |
+| **Mark** | Render encodings as graphics | 30 `Mark` classes for the kinds (31 subclasses in total) |
 
 Charts are assembled through a **Fluent API** on the `Chart` class:
 

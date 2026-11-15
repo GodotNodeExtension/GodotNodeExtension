@@ -4,6 +4,8 @@ using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Canvas;
+using GodotNodeExtension.Component.GodotChart.Geo;
+using GodotNodeExtension.Component.GodotChart.Marks;
 using static GdUnit4.Assertions;
 
 /// <summary>

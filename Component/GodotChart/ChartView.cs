@@ -8,6 +8,7 @@ using GodotNodeExtension.Component.GodotChart.Marks;
 
 namespace GodotNodeExtension.Component.GodotChart;
 
+using Geo;
 /// <summary>
 /// Chart type a <see cref="ChartView"/> builds: the kind is always explicit, nothing is guessed from the
 /// data.

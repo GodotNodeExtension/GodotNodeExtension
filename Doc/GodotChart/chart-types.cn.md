@@ -1013,8 +1013,11 @@ X 字段的各个类目排成一张网格 —— 所以只有表格、没有任�
 **场是每个点都有值。** `GeoFieldFillMark` 把标量场（处处有定义的量）画成连续色带，`GeoContourMark` 用 marching
 squares 描出同一张场的等值线。可以把场直接交给 mark（`Field`：模式栅格 `RasterField`、站点 `ScatterField`），
 也可以让它从行构建：位置通道是坐标，`Size` 是值，`Accumulate` 决定读法 —— 站点之间插值（默认）或用 `Bandwidth`
-的核求和成密度。等值线 mark 的 `Levels` 是要描的值（留空则均匀取 5 条）；两个 mark 都用 `Resolution` 作为读场的
-采样网格；`ClipFeatures` 把绘制限制在一个几何内（气象图里就是陆地），后端有矢量裁剪时就走裁剪。
+的核求和成密度。等值线 mark 的 `Levels` 是要描的值（留空则均匀取 5 条）；`ClipFeatures` 把绘制限制在一个几何内
+（气象图里就是陆地），后端有矢量裁剪时就走裁剪。`Resolution`（默认 128）是等值线与分级 mark 读场、以及自动色带
+值域的取样网格，它不决定填充位图的像素尺寸。填充位图的边长跟着绘图区按 `SamplesPerPixel`（默认 0.5）走、向上取整到
+`ResolutionStep`（默认 128），并以 `MaxPixels`（默认 1024）封顶。交给 `GodotFieldRasterizer` 时，纹理由它自己的
+`Resolution` 决定。
 想要**几何**意义上的分级色块，用 `GeoFieldBandMark`：它按每个分级阈值把等值线围出的区域逐层填充（从最低阈值往上），
 所以分类边界是矢量边；再用 `GeoContourMark` 画同一批数值，线就正好落在边界上。这种地图涂的是**分级色阶**
 （`ClassColorScale`：把值域切成几档、每档一个平色，首末两档开口），它的图例就是**分级轴本身** ——

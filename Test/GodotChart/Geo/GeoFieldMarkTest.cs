@@ -1,8 +1,11 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
+using GodotNodeExtension.Component.GodotChart.Geo;
+using GodotNodeExtension.Component.GodotChart.Marks;
 using Godot;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
+using GodotNodeExtension.Component.GodotChart.Canvas;
 using Support;
 using static GdUnit4.Assertions;
 
@@ -10,9 +13,9 @@ using static GdUnit4.Assertions;
 /// Behaviour specification for the two field marks over an explicit raster field: the contour strokes one shape
 /// per level (and none outside the field), and the hit test samples the field at the pointer.
 /// <para>
-/// The fill paints the field as an <b>image</b> (one sample per pixel), and the fake canvas a mark test uses
-/// refuses images on purpose (<c>LoadImage</c> throws): what the fill draws - the ramp, the smooth edges - is
-/// therefore checked on the real backend by the page suite, which reads the texture of every section.
+/// The fill paints the field as an <b>image</b> (one sample per pixel). The fake canvas refuses images by default
+/// (<c>LoadImage</c> throws); the image-specific cases opt in with <c>AcceptImages</c> and read the recorded
+/// RGBA buffer, while the contour/band cases stay image-free.
 /// </para>
 /// </summary>
 [TestSuite]
@@ -22,6 +25,10 @@ public class GeoFieldMarkTest
     /// <summary>A raster over the unit square whose value is the horizontal coordinate: f(x, y) = x.</summary>
     private static RasterField Plane()
         => new(columns: 2, rows: 2, values: [0.0, 1.0, 0.0, 1.0], domain: new Rect2(0f, 0f, 1f, 1f));
+
+    /// <summary>A raster over the unit square whose value is the same everywhere.</summary>
+    private static RasterField ConstantPlane()
+        => new(columns: 2, rows: 2, values: [1.0, 1.0, 1.0, 1.0], domain: new Rect2(0f, 0f, 1f, 1f));
 
     private static Chart ChartWith(FakeCanvas2D canvas, Mark mark)
     {
@@ -155,6 +162,211 @@ public class GeoFieldMarkTest
 
         AssertThat(canvas.FillColors.Contains(Colors.Red)).IsTrue();    // the class below the break
         AssertThat(canvas.FillColors.Contains(Colors.Blue)).IsTrue();   // and the one above it
+    }
+
+    /// <summary>
+    /// A field built from rows must follow the Size encoding: changing the chart-level encode is a data change even
+    /// though the row list itself is the same object.
+    /// </summary>
+    [TestCase]
+    public void ChangingTheSizeEncodeRebuildsTheField()
+    {
+        var probe = new FieldProbeMark();
+        using var chart = ChartWith(new FakeCanvas2D(), probe);
+        chart.Encode(Channel.X, "lon").Encode(Channel.Y, "lat").Encode(Channel.Size, "value");
+        chart.Data([
+            new DataRow(4).Set("lon", 0.2).Set("lat", 0.2).Set("value", 0.0).Set("other", 100.0),
+            new DataRow(4).Set("lon", 0.8).Set("lat", 0.2).Set("value", 0.0).Set("other", 100.0),
+            new DataRow(4).Set("lon", 0.2).Set("lat", 0.8).Set("value", 10.0).Set("other", 100.0),
+            new DataRow(4).Set("lon", 0.8).Set("lat", 0.8).Set("value", 10.0).Set("other", 100.0),
+        ]);
+        chart.Render();
+
+        var first = probe.LastField;
+        AssertThat(first).IsNotNull();
+        AssertThat(first!.TrySample(0.5, 0.5, out double before)).IsTrue();
+        AssertThat(before).IsLess(6);   // the value field: 0/0/10/10
+
+        chart.Encode(Channel.Size, "other");
+        chart.Render();
+
+        var second = probe.LastField;
+        AssertThat(second).IsNotNull();
+        AssertThat(object.ReferenceEquals(first, second)).IsFalse();
+        AssertThat(second!.TrySample(0.5, 0.5, out double after)).IsTrue();
+        AssertThat(after).IsGreater(90);   // the other field: 100 everywhere
+    }
+
+    /// <summary>
+    /// The same for the position encodings: the built field has to use the new X/Y fields, not the coordinates the
+    /// first render cached.
+    /// </summary>
+    [TestCase]
+    public void ChangingThePositionEncodeRebuildsTheField()
+    {
+        var probe = new FieldProbeMark();
+        using var chart = ChartWith(new FakeCanvas2D(), probe);
+        chart.Encode(Channel.X, "lon").Encode(Channel.Y, "lat").Encode(Channel.Size, "value");
+        chart.Data([
+            new DataRow(5).Set("lon", 0.2).Set("lat", 0.2).Set("altLon", 0.8).Set("altLat", 0.8).Set("value", 1.0),
+            new DataRow(5).Set("lon", 0.8).Set("lat", 0.2).Set("altLon", 0.2).Set("altLat", 0.8).Set("value", 2.0),
+            new DataRow(5).Set("lon", 0.2).Set("lat", 0.8).Set("altLon", 0.8).Set("altLat", 0.2).Set("value", 3.0),
+            new DataRow(5).Set("lon", 0.8).Set("lat", 0.8).Set("altLon", 0.2).Set("altLat", 0.2).Set("value", 4.0),
+        ]);
+        chart.Render();
+
+        var first = probe.LastField;
+        AssertThat(first).IsNotNull();
+        AssertThat(first!.TrySample(0.2, 0.2, out double before)).IsTrue();
+
+        chart.Encode(Channel.X, "altLon").Encode(Channel.Y, "altLat");
+        chart.Render();
+
+        var second = probe.LastField;
+        AssertThat(second).IsNotNull();
+        AssertThat(object.ReferenceEquals(first, second)).IsFalse();
+        AssertThat(second!.TrySample(0.2, 0.2, out double after)).IsTrue();
+        AssertThat(after != before).IsTrue();
+    }
+
+    /// <summary>Four points over the unit square, all carrying the same field value.</summary>
+    private static DataRow[] FlatFieldRows(double value) =>
+    [
+        new DataRow(3).Set("lon", 0.2).Set("lat", 0.2).Set("value", value),
+        new DataRow(3).Set("lon", 0.8).Set("lat", 0.2).Set("value", value),
+        new DataRow(3).Set("lon", 0.2).Set("lat", 0.8).Set("value", value),
+        new DataRow(3).Set("lon", 0.8).Set("lat", 0.8).Set("value", value),
+    ];
+
+    /// <summary>Left half of the unit square, the geometry a masked field is first clipped to.</summary>
+    private static GeoFeature LeftHalf() =>
+        new GeoGeometryBuilder().Polygon((0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)).Feature("left", "left");
+
+    /// <summary>Right half of the unit square, the replacement geometry.</summary>
+    private static GeoFeature RightHalf() =>
+        new GeoGeometryBuilder().Polygon((0.5, 0.0), (1.0, 0.0), (1.0, 1.0), (0.5, 1.0)).Feature("right", "right");
+
+    /// <summary>Alpha of one pixel in a recorded RGBA image.</summary>
+    private static byte AlphaAt(byte[] rgba, int width, int x, int y) => rgba[((y * width) + x) * 4 + 3];
+
+    /// <summary>The fallback colour is baked into the pixels, so changing it has to rebuild the image.</summary>
+    [TestCase]
+    public void ChangingTheFallbackColourRebuildsTheFieldImage()
+    {
+        var canvas = new FakeCanvas2D { AcceptImages = true };
+        var mark = new GeoFieldFillMark();
+        using var chart = ChartWith(canvas, mark);
+        chart.Encode(Channel.X, "lon").Encode(Channel.Y, "lat").Encode(Channel.Size, "value");
+        chart.Data(FlatFieldRows(1.0));
+        chart.Render();
+        AssertThat(canvas.LoadedImages.Count).IsEqual(1);
+
+        mark.FillColor = Colors.Red;
+        chart.Render();
+
+        AssertThat(canvas.LoadedImages.Count).IsEqual(2);
+        byte[] pixels = canvas.LoadedImages[1];
+        AssertThat(pixels[0]).IsEqual((byte)255);
+        AssertThat(pixels[1]).IsEqual((byte)0);
+        AssertThat(pixels[2]).IsEqual((byte)0);
+    }
+
+    /// <summary>A colour scale can be edited in place; its stops are part of the image's identity.</summary>
+    [TestCase]
+    public void EditingTheColourScaleRebuildsTheFieldImage()
+    {
+        var canvas = new FakeCanvas2D { AcceptImages = true };
+        var mark = new GeoFieldFillMark();
+        var scale = new SequentialColorScale(0, 1) { Gradient = [Colors.Black, Colors.White] };
+        using var chart = ChartWith(canvas, mark);
+        chart.Scale(Channel.Color, scale);
+        chart.Encode(Channel.X, "lon").Encode(Channel.Y, "lat").Encode(Channel.Size, "value");
+        chart.Data(FlatFieldRows(1.0));
+        chart.Render();
+        AssertThat(canvas.LoadedImages.Count).IsEqual(1);
+        AssertThat(canvas.LoadedImages[0][0]).IsEqual((byte)255);   // the white end of the ramp
+
+        scale.Gradient = [Colors.Red, Colors.Blue];
+        chart.Render();
+
+        AssertThat(canvas.LoadedImages.Count).IsEqual(2);
+        byte[] pixels = canvas.LoadedImages[1];
+        AssertThat(pixels[0]).IsEqual((byte)0);
+        AssertThat(pixels[1]).IsEqual((byte)0);
+        AssertThat(pixels[2]).IsEqual((byte)255);   // the blue end of the new ramp
+    }
+
+    /// <summary>LoadImage expects premultiplied RGBA; a translucent fallback colour must be multiplied.</summary>
+    [TestCase]
+    public void TheFieldImageWritesPremultipliedPixels()
+    {
+        var canvas = new FakeCanvas2D { AcceptImages = true };
+        var mark = new GeoFieldFillMark
+        {
+            Field = ConstantPlane(),
+            FillColor = new Color(1f, 0f, 0f, 0.5f),
+        };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+
+        AssertThat(canvas.LoadedImages.Count).IsEqual(1);
+        byte[] pixels = canvas.LoadedImages[0];
+        AssertThat(pixels[3]).IsEqual((byte)127);   // alpha 0.5
+        AssertThat(pixels[0]).IsEqual((byte)127);   // red premultiplied by that alpha
+        AssertThat(pixels[1]).IsEqual((byte)0);
+        AssertThat(pixels[2]).IsEqual((byte)0);
+    }
+
+    /// <summary>
+    /// A backend without path clipping bakes the clip geometry into the field image. Replacing that geometry has to
+    /// invalidate the image even though both geometries are "masked" and the image size is unchanged.
+    /// </summary>
+    [TestCase]
+    public void ReplacingTheClipGeometryRebuildsTheMaskedImage()
+    {
+        var canvas = new FakeCanvas2D
+        {
+            AcceptImages = true,
+            Capabilities = new CanvasCapabilities(
+                SupportsGradients: true,
+                SupportsClipping: true,
+                SupportsTransforms: true,
+                IsGpuBacked: false,
+                SupportsLineDash: true,
+                SupportsImages: true,
+                SupportsSurfaceCapture: true,
+                SupportsPathClipping: false),
+        };
+        var mark = new GeoFieldFillMark
+        {
+            Field = Plane(),
+            ClipFeatures = [LeftHalf()],
+            Resolution = 16,
+        };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+
+        AssertThat(canvas.LoadedImages.Count).IsEqual(1);
+        int width = canvas.LoadedImageSizes[0].Width;
+        AssertThat(AlphaAt(canvas.LoadedImages[0], width, 0, 0)).IsEqual((byte)255);
+        AssertThat(AlphaAt(canvas.LoadedImages[0], width, width - 1, 0)).IsEqual((byte)0);
+
+        mark.ClipFeatures = [RightHalf()];
+        chart.Render();
+
+        AssertThat(canvas.LoadedImages.Count).IsEqual(2);
+        int secondWidth = canvas.LoadedImageSizes[1].Width;
+        AssertThat(AlphaAt(canvas.LoadedImages[1], secondWidth, 0, 0)).IsEqual((byte)0);
+        AssertThat(AlphaAt(canvas.LoadedImages[1], secondWidth, secondWidth - 1, 0)).IsEqual((byte)255);
+    }
+
+    /// <summary>Field mark that builds the field from the rows and records it, without drawing anything.</summary>
+    private sealed class FieldProbeMark : GeoFieldFillMark
+    {
+        public IScalarField? LastField { get; private set; }
+
+        /// <inheritdoc />
+        public override void Render(MarkContext ctx) => LastField = ResolveField(ctx);
     }
 
     [TestCase]

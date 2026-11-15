@@ -1,5 +1,7 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
+using GodotNodeExtension.Component.GodotChart.Geo;
+using GodotNodeExtension.Component.GodotChart.Marks;
 using System.Collections.Generic;
 using GdUnit4;
 using Godot;
@@ -28,6 +30,19 @@ public class GeoDotDensityMarkTest
     [
         TestContexts.Row(("name", "west"), ("value", 10.0)),
         TestContexts.Row(("name", "east"), ("value", 4.0)),
+    ];
+
+    /// <summary>A unit square with a square hole in the middle.</summary>
+    private static GeoFeature FrameWithHole() =>
+        new GeoGeometryBuilder()
+            .Polygon((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+            .Hole((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75))
+            .Feature("frame", "frame");
+
+    /// <summary>The row of the holed frame: 200 units, enough dots to fill it.</summary>
+    private static List<DataRow> FrameRows() =>
+    [
+        TestContexts.Row(("name", "frame"), ("value", 200.0)),
     ];
 
     private static Chart ChartWith(FakeCanvas2D canvas, Mark mark, List<DataRow> rows)
@@ -105,14 +120,9 @@ public class GeoDotDensityMarkTest
     public void ADotNeverLandsInAHole()
     {
         // A square with a square hole in the middle: the dots fill the frame and none of them falls through it.
-        var frame = new GeoGeometryBuilder()
-            .Polygon((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
-            .Hole((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75))
-            .Feature("frame", "frame");
-        var rows = new List<DataRow> { TestContexts.Row(("name", "frame"), ("value", 200.0)) };
-
         var canvas = new FakeCanvas2D();
-        using var chart = ChartWith(canvas, new GeoDotDensityMark { Features = [frame], Unit = 1.0 }, rows);
+        using var chart = ChartWith(canvas, new GeoDotDensityMark { Features = [FrameWithHole()], Unit = 1.0 },
+                                    FrameRows());
         chart.Render();
 
         var plot = chart.CurrentPlotArea!.Value;
@@ -127,6 +137,27 @@ public class GeoDotDensityMarkTest
             bool inHole = centreX > left && centreX < right && centreY > top && centreY < bottom;
             AssertThat(inHole).IsFalse();
         }
+    }
+
+    /// <summary>The hit geometry has to carry the holes too, or the empty centre of a frame answers the pointer.</summary>
+    [TestCase]
+    public void TheHitTestRejectsTheHoleOfARegion()
+    {
+        var canvas = new FakeCanvas2D();
+        using var chart = ChartWith(canvas, new GeoDotDensityMark { Features = [FrameWithHole()], Unit = 1.0 },
+                                    FrameRows());
+        chart.Render();
+
+        var plot = chart.CurrentPlotArea!.Value;
+        var viewport = chart.GeoViewport!;
+
+        // The middle of the hole: the region is painted around it, not over it.
+        AssertThat(chart.HitTest(viewport.Project(0.5, 0.5, plot))).IsNull();
+
+        // Still inside the frame, clear of the hole: the region answers.
+        var hit = chart.HitTest(viewport.Project(0.1, 0.5, plot));
+        AssertThat(hit).IsNotNull();
+        AssertThat(hit!.Label!.Contains("frame", System.StringComparison.Ordinal)).IsTrue();
     }
 
     [TestCase]

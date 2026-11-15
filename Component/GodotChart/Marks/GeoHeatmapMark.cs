@@ -1,5 +1,6 @@
-namespace GodotNodeExtension.Component.GodotChart;
+namespace GodotNodeExtension.Component.GodotChart.Marks;
 
+using Geo;
 using System;
 
 /// <summary>

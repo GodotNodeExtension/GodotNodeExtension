@@ -863,7 +863,7 @@ two properties work for every built-in mark.
 
 ## All Mark Subclasses
 
-The 20 subclasses that back a `ChartKind`. The annotation mark `SectionMark` - reference lines and a
+The 30 subclasses that back a `ChartKind`. The annotation mark `SectionMark` - reference lines and a
 band, backing no kind - is documented with the `ChartView` `Section*` exports it is configured through.
 
 ### IntervalMark
