@@ -39,7 +39,7 @@ public class GeoHeatmapMarkTest
     /// </summary>
     private static double DensityAt(GeoHeatmapMark mark, List<DataRow> rows, double x, double y)
     {
-        var canvas = new FakeCanvas2D();
+        var canvas = new FakeCanvas2D { AcceptImages = true };
         using var chart = new Chart(canvas) { Width = 400f, Height = 300f };
         chart.SetGeoFrame(GeoFrames.CustomPlane(0.0, 0.0, 1.0, 1.0));
         chart.Data(rows);

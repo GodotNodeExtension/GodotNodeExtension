@@ -61,7 +61,13 @@ public sealed class ScatterField : IScalarField
         _interpolator = interpolator ?? ScalarInterpolators.InverseDistance();
         Radius = radius;
         Accumulate = accumulate;
-        Domain = domain ?? BoundsOf(_samples);
+        Rect2 bounds = BoundsOf(_samples);
+        // A local field's kernels extend one radius past the outermost sample; clipping the domain to the
+        // bare sample box would cut those kernels in half (the heatmap's edge hotspots).
+        Domain = domain ?? (_samples.Count > 0 && radius > 0
+            ? new Rect2(bounds.Position.X - (float)radius, bounds.Position.Y - (float)radius,
+                        bounds.Size.X + (float)(2 * radius), bounds.Size.Y + (float)(2 * radius))
+            : bounds);
     }
 
     /// <summary>Reach of one sample in frame units; 0 means the whole domain.</summary>

@@ -120,6 +120,21 @@ public class GeoFieldTest
         AssertThat(field.TrySample(50.0, 50.0, out _)).IsFalse();
     }
 
+    /// <summary>
+    /// A local field's kernels reach one radius past the outermost sample; the default domain has to include
+    /// that reach or the picture cuts every edge hotspot in half.
+    /// </summary>
+    [TestCase]
+    public void ALocalFieldPadsItsDomainByTheRadius()
+    {
+        var field = new ScatterField([(0.0, 0.0, 1.0), (1.0, 1.0, 1.0)], radius: 0.25, accumulate: true);
+
+        Approx(field.Domain.Position.X, -0.25);
+        Approx(field.Domain.Position.Y, -0.25);
+        Approx(field.Domain.Size.X, 1.5);
+        Approx(field.Domain.Size.Y, 1.5);
+    }
+
     // ── Regions (the banded fill) ──────────────────────────────────────────
 
     /// <summary>A raster of the unit square whose value is a function of the position.</summary>
