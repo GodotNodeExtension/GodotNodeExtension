@@ -171,6 +171,11 @@ public partial class GodotFieldRasterizer : Node
     /// <inheritdoc />
     public override void _Process(double delta)
     {
+        // Without a rendering device the SubViewport's dummy texture has no storage: GetImage() raises
+        // "Parameter \"t\" is null." There is nothing to publish in that run, and GeoFieldFillMark keeps
+        // its CPU path because IsAvailable stays false.
+        if (RenderingServer.GetRenderingDevice() is null) return;
+
         // A gradient whose stops were edited in place changes no reference: look at its content every tick so
         // the picture follows an edited ramp the same way it follows a replaced one.
         SyncRamp();

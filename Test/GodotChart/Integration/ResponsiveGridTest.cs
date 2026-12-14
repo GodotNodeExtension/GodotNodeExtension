@@ -47,6 +47,9 @@ public class ResponsiveGridTest
     [TestCase]
     public async Task ChartMarksHierarchyDemoStacksItsChartsOnANarrowPage()
     {
+        if (ChartRenderHarness.NoRenderingDevice(nameof(ChartMarksHierarchyDemoStacksItsChartsOnANarrowPage)))
+            return;
+
         var log = EngineMessageLog.Attach();
         var host = new Control { Size = new Vector2(500, 900) };
         var demo = GD.Load<PackedScene>("res://Example/GodotChart/ChartMarksHierarchyDemo.tscn")
