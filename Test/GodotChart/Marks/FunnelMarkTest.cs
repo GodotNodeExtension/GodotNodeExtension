@@ -59,7 +59,7 @@ public class FunnelMarkTest
         float tightMin = tight.RoundRects.Min(r => r.W);
 
         // Narrowest stage is the smallest value (10/20 = 0.5 of the plot width).
-        AssertThat(Approx(looseMin, 400f * (0.5f + 0.5f * 0.5f))).IsTrue();
+        AssertThat(IsApprox(looseMin, 400f * (0.5f + 0.5f * 0.5f), 1e-3f)).IsTrue();
         AssertThat(looseMin > tightMin).IsTrue();
     }
 
@@ -82,7 +82,7 @@ public class FunnelMarkTest
         var canvas = RenderFunnel(new FunnelMark(), data);
 
         AssertThat(canvas.RoundRects.Count).IsEqual(1);
-        AssertThat(Approx(canvas.RoundRects[0].H, 300f)).IsTrue();
+        AssertThat(IsApprox(canvas.RoundRects[0].H, 300f, 1e-3f)).IsTrue();
     }
 
     // ── Labels ───────────────────────────────────────────────────────────────
@@ -152,11 +152,11 @@ public class FunnelMarkTest
         float secondWidest = second.RoundRects.Max(r => r.W);
 
         // The widest stage is the one holding the maximum value: it fills the plot width either way...
-        AssertThat(Approx(firstWidest, 400f)).IsTrue();
+        AssertThat(IsApprox(firstWidest, 400f, 1e-3f)).IsTrue();
         // ...but with the first context's maximum still cached, the 40 was read as 2x the peak and
         // drew far past the plot.
-        AssertThat(Approx(secondWidest, 400f)).IsTrue();
-        AssertThat(Approx(second.RoundRects[0].W, 400f * (0.15f + 0.85f * 0.25f))).IsTrue();
+        AssertThat(IsApprox(secondWidest, 400f, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(second.RoundRects[0].W, 400f * (0.15f + 0.85f * 0.25f), 1e-3f)).IsTrue();
     }
 
     // ── Degenerate data ──────────────────────────────────────────────────────

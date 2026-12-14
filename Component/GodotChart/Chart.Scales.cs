@@ -74,23 +74,70 @@ public partial class Chart
                 y2Scale.Fit(FittableValues(y2Values, numeric: true));
                 _scales.Set(Channel.Y2, y2Scale);
                 _autoFittedChannels.Add(Channel.Y2);
+                RecordBaseDomain(Channel.Y2, y2Scale);
                 RememberFittedDomain(Channel.Y2, y2Scale);
             }
         }
+    }
 
-        // Two framing steps run between the fit and the automatic axis' own decisions: what the marks draw
-        // outside their data position (a dot's radius) and, when it is asked for, a little breathing space for
-        // the axes whose marks draw no width at all. Both change the domain, so they run before the sticky
-        // margin and the nice ladder - those read the domain the chart will really show - and long before the
-        // pinned domains and the zoom windows, which outrank everything automatic.
+    /// <summary>
+    /// The framing pass: applies the automatic decisions that refine a fitted scale to the <i>final</i> scales
+    /// of the frame - after mark contributions may have replaced a scale (a stacked bar contributes its own
+    /// value range, for example). The pass starts by restoring every automatically fitted axis that nothing
+    /// outranks to its fitted range, so a setting that was removed (a padding, a sticky margin) shrinks the
+    /// axis back instead of leaving the previous frame's widening behind.
+    /// </summary>
+    private void FrameScales()
+    {
+        RestoreFittedFraming();
         ApplyMarkExtents();
         ApplyAxisPadding();
-
         ApplyStickyAutoScale();
         ApplyOneSidedLimits();
         ApplyDomainLocks();
         RememberBaseDomains();
         ApplyZoomDomains();
+    }
+
+    /// <summary>
+    /// Put every automatically fitted axis that no lock or gesture outranks back on its fitted range before the
+    /// framing steps widen it again. The widening steps only ever grow a domain, so without this reset a
+    /// removed padding or a removed sticky margin could never shrink an axis that already rendered once.
+    /// </summary>
+    private void RestoreFittedFraming()
+    {
+        foreach (var channel in ChannelRoles.AxisChannels)
+        {
+            if (!_autoFittedChannels.Contains(channel)) continue;
+            if (_domainLocks.ContainsKey(channel) || _zoomDomains.ContainsKey(channel)) continue;
+            if (_scales.TryGet(channel) is not LinearScale scale) continue;
+            if (!_fittedDomains.TryGetValue(channel, out var fitted) || !(fitted.Max > fitted.Min)) continue;
+
+            if (!scale.Min.Equals(fitted.Min) || !scale.Max.Equals(fitted.Max))
+                scale.SetDomain(fitted.Min, fitted.Max);
+            _fittedPadding.Remove(channel);
+        }
+    }
+
+    /// <summary>
+    /// Refresh the fitted range and the base domain of every channel whose scale a mark contribution replaced:
+    /// the final scale's range is what the framing, the zoom window and a later reset have to work on, not the
+    /// range the automatic fit had before the mark installed its own scale.
+    /// </summary>
+    /// <param name="scalesBeforeContributions">Scale instance each domain channel held before the contributions ran.</param>
+    private void RefreshContributedScales(Dictionary<Channel, IScale> scalesBeforeContributions)
+    {
+        foreach (var channel in ChannelRoles.DomainChannels)
+        {
+            var scale = _scales.TryGet(channel);
+            if (scale is null) continue;
+            if (scalesBeforeContributions.TryGetValue(channel, out var previous) && ReferenceEquals(previous, scale))
+                continue;
+
+            RememberFittedDomain(channel, scale);
+            _baseDomains.Remove(channel);
+            RecordBaseDomain(channel, scale);
+        }
     }
 
     // ── Axis framing: what the marks draw, and the padding they are given ────
@@ -296,6 +343,8 @@ public partial class Chart
         _fittedPadding.Remove(channel);
         if (scale is LinearScale linear && linear.Max > linear.Min)
             _fittedDomains[channel] = (linear.Min, linear.Max);
+        else
+            _fittedDomains.Remove(channel);
     }
 
     // ── Zoom / pan ──────────────────────────────────────────────

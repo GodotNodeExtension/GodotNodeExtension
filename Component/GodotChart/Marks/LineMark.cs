@@ -232,7 +232,9 @@ public class LineMark : Mark
     public float DecimatePointsPerPixel { get; set; } = 2f;
 
     /// <summary>
-    /// Stacking mode. Default is None.
+    /// Stacking mode. Default is None. <see cref="StackMode.Stack"/> keeps negative values stacking
+    /// downwards; <see cref="StackMode.Normalize"/> stays on the fixed [0, 1] axis, ignores negative
+    /// and zero values, and normalises the positive values of each category.
     /// <para>
     /// Settable, like <see cref="IntervalMark.Stack"/>: a host that configures the mark the chart built
     /// (<c>ChartView.ConfigureMark</c>) has to be able to turn stacking on, and a stacked area is only
@@ -643,6 +645,11 @@ public class LineMark : Mark
                 if (yResolved == null) continue;
                 float y = ToSingle(yResolved, "Y");
                 if (!float.IsFinite(y)) continue;
+                // Normalize keeps the fixed [0, 1] axis: only positive values take a share of the
+                // category total. Negative and zero values are drawn as zero in Normalize mode, so
+                // they must not shrink the total and make the positive bands exceed 1.0. Stack mode
+                // keeps its signed accumulation separately.
+                if (y <= 0) continue;
                 categoryTotals[xKey] = categoryTotals.GetValueOrDefault(xKey) + y;
             }
         }
@@ -685,18 +692,19 @@ public class LineMark : Mark
                 if (!double.IsFinite(yVal)) continue;
                 if (Stack == StackMode.Normalize)
                 {
-                    // A category whose visible total is zero (or negative) has no share to draw: keeping
-                    // the raw value here painted it against the fixed [0, 1] axis of normalize mode, so
-                    // the band ran far outside the plot.
+                    // Normalize ignores non-positive values: they have no share of the fixed [0, 1]
+                    // axis and are drawn as zero. A category with no visible positive total has no
+                    // share to draw at all, so its bands collapse to zero instead of being painted raw
+                    // against that axis.
                     float total = categoryTotals!.GetValueOrDefault(xKey, 0f);
-                    if (total > 0)
-                    {
-                        yVal /= total;
-                    }
-                    else
+                    if (total <= 0)
                     {
                         WarnNormalizeZeroTotal();
                         yVal = 0;
+                    }
+                    else
+                    {
+                        yVal = yVal > 0 ? yVal / total : 0;
                     }
                 }
                 xToY[xKey] = yVal;

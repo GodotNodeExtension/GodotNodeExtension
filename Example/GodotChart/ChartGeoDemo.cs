@@ -11,7 +11,7 @@ namespace GodotNodeExtension.Example.GodotChart;
 /// <summary>
 /// Geographic page: one GeoJSON file of the United States - the contiguous 48 states plus the District of
 /// Columbia, from Natural Earth's public domain boundaries, read at runtime and never fetched from the network -
-/// drawn five ways, one section of a scrolling page each.
+/// drawn in thirteen sections of a scrolling page.
 /// <para>
 /// The map is the <b>mainland only</b>: Alaska, Hawaii and Puerto Rico are not in the file, because a Mercator
 /// map draws them far away from the mainland - and larger than life, since the projection stretches with latitude
@@ -21,8 +21,10 @@ namespace GodotNodeExtension.Example.GodotChart;
 /// <para>
 /// The sections build on each other: a choropleth shades the states by a value; the geometry layer draws the same
 /// states as outlines and nothing else, which is what a base map is; bubbles put one mark per city at the
-/// coordinate the row carries; flows draw curves between cities; and the last section is all of it in one frame -
-/// three data sets, one coordinate frame - which is the two-stage picture the mark set is designed for.
+/// coordinate the row carries; flows draw curves between cities; a layered section puts all three in one frame;
+/// the field sections paint a temperature field, its isolines, classed bands and a density surface; and the
+/// remaining sections bin the cities into hexagons, draw the routes as paths, the network as a graph, and the
+/// states' people as dot density.
 /// </para>
 /// <para>
 /// The value table and the city table live in this script: a map page joins its own data to a map file, and the
@@ -116,7 +118,7 @@ public partial class ChartGeoDemo : Control
     private readonly List<string> _issues = [];
 
     /// <summary>
-    /// Read the map and wire the five sections. Every section frames the same extent - the map's own bounds - so
+    /// Read the map and wire the thirteen sections. Every section frames the same extent - the map's own bounds - so
     /// the sections can be compared by eye, except the point and flow sections: those place the coordinates their
     /// own rows carry, and the view frames them on its own.
     /// </summary>
@@ -338,7 +340,7 @@ public partial class ChartGeoDemo : Control
         _awaitingPicture.Add((view, rasteriser));
     }
 
-    /// <summary>The five sections, in page order.</summary>
+    /// <summary>The thirteen sections, in page order.</summary>
     private IEnumerable<ChartView> AllSections()
     {
         yield return Choropleth;

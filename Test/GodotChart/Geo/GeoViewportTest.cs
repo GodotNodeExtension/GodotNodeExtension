@@ -6,6 +6,7 @@ using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="GeoViewport"/>: the single-scale (zoom and centre) window a
@@ -25,9 +26,6 @@ public class GeoViewportTest
     /// <summary>Latitudes a projection round trip is sampled at.</summary>
     private static readonly double[] Latitudes = [-60.0, -12.5, 0.0, 23.4, 60.0];
 
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     // ── Scale ──────────────────────────────────────────────────────────────
 
@@ -366,6 +364,23 @@ public class GeoViewportTest
         AssertThat(viewport.WrapsX).IsFalse();
     }
 
+    [TestCase]
+    public void AWrappingFlagCannotBeEnabledOnAFrameThatDoesNotWrap()
+    {
+        var viewport = new GeoViewport(GeoFrames.CustomPlane(0.0, 0.0, 100.0, 100.0));
+        int changes = 0;
+        viewport.Changed += () => changes++;
+
+        viewport.SetWrapX(true);
+
+        AssertThat(viewport.WrapsX).IsFalse();
+        AssertThat(changes).IsEqual(0);
+        // A coordinate far outside the plane world is not folded back into it.
+        viewport.SetView(50.0, 50.0, 0.0);
+        var projected = viewport.Project(200.0, 50.0, Plot);
+        AssertThat(projected.X > Plot.X + Plot.Width).IsTrue();
+    }
+
     // ── Pan limits and notification ────────────────────────────────────────
 
     [TestCase]
@@ -386,6 +401,31 @@ public class GeoViewportTest
         viewport.SetCenter(-50.0, -50.0);
         Approx(viewport.CenterX, -50.0);
         Approx(viewport.CenterY, -50.0);
+    }
+
+    [TestCase]
+    public void PanBoundsAcrossTheAntimeridianDoNotJumpOnTheNextMove()
+    {
+        var viewport = new GeoViewport(GeoFrames.Wgs84());
+        viewport.SetPanBounds(new GeoBounds(170.0, -10.0, 190.0, 10.0));
+
+        viewport.SetCenter(189.0, 0.0);
+        Approx(viewport.CenterX, 189.0);
+
+        // Clamped at the unrolled east edge, still in the bounds' own range.
+        viewport.SetCenter(191.0, 0.0);
+        Approx(viewport.CenterX, 190.0);
+
+        // Moving west from inside the moved bounds stays near the same meridian.
+        viewport.SetCenter(188.0, 0.0);
+        Approx(viewport.CenterX, 188.0);
+
+        // A small pan must not jump to the other side of the antimeridian (the old clamp-then-wrap path
+        // turned 189 into -171 and the next move clamped that -171 to 170).
+        viewport.SetCenter(189.0, 0.0);
+        viewport.PanBy(new Vector2(2f, 0f));
+        AssertThat(viewport.CenterX > 180.0).IsTrue();
+        AssertThat(viewport.CenterX < 190.0).IsTrue();
     }
 
     [TestCase]

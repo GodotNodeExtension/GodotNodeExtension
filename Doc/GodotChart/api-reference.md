@@ -31,8 +31,8 @@ carry the field simply contributes no value for that channel.
 | `WindowSize` | `int` | `0` | Keep at most this many rows while streaming; `AddRow` drops the oldest past it (0 = unlimited) |
 | `XField` | `string` | `""` | Field mapped to the X channel (category); empty uses the kind default |
 | `YField` | `string` | `""` | Field mapped to the Y channel (value) |
-| `ColorField` | `string` | `""` | Field mapped to the colour channel (drives the legend); empty uses `series`, or the category for Pie / Donut / Funnel / Waffle. A field of colours (`Color` values or `"#rrggbb"` strings) is used as it is, and `constant:#ff8800` paints the whole chart in one colour |
-| `SizeField` | `string` | `""` | Field mapped to the size channel (bubble charts): the value maps `PointSizeMin`…`PointSizeMin + PointSizeRange` px over the column's data extent |
+| `ColorField` | `string` | `""` | Field mapped to the colour channel (drives the legend); an explicit name always wins, including for Timeline, Sankey, Chord, Box and Candlestick. Empty uses `series` when the rows carry it, otherwise the category for Pie / Donut / Funnel / Waffle, the Y field for GeoArea / GeoFlow, and no colour channel for the other kinds. A field of colours (`Color` values or `"#rrggbb"` strings) is used as it is, and `constant:#ff8800` paints the whole chart in one colour |
+| `SizeField` | `string` | `""` | Field mapped to the size channel: in bubble charts it maps `PointSizeMin`…`PointSizeMin + PointSizeRange` px over the column's data extent (GeoBubbleMark uses its own `MinRadius`…`MaxRadius` and still needs the field set); for the geographic value marks (GeoFieldFill / GeoContour / GeoHeatmap / GeoDotDensity / GeoHexbin) it is the value field, and an empty name defaults to `value` |
 | `ShapeField` | `string` | `""` | Field mapped to the shape channel (symbol per category) |
 | `OpacityField` | `string` | `""` | Field mapped to the opacity channel: the value maps `0`…`max` of the column onto `0`…`1` (clamped) |
 | `XAxisTitle` / `XAxisUnit` | `string` | `""` | X axis title / unit (the unit shows in the axis tooltip) |
@@ -47,7 +47,8 @@ carry the field simply contributes no value for that channel.
 | `XAxisLabelRotation` | `float` | `0` | Rotation of the X-axis tick labels in degrees; `0` keeps them horizontal (long category names show in full instead of every second one) |
 | `ZoomMode` | `ChartZoomMode` | `None` | Wheel zoom and drag pan (`ZoomX` / `PanX` / `X` / `Y` / `Both`); `None` leaves the wheel to the host |
 | `ZoomFactor` | `float` | `1.2` | Zoom per wheel notch |
-| `PanButton` | `MouseButton` | `Left` | Button that drags the window |
+| `PanButton` | `MouseButton` | `Left` | Button that drags the window (and the map, for a geographic chart) |
+| `GeoInteraction` | `ChartGeoInteraction` | `PanZoom` | Which pointer gestures navigate a chart whose marks are geographic: `None` / `Pan` / `Zoom` / `PanZoom`. Ctrl+wheel zooms, the `PanButton` drags the map, and a click without a drag still selects |
 | `ResetZoomOnDoubleClick` | `bool` | `true` | Double click resets the zoom |
 | `SectionLevels` | `Array[float]` | empty | Reference lines, see `SectionMark` |
 | `SectionBandFrom` / `SectionBandTo` | `float` | `0` | Ends of a reference band; equal values draw none |
@@ -59,7 +60,7 @@ carry the field simply contributes no value for that channel.
 | `DiagramMaxNodes` | `int` | `0` | Node budget for a treemap or sankey (`0` keeps the mark's own default); rows past it are not drawn and the mark warns |
 | `Title` | `string` | `""` | Chart title |
 | `ThemeKind` | `ChartThemeKind` | `Dark` | Built-in palette (`Dark` / `Light`) |
-| `ColorMapping` | `ColorMappingKind` | `Auto` | How the colour channel maps values: `Auto` (colours as they are, everything else categorical), `Category`, `Identity`, `Sequential`, `Diverging` |
+| `ColorMapping` | `ColorMappingKind` | `Auto` | How the colour channel maps values: `Auto` (colours as they are, everything else categorical), `Category`, `Identity`, `Sequential`, `Diverging`. `Sequential` maps a numeric column through `ChartTheme.SequentialGradient`; `Diverging` uses the fixed blue/white/red ramp of `DivergingColorScale` and does not read the theme gradient |
 | `XAxisRange` / `YAxisRange` | `Vector2` | `(0, 0)` | Pinned `(min, max)` domain of that axis; `(0, 0)` fits the data. Only a numeric axis is pinned - a category axis ignores it |
 | `YAxisAutoScaleMargin` | `float` | `0` | Fraction of the domain the auto-fit keeps as a margin, so small moves do not refit the axis (`0` refits whenever the data leaves the domain) |
 | `YAxisNiceDomain` | `bool` | `false` | Round the auto-fitted domain out to a `{1, 2, 5} x 10^n` step |
@@ -69,7 +70,7 @@ carry the field simply contributes no value for that channel.
 | `OpacityRange` | `Vector2` | `(0, 0)` | `(min, max)` opacity for the opacity channel; `(0, 0)` maps onto the full `0…1` |
 | `ShapeSymbols` | `Array<ShapeKind>` | empty | Symbols the shape channel cycles through; empty uses the default vocabulary |
 | `GroupedBars` | `bool` | `false` | Bar kinds: lay the series of one category side by side instead of overlapping them (ignored while the mark is stacked) |
-| `Stack` | `StackMode` | `None` | Bar and area kinds: `None` / `Stack` / `Normalize` |
+| `Stack` | `StackMode` | `None` | Bar and area kinds: `None` / `Stack` / `Normalize`; `Normalize` pins the Y axis to 0–1 and treats negative values as 0, while `Stack` keeps stacking them downward |
 | `Decimate` | `DecimateMode` | `Auto` | Point reduction for line and area kinds: `Auto` keeps the lowest and highest point of every pixel column, `On` reduces even when the series fits, `Off` draws every row |
 | `CustomTheme` | `ChartTheme?` | null | Theme resource (colours, line widths, sizes, font, palette); null uses the built-in palette of `ThemeKind`. The node only reads it, and follows its `changed` signal |
 | `LayeredRendering` | `bool` | `false` | Keep the non-interactive layer in an image and repaint only the overlay (hover/selection, crosshair, tooltip) while the pointer moves. Reaches the chart as `Chart.UseLayerCache` - see [Layered rendering](#layered-rendering) |
@@ -78,6 +79,13 @@ carry the field simply contributes no value for that channel.
 | `PlotAlignVertical` | `VerticalAlignment` | `Center` | Same, vertically |
 | `EditorPreview` | `bool` | `true` | Also draw the chart inside the editor (the node is a tool script) |
 | `IgnoreContentMinimumSize` | `bool` | `false` | Report the plot's own minimum size instead of the content's (title, legend, axis labels), so a page may squeeze the node |
+
+**Map gestures.** A geographic chart is navigated through `GeoInteraction` (default `PanZoom`), not through
+`ZoomMode`: Ctrl+wheel zooms around the pointer (a plain wheel stays unhandled so a hosting page can scroll), the
+`PanButton` (default `Left`) drags the map, and a click without a drag still reaches the normal click / selection
+path, so region selection, `OnClick` and legend clicks keep working. Double-click is not a map gesture: it keeps
+its Cartesian meaning (it resets the Cartesian zoom when `ZoomMode` is on and `ResetZoomOnDoubleClick` is true);
+what a map should show after a reset is the page's call, not the node's.
 
 ```csharp compile
 // The ChartView exports a page either writes in the scene or sets from code. Every one of them is shown on a
@@ -105,16 +113,20 @@ view.SectionDashed = false;             // solid instead of dashed
 ### Default Field Bindings
 
 `Kind` is always explicit - the node never infers it from the rows (see the `ChartKind` list below).
-These are the fields `ChartView` binds per kind; an explicit `XField` / `YField` / `ColorField` always wins.
+These are the fields `ChartView` binds per kind; an explicit `XField` / `YField` / `ColorField` always wins,
+including on Timeline, Sankey, Chord, Box and Candlestick.
 
 | Kind | Encodings |
 |------|-----------|
 | Heatmap | `X` ← `x`, `Y` ← `y`, `Color` ← `value` |
-| Timeline | `Y` ← `category`, `X` ← `value` (categories vertical, ranges horizontal) |
+| Timeline | `Y` ← `category`, `X` ← `value` (categories vertical, ranges horizontal); `Color` ← `series` when the rows carry it |
 | Milestone | `X` ← `time`, `Y` ← `lane`; `Color` ← `series` when the rows carry that field - no value channel is bound |
-| Sankey, Chord | `Y` ← `value`; the marks read `source` / `target` by name |
-| Box, Candlestick | `X` ← `category` only - the value domain comes from the mark's own fields (`min`…`max`, `open`…`close`), so encoding Y would drag the axis to zero |
-| Pie, Donut, Funnel, Waffle | `X` ← `category`, `Y` ← `value`; `Color` ← `category`, because one row *is* one slice / stage / cell and the category names it - one palette colour each, and the legend lists the categories |
+| Sankey, Chord | `Y` ← `value`; `Color` ← `series` when the rows carry it; the marks read `source` / `target` by name |
+| Box, Candlestick | `X` ← `category` only - the value domain comes from the mark's own fields (`min`…`max`, `open`…`close`), so encoding Y would drag the axis to zero; `Color` ← `series` when the rows carry it |
+| Pie, Donut, Funnel, Waffle | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry it, otherwise the X field (the category), because one row *is* one slice / stage / cell |
+| GeoArea, GeoFlow | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry it, otherwise the Y field |
+| GeoFieldFill, GeoContour, GeoHeatmap, GeoDotDensity, GeoHexbin | `X` ← `category`, `Y` ← `value`, `Size` ← `value`; `Color` ← `series` when the rows carry it |
+| GeoBubble | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry it; `Size` is not bound - set `SizeField` explicitly |
 | Every other kind | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry that field |
 
 `SizeField`, `OpacityField` and `ShapeField` are encoded only when the rows actually carry the field. A second
@@ -147,7 +159,8 @@ value axis (`Channel.Y2`) is not part of the node: build it with the `Chart` API
 
 `Bar`, `Line`, `Area`, `Scatter`, `RangeArea`, `Pie`, `Donut`, `Radar`, `Violin`, `Box`,
 `Candlestick`, `Heatmap`, `Treemap`, `Sunburst`, `Sankey`, `Chord`, `Gauge`, `Funnel`, `Waffle`,
-`Timeline`, `Lollipop`, `Milestone`.
+`Timeline`, `Lollipop`, `Milestone`, `GeoArea`, `GeoBubble`, `GeoFlow`, `GeoPath`, `GeoHexbin`,
+`GeoFieldFill`, `GeoContour`, `GeoGraph`, `GeoHeatmap`, `GeoDotDensity`.
 
 ### ChartThemeKind (Enum)
 
@@ -156,7 +169,15 @@ value axis (`Channel.Y2`) is not part of the node: build it with the `Chart` API
 ### ColorMappingKind (Enum)
 
 `Auto`, `Category`, `Identity`, `Sequential`, `Diverging` - how the colour channel turns values into
-colours (see `ChartView.ColorMapping`; the mapping is configured per view, not per mark).
+colours (see `ChartView.ColorMapping`; the mapping is configured per view, not per mark). `Sequential` reads
+the theme's `SequentialGradient`; `Diverging` uses the built-in `DivergingColorScale` ramp (blue / white / red)
+and does not read the theme gradient.
+
+### ChartGeoInteraction (Enum)
+
+Flags enum for the map gestures of a `ChartView` whose marks are geographic (see `ChartView.GeoInteraction`):
+`None`, `Pan`, `Zoom`, `PanZoom` (the default). Ctrl+wheel zooms around the pointer, the `PanButton` (default
+`Left`) drags the map, and a click without a drag still selects.
 
 ---
 ### SectionMark (Mark)
@@ -288,7 +309,7 @@ it was. Where the chart ends as a whole is `DrawnBounds`, which follows the deco
 
 | Property / Method | Type | Description |
 |-------------------|------|-------------|
-| `GetSeriesInfo()` | IReadOnlyList<(string, Color)> | All series with colors |
+| `GetSeriesInfo()` | IReadOnlyList<(string, Color)> | Categorical series (from an `ICategoricalColorScale`) with their colours; empty when the colour scale is continuous |
 | `GetRenderDataSnapshot()` | IReadOnlyList\<DataRow\> | Render data snapshot |
 | `CurrentFocusedSeries` | string? | Currently focused series |
 | `CurrentSelectedRowIndex` | int | Selected row index |
@@ -799,7 +820,7 @@ public abstract class Mark
 | `Encode(Channel, object)` | Mark | Mark-level constant encode (e.g. one fixed colour for this mark) |
 | `HitTest(MarkContext, Vector2)` | HitResult? | Hit test one element |
 | `ContributeScales(...)` | void | Let the mark widen the chart's scales |
-| `InteractionStateInOverlay` | bool | True when the mark paints its interaction-state visuals on the overlay pass instead of in `Render` (virtual, default false). The marks that answer true are `LineMark`, `PointMark`, `IntervalMark` (stacked included: the overlay walks the same accumulation), `BoxMark`, `CandlestickMark`, `HeatmapMark`, `LollipopMark`, `MilestoneMark`, `TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark: it has no interaction state of its own, so its overlay is empty by design). The marks that answer false on purpose - `RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark` and `SunburstMark` - carry the reason on their own declaration: their hover look is the element's own translucent fill, or geometry the overlay cannot reproduce without erasing something the cached layer holds. A chart whose marks all answer true can keep its data layer in an image (`Chart.UseLayerCache`) |
+| `InteractionStateInOverlay` | bool | True when the mark paints its interaction-state visuals on the overlay pass instead of in `Render` (virtual, default false). The marks that answer true are `LineMark`, `PointMark`, `IntervalMark` (stacked included: the overlay walks the same accumulation), `BoxMark`, `CandlestickMark`, `HeatmapMark`, `LollipopMark`, `MilestoneMark`, `TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark: it has no interaction state of its own, so its overlay is empty by design). The built-in marks that answer false are `RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark`, `SunburstMark` and every geographic mark: `GeoAreaMark`, `GeoBubbleMark`, `GeoContourMark`, `GeoFieldFillMark`, `GeoFlowMark`, `GeoHexbinMark` and `GeoPathMark` answer false explicitly, while `GeoDotDensityMark`, `GeoGraphMark`, `GeoFieldBandMark` and `GeoHeatmapMark` (through `GeoFieldFillMark`) inherit the base default. The Cartesian marks carry the reason on their own declaration: their hover look is the element's own translucent fill, or geometry the overlay cannot reproduce without erasing something the cached layer holds; the geographic marks paint their hover look in the data layer. A chart whose marks all answer true can keep its data layer in an image (`Chart.UseLayerCache`); a chart containing any geographic mark therefore renders single-pass |
 | `PreferredAspectRatio` | float? | Shape this mark's content wants, as width / height (virtual, default null = fill the plot area). The polar marks (`PieMark`, `RadarMark`, `GaugeMark`, `ChordMark`, `SunburstMark`) ask for a square, and the chart honours it while every mark agrees - see `Chart.PlotAspectRatio` |
 | `RenderOverlay(MarkContext ctx)` | void | Paint the mark's hover/selection visuals for a frame whose data layer is cached (virtual, default: nothing). Runs next to the crosshair, after the cached layer, under the plot clip; `MarkContext.StateInOverlay` tells the two halves of the split which one paints the state |
 | `Render(MarkContext ctx)` | void | The only abstract member: a mark paints its elements here. The context carries the canvas, the plot area, the projection that maps a normalized coordinate to that plot area (`Mapper`), the map viewport when the chart has a geographic layer (`GeoViewport`), the resolved scales / encodes / data, the per-frame `Animation` and the interaction state (hovered / selected row, `StateInOverlay`) |
@@ -863,8 +884,17 @@ two properties work for every built-in mark.
 
 ## All Mark Subclasses
 
-The 30 subclasses that back a `ChartKind`. The annotation mark `SectionMark` - reference lines and a
-band, backing no kind - is documented with the `ChartView` `Section*` exports it is configured through.
+All 32 non-abstract `Mark` subclasses. The 30 kind-bearing classes cover the 32 `ChartKind` values: the 20
+Cartesian / polar / hierarchical / flow / special classes below (where `Line` and `Area` share `LineMark` and
+`Pie` and `Donut` share `PieMark`) plus the 10 geographic marks in the next block. The other two back no kind:
+the annotation mark `SectionMark` - reference lines and a band - is documented with the `ChartView` `Section*`
+exports it is configured through, and `GeoFieldBandMark` (classed field bands) is listed with the field marks
+below.
+
+The shared base `GeoFieldMark` of the field marks declares `Field` (`IScalarField?`, null), `FieldRadius`
+(`double`, 0), `Bandwidth` (`double`, 0), `Accumulate` (`bool`, false) and `Resolution` (`int`, 128), and sets
+`RequiresContinuousSpace` to true. Every geographic mark answers false for `InteractionStateInOverlay` (some
+explicitly, the rest by inheritance), so a chart containing any geographic mark never uses the layer cache.
 
 ### IntervalMark
 
@@ -894,6 +924,8 @@ auto-fitted as a linear scale and nothing is drawn. See [Chart Types](chart-type
 | `AreaOpacity` | float | 0.15 |
 | `Stack` | StackMode | None |
 | `Step` | StepMode | None |
+| `Decimate` | DecimateMode | Auto |
+| `DecimatePointsPerPixel` | float | 2 |
 | `YChannel` | Channel | Y |
 
 **Data:** one row = one vertex; every row of a `Color` group joins into one line. `X` and `Y` are required
@@ -1092,7 +1124,7 @@ See [Chart Types](chart-types.md#treemap--treemapmark).
 | Property | Type | Default |
 |----------|------|---------|
 | `ParentField` | string | "parent" |
-| `RadiusFactor` | float | 0.9 |
+| `RadiusFactor` | float | 0.85 |
 | `InnerRadiusRatio` | float | 0.15 |
 | `RingGap` | float | 2 |
 | `ArcGap` | float | 0.02 |
@@ -1217,6 +1249,189 @@ dropped) and the `TotalCells` cells (100 by default) are shared out by the large
 colour, so the split is invisible). The mark declares itself axis-free (`UsesAxes`), so a waffle-only chart draws no axes and no
 grid. See [Chart Types](chart-types.md#waffle--wafflemark).
 
+### GeoAreaMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `NoDataColor` | Color | (0.45, 0.47, 0.5, 0.35) |
+| `OutlineColor` | Color | (0.55, 0.58, 0.62) |
+| `Shade` | bool | true |
+| `StrokeWidth` | float | 1 |
+
+**Data:** one row = one region: `RowField` joins the row to a feature through `FeatureKey`, and the row's `Y`
+value (bound to `Color` by `ChartView`) fills it while `Shade` is true. `Shade = false` draws outlines only and
+does not hide the legend by itself - a bound `Color` channel keeps the legend, so set `Legend = None` or leave
+`Color` unbound to remove it. A missing join is drawn in `NoDataColor`; `Missing` decides how it is reported.
+`Source` is `Feature`; `InteractionStateInOverlay` is false.
+
+### GeoBubbleMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `MinRadius` | float | 7 |
+| `MaxRadius` | float | 26 |
+| `StrokeWidth` | float | 1 |
+| `BubbleColor` | Color | (0.29, 0.56, 0.89, 0.85) |
+
+**Data:** one row = one bubble at the coordinate its `X` / `Y` fields carry; `Size` (from `SizeField`, which the
+node does not bind for this kind) maps to a radius between `MinRadius` and `MaxRadius`, and `Color` fills it
+(`BubbleColor` is the fallback). A row whose coordinate is missing or non-numeric is skipped. `Source` is
+`Points`; `InteractionStateInOverlay` is false.
+
+### GeoFlowMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `SourceLonField` | string | "start_lon" |
+| `SourceLatField` | string | "start_lat" |
+| `TargetLonField` | string | "end_lon" |
+| `TargetLatField` | string | "end_lat" |
+| `MinWidth` | float | 2 |
+| `MaxWidth` | float | 12 |
+| `Curvature` | float | 0.2 |
+| `FlowColor` | Color | (0.42, 0.55, 0.85, 0.6) |
+| `HitTolerance` | float | 4 |
+| `ShowArrowHead` | bool | true |
+| `ArrowHeadScale` | float | 3 |
+
+**Data:** one row = one curve from the coordinate its four end fields name; `Size` maps to a width between
+`MinWidth` and `MaxWidth`, `Color` colours the curve (`FlowColor` is the fallback), and `Curvature` bends it away
+from the straight line. A row with a missing or non-numeric end is skipped. `Source` is `Points`;
+`InteractionStateInOverlay` is false.
+
+### GeoPathMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `MinWidth` | float | 1.5 |
+| `MaxWidth` | float | 6 |
+| `LineColor` | Color | (0.55, 0.62, 0.72) |
+| `HitTolerance` | float | 4 |
+
+**Data:** one row = one line of the `LineString` parts in `Features`, joined through `RowField` / `FeatureKey`.
+`Color` colours the line (`LineColor` is the fallback) and `Size` widens it between `MinWidth` and `MaxWidth`;
+without a bound `Color` it is the geometry layer (lines only, no fill). `Source` is `Feature`;
+`InteractionStateInOverlay` is false.
+
+### GeoHexbinMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Radius` | float | 0 |
+| `Aggregate` | GeoHexbinAggregate | Count |
+| `StrokeWidth` | float | 1 |
+| `FallbackColor` | Color | (0.35, 0.55, 0.85, 0.75) |
+
+`GeoHexbinAggregate` values: `Count` (the rows in the cell), `Sum` (the sum of their `Size` values) and `Mean`
+(the mean of their `Size` values). **Data:** one row = one point (`X` longitude, `Y` latitude, `Size` value);
+`Radius` 0 sizes the cells from the view, a fraction of the world's width fixes them, and the grid is built in
+the projected world so the cells stay regular on screen. `Source` is `Points`; `InteractionStateInOverlay` is
+false.
+
+### GeoFieldFillMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `FillColor` | Color | (0.35, 0.55, 0.85, 0.7) |
+| `Opacity` | float | 1 |
+| `SamplesPerPixel` | double | 0.5 |
+| `ResolutionStep` | int | 128 |
+| `MaxPixels` | int | 1024 |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+| `Rasterizer` | GodotFieldRasterizer? | null |
+
+Inherits the `GeoFieldMark` properties above and paints the field as a continuous ramp: hand it a `Field` or let
+it build one from the rows (`X` / `Y` coordinates, `Size` value; `Accumulate` reads it as an interpolated field
+or a summed density). `ClipFeatures` confines the painting to a geometry, `Rasterizer` lets a
+`GodotFieldRasterizer` paint it instead. **Data:** one row = one sample. `Source` is `Points`;
+`InteractionStateInOverlay` is false.
+
+### GeoHeatmapMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Threshold` | double | 0 |
+
+A `GeoFieldFillMark` whose `Accumulate` starts as true (the rows are summed through a kernel; the default
+bandwidth is a sixth of the samples' spread) and inherits its properties. **Data:** one row = one point weighted
+by `Size`; `Threshold` is the fraction of the field's peak below which nothing is painted (`0` paints the whole
+field), while the hit test still reports the density of an unpainted place. `Source` is `Points`;
+`InteractionStateInOverlay` is false through `GeoFieldFillMark`.
+
+### GeoContourMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Levels` | IReadOnlyList<double> | empty |
+| `LineWidth` | float | 1.5 |
+| `LineColor` | Color | (0.92, 0.94, 0.98, 0.9) |
+| `HitTolerance` | float | 4 |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+
+Inherits the `GeoFieldMark` properties above. **Data:** one row = one sample of the field; `Levels` lists the
+values to trace (empty derives five evenly spaced levels), `ClipFeatures` confines the lines, and the colour of a
+level comes from the colour scale when it can map one. `Source` is `Points`; `InteractionStateInOverlay` is false.
+
+### GeoFieldBandMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Breaks` | IReadOnlyList<double> | empty |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+| `FallbackColor` | Color | (0.35, 0.55, 0.85) |
+| `Opacity` | float | 1 |
+
+Inherits the `GeoFieldMark` properties above. A mark that backs no `ChartKind`: it fills the field in classes
+as vector geometry, one band per break (empty derives five breaks, i.e. six classes), and clips the bands to
+`ClipFeatures`. **Data:** one row = one sample of the field. `Source` is `Points`;
+`InteractionStateInOverlay` is false by inheritance.
+
+### GeoGraphMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Graph` | GeoGraph | empty |
+| `NodeRadius` | float | 3 |
+| `NodeColor` | Color | (0.86, 0.89, 0.95) |
+| `EdgeWidth` | float | 1.2 |
+| `EdgeColor` | Color | (0.55, 0.62, 0.72, 0.6) |
+| `ShowArrowHead` | bool | true |
+| `ArrowHeadScale` | float | 8 |
+
+**Data:** a `GeoGraph` of nodes and edges drawn in the frame's own units - a geometry layer that answers no
+pointer. `ShowArrowHead` draws a head at the target of a directed edge. `Source` is `Graph`;
+`InteractionStateInOverlay` is false by inheritance.
+
+### GeoDotDensityMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `Unit` | double | 1.0 |
+| `DotRadius` | float | 2.5 |
+| `DotColor` | Color | (0.30, 0.52, 0.90, 0.85) |
+| `Seed` | int | 0 |
+| `MaxDots` | int | 20000 |
+
+**Data:** one row = one region joined through `RowField` / `FeatureKey`; the row's `Size` value (the node
+defaults `Size` to `value`) is drawn as `value / Unit` dots inside the region, with `Seed` making the
+placement reproducible and `MaxDots` capping the total. `Source` is `Feature`; `InteractionStateInOverlay` is
+false by inheritance.
+
 ---
 
 ## Scale Interface & Implementations
@@ -1307,7 +1522,7 @@ public class IdentityColorScale : IColorScale
 ### SequentialColorScale
 
 ```csharp
-public class SequentialColorScale : IColorScale
+public class SequentialColorScale : IContinuousColorScale
 {
     public double Min { get; }
     public double Max { get; }
@@ -1323,7 +1538,7 @@ example all-zero data) maps every value to its neutral `MidColor`.
 ### DivergingColorScale
 
 ```csharp
-public class DivergingColorScale : IColorScale
+public class DivergingColorScale : IContinuousColorScale
 {
     public DivergingColorScale();
     public DivergingColorScale(double min, double max);
@@ -1337,6 +1552,10 @@ public class DivergingColorScale : IColorScale
     public Color MapColor(object value);
 }
 ```
+
+The three colours are fixed (blue / near-white / red), and the ramp is independent of
+`ChartTheme.SequentialGradient`; that theme array is what `ColorMapping.Sequential` puts on its
+`SequentialColorScale`.
 
 ### ClassColorScale
 
@@ -1514,6 +1733,10 @@ public enum StackMode
     Normalize,  // Percentage normalization
 }
 ```
+
+`Stack` adds signed values, so negative values stack downward. `Normalize` pins the Y axis to 0–1 and treats
+negative or non-positive values as 0; a category whose visible total is <= 0 is drawn as zero and reported
+with a warning.
 
 ---
 
@@ -1801,7 +2024,7 @@ public partial class ChartTheme : Resource
     public static Color[] DefaultPalette { get; }
     public static Color[] DefaultSequentialGradient { get; }
 
-    // 107 [Export] properties organized in 25 groups:
+    // 108 [Export] properties organized in 25 groups:
     // Color Palette, Chart Frame, Layout, Typography,
     // Mark Defaults, Selection & Hover, Polar / Segment,
     // Tooltip, Crosshair, Legend, Line Mark, Point Mark,

@@ -15,8 +15,8 @@ using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 /// <summary>
 /// Behaviour specification for <see cref="PieMark"/>: the start angle, the donut inner radius, the
 /// outer radius factor, the centre text and slice labels, hover explode, hit testing around the
-/// donut hole, hit testing that follows the drawn radius and the entry animation, the all-zero case,
-/// and hot-path allocation.
+/// donut hole, hit testing that follows the drawn radius, the hover explode offset and the entry
+/// animation, the all-zero case, and hot-path allocation.
 /// </summary>
 [TestSuite]
 [RequireGodotRuntime]
@@ -42,7 +42,7 @@ public class PieMarkTest
             TestContexts.Mark(canvas, TwoSlices(), TestContexts.XyEncodes("cat", "value"), new ScaleSet()));
 
         AssertThat(canvas.Arcs.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Arcs[0].Start, 0f)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs[0].Start, 0f, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -54,7 +54,7 @@ public class PieMarkTest
 
         // Each slice becomes an outer arc + an inner arc.
         AssertThat(canvas.Arcs.Count).IsEqual(4);
-        AssertThat(Approx(canvas.Arcs[1].Radius, canvas.Arcs[0].Radius * 0.5f)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs[1].Radius, canvas.Arcs[0].Radius * 0.5f, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -65,7 +65,7 @@ public class PieMarkTest
             TestContexts.Mark(canvas, TwoSlices(), TestContexts.XyEncodes("cat", "value"), new ScaleSet()));
 
         // min(400,300)/2 * 0.5 = 75
-        AssertThat(Approx(canvas.Arcs[0].Radius, 75f)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs[0].Radius, 75f, 1e-3f)).IsTrue();
     }
 
     // ── Centre text & slice labels ───────────────────────────────────────────
@@ -137,6 +137,52 @@ public class PieMarkTest
         // The first slice's mid-angle is 0 rad, so the explode offset pushes the arc centre right of
         // the plot centre (200).
         AssertThat(canvas.Arcs[0].Cx > 200f).IsTrue();
+    }
+
+    [TestCase]
+    public void PieHitTestFollowsTheHoveredSliceToItsExplodedOuterEdge()
+    {
+        // Hover moves the drawn wedge outward; HitTest used to keep measuring the un-moved geometry, so
+        // the outer edge of the slice under the pointer stopped being hit and the hover flickered off.
+        // A Chart click goes through this same HitTest, so the click on that edge was lost too.
+        var mark = new PieMark { ShowLabel = false, ExplodeRatio = 0.2f };
+        var canvas = new FakeCanvas2D();
+        var ctx = TestContexts.Mark(canvas, TwoSlices(), TestContexts.XyEncodes("cat", "value"),
+            new ScaleSet(), hoveredRowIndex: 0);
+        mark.Render(ctx);
+
+        var arc = canvas.Arcs[0];
+        float mid = (arc.Start + arc.End) / 2f;
+        var outerEdge = new Vector2(arc.Cx + MathF.Cos(mid) * arc.Radius * 0.99f,
+                                    arc.Cy + MathF.Sin(mid) * arc.Radius * 0.99f);
+
+        // The point lies outside the un-exploded circle, where the old hit test returned null.
+        AssertThat((outerEdge - new Vector2(200f, 150f)).Length() > arc.Radius).IsTrue();
+
+        var hit = mark.HitTest(ctx, outerEdge);
+        AssertThat(hit is not null).IsTrue();
+        AssertThat(hit!.RowIndex).IsEqual(0);
+    }
+
+    [TestCase]
+    public void PieHitTestAcceptsTheOriginalWedgeOfTheHoveredSlice()
+    {
+        // The exploded wedge leaves the original outline behind; a pointer parked on the un-exploded
+        // outer edge of the hovered slice must still resolve to that slice, otherwise the hover toggles
+        // off the moment the slice starts moving and never comes back.
+        var mark = new PieMark { ShowLabel = false, ExplodeRatio = 0.3f };
+        var ctx = TestContexts.Mark(
+            new FakeCanvas2D(), TwoSlices(), TestContexts.XyEncodes("cat", "value"), new ScaleSet(),
+            hoveredRowIndex: 0);
+
+        float radius = mark.RadiusFactor * MathF.Min(400f, 300f) / 2f;
+        float angle = mark.StartAngle + 0.05f;
+        var outerEdge = new Vector2(200f + MathF.Cos(angle) * radius * 0.99f,
+                                    150f + MathF.Sin(angle) * radius * 0.99f);
+
+        var hit = mark.HitTest(ctx, outerEdge);
+        AssertThat(hit is not null).IsTrue();
+        AssertThat(hit!.RowIndex).IsEqual(0);
     }
 
     [TestCase]

@@ -3,6 +3,7 @@ namespace GodotNodeExtension.Tests.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using System.Collections.Generic;
+using System.Linq;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
@@ -166,6 +167,36 @@ public class GeoDotDensityMarkTest
         var canvas = Draw(new GeoDotDensityMark { Features = Cells(), Unit = 0.0 });
 
         AssertThat(canvas.Circles.Count).IsEqual(0);
+    }
+
+    /// <summary>
+    /// The dot colour and radius are read while drawing rather than baked into the cached dots, so changing
+    /// them after a render has to reach the next frame without rebuilding the placement.
+    /// </summary>
+    [TestCase]
+    public void ChangingTheDotStyleRedrawsTheDots()
+    {
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoDotDensityMark
+        {
+            Features = Cells(),
+            Unit = 1.0,
+            DotColor = Colors.Blue,
+            DotRadius = 1f,
+        };
+        using var chart = ChartWith(canvas, mark, Rows());
+        chart.Render();
+        AssertThat(canvas.Circles.Count).IsEqual(14);
+        AssertThat(canvas.Circles.All(circle => circle.Radius == 1f)).IsTrue();
+
+        int fillsBefore = canvas.FillColors.Count;
+        mark.DotColor = Colors.Red;
+        mark.DotRadius = 4f;
+        chart.Render();
+
+        AssertThat(canvas.Circles.Count).IsEqual(28);
+        AssertThat(canvas.Circles.Skip(14).All(circle => circle.Radius == 4f)).IsTrue();
+        AssertThat(canvas.FillColors.Skip(fillsBefore).Any(color => color == Colors.Red)).IsTrue();
     }
 
     [TestCase]

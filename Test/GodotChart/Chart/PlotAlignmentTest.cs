@@ -10,6 +10,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// The shape and the placement of the box the content is laid out in:
@@ -56,25 +57,22 @@ public class PlotAlignmentTest
         return chart.CurrentPlotArea!.Value;
     }
 
-    /// <summary>Floating point comparison: the rectangles come out of measured layout numbers.</summary>
-    private static void Approx(float actual, float expected)
-        => AssertThat(MathF.Abs(actual - expected) <= 0.01f).IsTrue();
 
     /// <summary>The four numbers of a rectangle, compared with the shared tolerance.</summary>
     private static void ApproxRect(Rect2 rect, float x, float y, float width, float height)
     {
-        Approx(rect.Position.X, x);
-        Approx(rect.Position.Y, y);
-        Approx(rect.Size.X, width);
-        Approx(rect.Size.Y, height);
+        Approx(rect.Position.X, x, 0.01f);
+        Approx(rect.Position.Y, y, 0.01f);
+        Approx(rect.Size.X, width, 0.01f);
+        Approx(rect.Size.Y, height, 0.01f);
     }
 
     private static void ApproxArea(PlotArea area, float x, float y, float width, float height)
     {
-        Approx(area.X, x);
-        Approx(area.Y, y);
-        Approx(area.Width, width);
-        Approx(area.Height, height);
+        Approx(area.X, x, 0.01f);
+        Approx(area.Y, y, 0.01f);
+        Approx(area.Width, width, 0.01f);
+        Approx(area.Height, height, 0.01f);
     }
 
     // ── Nothing shapes the content ──────────────────────────────────────────
@@ -219,9 +217,9 @@ public class PlotAlignmentTest
             chart.Render();
 
             var plot = Plot(chart);
-            Approx(plot.X, expectedX);
-            Approx(plot.Width, 240f);
-            Approx(plot.Y, 20f);
+            Approx(plot.X, expectedX, 0.01f);
+            Approx(plot.Width, 240f, 0.01f);
+            Approx(plot.Y, 20f, 0.01f);
         }
     }
 
@@ -253,9 +251,9 @@ public class PlotAlignmentTest
             chart.Render();
 
             var plot = Plot(chart);
-            Approx(plot.Y, expectedY);
-            Approx(plot.Height, 230f);
-            Approx(plot.X, 50f + (230f - 230f) / 2f);
+            Approx(plot.Y, expectedY, 0.01f);
+            Approx(plot.Height, 230f, 0.01f);
+            Approx(plot.X, 50f + (230f - 230f) / 2f, 0.01f);
         }
     }
 
@@ -325,8 +323,8 @@ public class PlotAlignmentTest
         titled.Render();
 
         var titledBounds = titled.DrawnBounds!.Value;
-        Approx(titledBounds.Position.Y, 0f);
-        Approx(titledBounds.Size.Y, Plot(titled).Height + ChartDefaults.PaddingTop + ChartTheme.Dark().TitleReservedHeight);
+        Approx(titledBounds.Position.Y, 0f, 0.01f);
+        Approx(titledBounds.Size.Y, Plot(titled).Height + ChartDefaults.PaddingTop + ChartTheme.Dark().TitleReservedHeight, 0.01f);
 
         // ... and a bottom legend a band below, so the box grows in height while the content box shrinks.
         var withLegend = new Chart(new FakeCanvas2D()) { Width = 400f, Height = 300f, AutoPadding = false };
@@ -367,10 +365,49 @@ public class PlotAlignmentTest
         var bars = Build(new FakeCanvas2D(), new IntervalMark(), 400f, 300f);
         var barPlot = Plot(bars);
         var barBounds = bars.DrawnBounds!.Value;
-        Approx(barBounds.Position.X, 0f);                     // the Y label column reaches the node's left edge
-        Approx(barBounds.Position.Y, barPlot.Y);              // the top padding stays empty: there is no title
+        Approx(barBounds.Position.X, 0f, 0.01f);                     // the Y label column reaches the node's left edge
+        Approx(barBounds.Position.Y, barPlot.Y, 0.01f);              // the top padding stays empty: there is no title
         AssertThat(barBounds.Size.X >= barPlot.Width + barPlot.X).IsTrue();
         AssertThat(barBounds.Size.Y > barPlot.Height).IsTrue();
+    }
+
+    /// <summary>
+    /// A continuous or classed legend has no swatch items; its geometry is the ramp bar. <see cref="Chart.DrawnBounds"/>
+    /// has to cover that bar just as it covers the item rectangles of a categorical legend.
+    /// </summary>
+    [TestCase]
+    public void DrawnBoundsIncludesAContinuousLegendBar()
+    {
+        foreach (var position in new[] { LegendPosition.Top, LegendPosition.Right })
+        {
+            var canvas = new FakeCanvas2D();
+            var chart = new Chart(canvas) { Width = 400f, Height = 300f, AutoPadding = false };
+            chart.Data(
+            [
+                TestContexts.Row(("cat", "A"), ("value", 10.0), ("heat", 0.2)),
+                TestContexts.Row(("cat", "B"), ("value", 20.0), ("heat", 0.8)),
+            ]);
+            chart.Mark(new IntervalMark());
+            chart.Encode(Channel.X, "cat");
+            chart.Encode(Channel.Y, "value");
+            chart.Encode(Channel.Color, "heat");
+            chart.Scale(Channel.Color, new SequentialColorScale(0, 1));
+            chart.Legend(new LegendConfig { Position = position });
+
+            LegendLayout? layout = null;
+            chart.LegendRenderer = context => layout = context.LegendLayout;
+            chart.Render();
+
+            AssertThat(layout is not null).IsTrue();
+            AssertThat(layout!.Value.Items.Count).IsEqual(0);
+            AssertThat(layout.Value.RampBar is not null).IsTrue();
+            var bar = layout.Value.RampBar!.Value;
+            var bounds = chart.DrawnBounds!.Value;
+            AssertThat(bounds.Position.X <= bar.Position.X + 0.01f).IsTrue();
+            AssertThat(bounds.Position.Y <= bar.Position.Y + 0.01f).IsTrue();
+            AssertThat(bounds.Position.X + bounds.Size.X >= bar.Position.X + bar.Size.X - 0.01f).IsTrue();
+            AssertThat(bounds.Position.Y + bounds.Size.Y >= bar.Position.Y + bar.Size.Y - 0.01f).IsTrue();
+        }
     }
 
     /// <summary>Before the first frame there is nothing to report.</summary>
@@ -433,7 +470,7 @@ public class PlotAlignmentTest
         var plot = Plot(chart);
         AssertThat(context.Plot.Width).IsEqual(plot.Width);
         AssertThat(context.FullPlot.Width > context.Plot.Width + 1f).IsTrue();
-        Approx(context.FullPlot.Height, context.Plot.Height);
+        Approx(context.FullPlot.Height, context.Plot.Height, 0.01f);
 
         // The whole-chart rectangle and the legend geometry come with the context.
         AssertThat(context.DrawnBounds is not null).IsTrue();
@@ -479,10 +516,10 @@ public class PlotAlignmentTest
             PumpFrame(view);
             var second = view.Chart!.CurrentPlotArea!.Value;
 
-            Approx(second.X, first.X);
-            Approx(second.Y, first.Y);
-            Approx(second.Width, first.Width);
-            Approx(second.Height, first.Height);
+            Approx(second.X, first.X, 0.01f);
+            Approx(second.Y, first.Y, 0.01f);
+            Approx(second.Width, first.Width, 0.01f);
+            Approx(second.Height, first.Height, 0.01f);
         }
         finally
         {
@@ -527,7 +564,7 @@ public class PlotAlignmentTest
             // The default (0) lets the pie ask for a square.
             AssertThat(view.Chart is not null).IsTrue();
             var plot = view.Chart!.CurrentPlotArea!.Value;
-            Approx(plot.Width, plot.Height);
+            Approx(plot.Width, plot.Height, 0.01f);
 
             // A negative ratio is the explicit "fill the plot area".
             view.PlotAspectRatio = -1f;
@@ -540,8 +577,8 @@ public class PlotAlignmentTest
             view.PlotAlignHorizontal = HorizontalAlignment.Left;
             PumpFrame(view);
             var shaped = view.Chart!.CurrentPlotArea!.Value;
-            Approx(shaped.Width, shaped.Height * 2f);
-            Approx(shaped.X, 50f);
+            Approx(shaped.Width, shaped.Height * 2f, 0.01f);
+            Approx(shaped.X, 50f, 0.01f);
         }
         finally
         {

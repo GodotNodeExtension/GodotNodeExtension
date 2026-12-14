@@ -354,33 +354,7 @@ public class GeoFieldFillMark : GeoFieldMark
     {
         IColorScale? scale = ctx.Scales.TryGet(Channel.Color) is IColorScale candidate
             && candidate is not ICategoricalColorScale ? candidate : null;
-        return HashCode.Combine(ColourScaleSignature(scale), FillColor, Resolution);
-    }
-
-    /// <summary>Identity of a continuous colour scale's state, including the stops of the built-in ramps.</summary>
-    private static int ColourScaleSignature(IColorScale? scale) => scale switch
-    {
-        null => 0,
-        IClassedColorScale classed => HashCode.Combine(classed.Min, classed.Max,
-            SequenceHash(classed.Breaks), SequenceHash(classed.Colours)),
-        SequentialColorScale sequential => HashCode.Combine(sequential.Min, sequential.Max,
-            SequenceHash(sequential.Gradient)),
-        DivergingColorScale diverging => HashCode.Combine(diverging.Min, diverging.Max,
-            diverging.MidPoint, diverging.Symmetric, diverging.NegativeColor, diverging.MidColor,
-            diverging.PositiveColor),
-        IContinuousColorScale continuous => HashCode.Combine(continuous.Min, continuous.Max,
-            scale.GetType().GetHashCode()),
-        _ => scale.GetHashCode(),
-    };
-
-    /// <summary>Order-sensitive hash of a colour, break or gradient list.</summary>
-    private static int SequenceHash<T>(IReadOnlyList<T>? values)
-    {
-        if (values is null) return 0;
-
-        var hash = new HashCode();
-        foreach (T value in values) hash.Add(value);
-        return hash.ToHashCode();
+        return HashCode.Combine(GeoColorSignature.Of(scale), FillColor, Resolution);
     }
 
     /// <inheritdoc />
@@ -424,6 +398,16 @@ public class GeoFieldFillMark : GeoFieldMark
 
         var field = ResolveField(ctx);
         var (x, y) = viewport.Unproject(screenPos, ctx.Plot);
+        // A field is only defined inside its domain: a point outside it is empty plot, not a value. (A scatter
+        // field read without Accumulate falls back to the nearest sample outside its reach, so TrySample alone
+        // would answer for the whole plot.)
+        var domain = field.Domain;
+        if (!(domain.Size.X > 0f) || !(domain.Size.Y > 0f)) return null;
+        if (x < domain.Position.X || x > domain.Position.X + domain.Size.X
+            || y < domain.Position.Y || y > domain.Position.Y + domain.Size.Y)
+            return null;
+        // The field is painted only where the clip geometry covers it, so the pointer only hits there too.
+        if (ClipFeatures.Count > 0 && !GeoPaths.Contains(ClipFeatures, x, y)) return null;
         if (!field.TrySample(x, y, out double value)) return null;
 
         return new HitResult

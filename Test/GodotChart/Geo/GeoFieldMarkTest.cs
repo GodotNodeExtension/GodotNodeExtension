@@ -6,6 +6,7 @@ using Godot;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Canvas;
+using GodotNodeExtension.Tests.Support;
 using Support;
 using static GdUnit4.Assertions;
 
@@ -358,6 +359,162 @@ public class GeoFieldMarkTest
         int secondWidth = canvas.LoadedImageSizes[1].Width;
         AssertThat(AlphaAt(canvas.LoadedImages[1], secondWidth, 0, 0)).IsEqual((byte)0);
         AssertThat(AlphaAt(canvas.LoadedImages[1], secondWidth, secondWidth - 1, 0)).IsEqual((byte)255);
+    }
+
+    /// <summary>
+    /// The contour segments are extracted through the clip geometry, so replacing that geometry has to drop the
+    /// cached segments: otherwise the new clip's contour is the old one, and its hit test stays where the old
+    /// line was.
+    /// </summary>
+    [TestCase]
+    public void ReplacingTheContourClipRecomputesTheSegments()
+    {
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoContourMark
+        {
+            Field = Plane(),
+            Levels = [0.25],
+            Resolution = 16,
+            ClipFeatures = [LeftHalf()],
+        };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+        AssertThat(canvas.StrokeCount).IsEqual(1);
+
+        var plot = chart.CurrentPlotArea!.Value;
+        var onLine = chart.GeoViewport!.Project(0.25, 0.5, plot);
+        AssertThat(chart.HitTest(onLine)).IsNotNull();
+
+        mark.ClipFeatures = [RightHalf()];
+        chart.Render();
+
+        AssertThat(canvas.StrokeCount).IsEqual(1);   // the new clip keeps no segment of this level
+        AssertThat(chart.HitTest(onLine)).IsNull();
+    }
+
+    /// <summary>Clearing the clip has to bring back the segments it was hiding.</summary>
+    [TestCase]
+    public void ClearingTheContourClipRecomputesTheSegments()
+    {
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoContourMark
+        {
+            Field = Plane(),
+            Levels = [0.25],
+            Resolution = 16,
+            ClipFeatures = [RightHalf()],
+        };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+        AssertThat(canvas.StrokeCount).IsEqual(0);
+
+        var plot = chart.CurrentPlotArea!.Value;
+        var onLine = chart.GeoViewport!.Project(0.25, 0.5, plot);
+        AssertThat(chart.HitTest(onLine)).IsNull();
+
+        mark.ClipFeatures = [];
+        chart.Render();
+
+        AssertThat(canvas.StrokeCount).IsEqual(1);
+        AssertThat(chart.HitTest(onLine)).IsNotNull();
+    }
+
+    /// <summary>Adding a clip has to hide the segments it excludes, not reuse the unclipped cache.</summary>
+    [TestCase]
+    public void AddingAContourClipRecomputesTheSegments()
+    {
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoContourMark
+        {
+            Field = Plane(),
+            Levels = [0.25],
+            Resolution = 16,
+            ClipFeatures = [],
+        };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+        AssertThat(canvas.StrokeCount).IsEqual(1);
+
+        var plot = chart.CurrentPlotArea!.Value;
+        var onLine = chart.GeoViewport!.Project(0.25, 0.5, plot);
+        AssertThat(chart.HitTest(onLine)).IsNotNull();
+
+        mark.ClipFeatures = [RightHalf()];
+        chart.Render();
+
+        AssertThat(canvas.StrokeCount).IsEqual(1);
+        AssertThat(chart.HitTest(onLine)).IsNull();
+    }
+
+    /// <summary>
+    /// A field only exists inside its own domain and only paints where the clip geometry covers it: a pointer
+    /// outside either is empty plot, not a field value.
+    /// </summary>
+    [TestCase]
+    public void AFieldHitOutsideItsDomainOrClipIsNull()
+    {
+        var canvas = new FakeCanvas2D { AcceptImages = true };
+        var mark = new GeoFieldFillMark
+        {
+            Field = Plane(),
+            ClipFeatures = [LeftHalf()],
+        };
+        using var chart = ChartWith(canvas, mark);
+        chart.Render();
+
+        var plot = chart.CurrentPlotArea!.Value;
+        var viewport = chart.GeoViewport!;
+
+        AssertThat(chart.HitTest(viewport.Project(0.25, 0.5, plot))).IsNotNull();   // inside domain and clip
+        AssertThat(chart.HitTest(viewport.Project(0.75, 0.5, plot))).IsNull();      // in the domain, outside clip
+        AssertThat(chart.HitTest(viewport.Project(1.5, 0.5, plot))).IsNull();       // outside the domain
+    }
+
+    /// <summary>
+    /// A backend without path clipping cannot apply the band mark's clip. The bands then cover the whole field
+    /// domain, and the mark has to say so once instead of leaving the limitation silent.
+    /// </summary>
+    [TestCase]
+    public void TheBandMarkWarnsOnceWhenTheBackendCannotClipPaths()
+    {
+        var log = EngineMessageLog.Attach();
+        try
+        {
+            var canvas = new FakeCanvas2D
+            {
+                Capabilities = new CanvasCapabilities(
+                    SupportsGradients: true,
+                    SupportsClipping: true,
+                    SupportsTransforms: true,
+                    IsGpuBacked: false,
+                    SupportsLineDash: true,
+                    SupportsImages: true,
+                    SupportsSurfaceCapture: true,
+                    SupportsPathClipping: false),
+            };
+            var mark = new GeoFieldBandMark
+            {
+                Field = Plane(),
+                Breaks = [0.5],
+                Resolution = 16,
+                ClipFeatures = [LeftHalf()],
+            };
+            using var chart = ChartWith(canvas, mark);
+            chart.Render();
+            int markFills = canvas.FillCount - FillsOfAnEmptyChart();
+            chart.Render();
+
+            AssertThat(canvas.ClipPathCount).IsEqual(0);
+            AssertThat(canvas.SaveRestoreBalanced).IsTrue();
+            var warnings = log.WarningsContaining(nameof(GeoFieldBandMark));
+            AssertThat(warnings.Length).IsEqual(1);
+            AssertThat(warnings[0].Contains("ClipFeatures", System.StringComparison.Ordinal)).IsTrue();
+            AssertThat(markFills).IsEqual(2);
+        }
+        finally
+        {
+            log.Detach();
+        }
     }
 
     /// <summary>Field mark that builds the field from the rows and records it, without drawing anything.</summary>

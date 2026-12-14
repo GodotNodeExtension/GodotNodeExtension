@@ -751,11 +751,16 @@ public class SkiaCanvas2DBackend : Canvas2DBase
 
         int surfaceW = surface.GetWidth();
         int surfaceH = surface.GetHeight();
-        int srcX = Math.Clamp(x, 0, Math.Max(0, surfaceW - 1));
-        int srcY = Math.Clamp(y, 0, Math.Max(0, surfaceH - 1));
-        int copyW = Math.Min(width, surfaceW - srcX);
-        int copyH = Math.Min(height, surfaceH - srcY);
-        if (copyW <= 0 || copyH <= 0)
+        // Intersect the requested rectangle with the surface before copying: clamping only the origin left
+        // copyW/copyH at the requested size, so a region starting before the surface came back larger than
+        // the pixels it actually contained - and the caller's size check could not see it was clipped.
+        int srcX = Math.Max(x, 0);
+        int srcY = Math.Max(y, 0);
+        int endX = (int)Math.Min((long)x + width, surfaceW);
+        int endY = (int)Math.Min((long)y + height, surfaceH);
+        int copyW = endX - srcX;
+        int copyH = endY - srcY;
+        if (copyW <= 0 || copyH <= 0 || srcX >= surfaceW || srcY >= surfaceH)
             throw new ArgumentOutOfRangeException(nameof(x),
                 $"The region ({x}, {y}, {width}x{height}) lies outside the {surfaceW}x{surfaceH} surface.");
 

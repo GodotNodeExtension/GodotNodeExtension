@@ -457,6 +457,7 @@ public abstract class Mark
     public Mark Encode(Channel channel, string fieldName)
     {
         _localEncodes[channel] = new FieldEncode(fieldName);
+        _bindEncodes = null;
         return this;
     }
 
@@ -471,10 +472,13 @@ public abstract class Mark
     {
         ArgumentNullException.ThrowIfNull(constant);
         _localEncodes[channel] = new ConstantEncode(constant);
+        _bindEncodes = null;
         return this;
     }
 
-    // Cached merged encodes, rebuilt when the chart's encode set or the layout version changes.
+    // Cached merged encodes, rebuilt when the chart's encode set or the layout version changes, and
+    // invalidated directly by the Encode overloads because editing a mark-level binding does not bump
+    // the chart's layout version.
     private EncodeSet? _bindEncodes;
     private EncodeSet? _bindEncodesFrom;
     private int _bindEncodesVersion = -1;
@@ -788,17 +792,18 @@ public abstract class Mark
     }
 
     /// <summary>
-    /// Warn once when a normalized stack meets a category whose visible total is not positive: such a
+    /// Warn once when a normalized stack meets a category with no visible positive total: such a
     /// category has no share to draw, so its segments collapse to zero instead of being drawn with
-    /// their raw value against the fixed [0, 1] axis of normalize mode. A hidden series and a
-    /// negative-only category are the two usual causes.
+    /// their raw value against the fixed [0, 1] axis of normalize mode. Negative and zero values are
+    /// ignored by <see cref="StackMode.Normalize"/>; a hidden series and an all-negative category are
+    /// the two usual causes.
     /// </summary>
     protected void WarnNormalizeZeroTotal()
     {
         if (_warnedNormalizeZeroTotal) return;
         _warnedNormalizeZeroTotal = true;
         GD.PushWarning(
-            $"{GetType().Name}: StackMode.Normalize found a category whose visible total is not positive; "
+            $"{GetType().Name}: StackMode.Normalize found a category with no visible positive total; "
             + "its segments are drawn as zero.");
     }
 
@@ -1166,20 +1171,27 @@ public abstract class Mark
 
     // Instance-level GroupByChannel cache to avoid per-frame allocation
     private Dictionary<object, List<DataRow>>? _cachedGroups;
+    private LayoutCacheKey? _cachedGroupsKey;
     private int _cachedGroupsVersion = -1;
     private Channel _cachedGroupsChannel;
 
     /// <summary>
-    /// Cached version of <see cref="GroupByChannel"/>. Rebuilt when <c>DataVersion</c> or the
-    /// channel argument changes.
+    /// Cached version of <see cref="GroupByChannel"/>. Rebuilt when the layout cache key
+    /// (<c>Owner</c>, <c>LayoutVersion</c>, the <c>Data</c> list instance and the hidden series), the
+    /// data version, or the channel argument changes. The grouping itself reads <c>Encodes</c>, so a
+    /// colour re-encode after the first render must invalidate it; the chart's layout version key does
+    /// that, and the explicit data version keeps direct callers covered too.
     /// </summary>
     protected Dictionary<object, List<DataRow>> CachedGroupByChannel(
         MarkContext ctx, Channel ch)
     {
-        if (_cachedGroups == null || _cachedGroupsVersion != ctx.DataVersion
+        var key = CacheKey(ctx);
+        if (_cachedGroups == null || _cachedGroupsKey != key
+            || _cachedGroupsVersion != ctx.DataVersion
             || _cachedGroupsChannel != ch)
         {
             _cachedGroups = GroupByChannel(ctx, ch);
+            _cachedGroupsKey = key;
             _cachedGroupsVersion = ctx.DataVersion;
             _cachedGroupsChannel = ch;
         }
@@ -1468,7 +1480,11 @@ internal static class StackScaleHelper
 {
     /// <summary>
     /// Contribute the scale range a stacked chart needs: the value axis must cover the largest
-    /// per-category total, not the largest single value.
+    /// per-category total, not the largest single value. For non-empty data,
+    /// <see cref="StackMode.Normalize"/> installs the fixed [0, 1] axis: positive values are
+    /// normalised into it and negative or zero values are ignored (drawn as zero), while
+    /// <see cref="StackMode.Stack"/> accumulates negative values downwards and keeps the axis covering
+    /// both directions.
     /// </summary>
     /// <param name="stack">Stacking mode; <see cref="StackMode.None"/> returns without touching the scales.</param>
     /// <param name="scales">Scale set whose value scale is extended.</param>
@@ -1482,6 +1498,14 @@ internal static class StackScaleHelper
     {
         if (stack == StackMode.None || data.Count == 0) return;
 
+        // Normalize always maps to the fixed [0, 1] axis. Negative and zero values have no share in it
+        // (the marks treat them as zero), so the axis never expands below zero or above one.
+        if (stack == StackMode.Normalize)
+        {
+            scales.Set(valueChannel, new LinearScale(0, 1));
+            return;
+        }
+
         var totals = new Dictionary<string, double>();
         var negativeTotals = new Dictionary<string, double>();
         foreach (var row in data)
@@ -1491,12 +1515,6 @@ internal static class StackScaleHelper
             if (valueRaw is null || !ScaleConvert.TryToDouble(valueRaw, out double value)) continue;
             if (value < 0) negativeTotals[key] = negativeTotals.GetValueOrDefault(key, 0) + value;
             else totals[key] = totals.GetValueOrDefault(key, 0) + value;
-        }
-
-        if (stack == StackMode.Normalize)
-        {
-            scales.Set(valueChannel, new LinearScale(0, 1));
-            return;
         }
 
         // A negative value does not shrink the stack, it grows it downwards: the axis has to cover the
@@ -1599,10 +1617,16 @@ public enum StackMode
     /// <summary>No stacking, series overlap or group side-by-side.</summary>
     None,
 
-    /// <summary>Stack values: each series starts from the previous series top.</summary>
+    /// <summary>
+    /// Stack values: each series starts from the previous series top. Negative values still stack
+    /// downwards, separately from the positive stack, and the value axis covers both directions.
+    /// </summary>
     Stack,
 
-    /// <summary>Stack and normalize to 100% (each category sums to 1.0).</summary>
+    /// <summary>
+    /// Stack and normalize to 100%: the positive values of each category sum to 1.0 on the fixed
+    /// [0, 1] axis. Negative and zero values are ignored and drawn as zero.
+    /// </summary>
     Normalize,
 }
 

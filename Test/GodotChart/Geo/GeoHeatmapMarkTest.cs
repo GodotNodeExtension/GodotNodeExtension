@@ -105,6 +105,48 @@ public class GeoHeatmapMarkTest
         AssertThat(half.PaintsValue(field, 10.0)).IsTrue();
     }
 
+    /// <summary>
+    /// The peak is found by sampling the field, so the sampling resolution is part of what the cached peak
+    /// means: a fine grid can see a hot sample a coarse one steps over.
+    /// </summary>
+    [TestCase]
+    public void ChangingTheResolutionRecomputesThePeak()
+    {
+        // A single hot centre sample: a 2x2 sampling only lands on the four corners (all zero), while a 3x3
+        // sampling lands on the centre as well.
+        var field = new RasterField(3, 3, [0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0],
+                                    new Rect2(0f, 0f, 1f, 1f));
+        var mark = new GeoHeatmapMark { Threshold = 0.5, Resolution = 2 };
+
+        AssertThat(mark.PaintsValue(field, 4.0)).IsTrue();    // no peak found above zero at this resolution
+        mark.Resolution = 3;
+        AssertThat(mark.PaintsValue(field, 4.0)).IsFalse();   // half of the peak of 10 is 5
+    }
+
+    /// <summary>The heat map inherits the field hit test: a pointer outside the field's domain is not a hit.</summary>
+    [TestCase]
+    public void APointerOutsideTheDensityFieldDoesNotHit()
+    {
+        var canvas = new FakeCanvas2D { AcceptImages = true };
+        using var chart = new Chart(canvas) { Width = 400f, Height = 300f };
+        chart.SetGeoFrame(GeoFrames.CustomPlane(0.0, 0.0, 1.0, 1.0));
+        chart.Data(
+        [
+            TestContexts.Row(("lon", 0.30), ("lat", 0.30)),
+            TestContexts.Row(("lon", 0.30), ("lat", 0.30)),
+            TestContexts.Row(("lon", 0.70), ("lat", 0.70)),
+        ]);
+        chart.Mark(new GeoHeatmapMark { FieldRadius = 0.0 });
+        chart.Encode(Channel.X, "lon").Encode(Channel.Y, "lat");
+        chart.SetGeoViewport(0.5, 0.5, 0.0);
+        chart.Render();
+
+        var plot = chart.CurrentPlotArea!.Value;
+        var viewport = chart.GeoViewport!;
+        AssertThat(chart.HitTest(viewport.Project(0.50, 0.50, plot))).IsNotNull();
+        AssertThat(chart.HitTest(viewport.Project(0.95, 0.50, plot))).IsNull();
+    }
+
     [TestCase]
     public void RowsWithoutCoordinatesReadNothing()
     {

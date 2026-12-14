@@ -27,6 +27,11 @@ public sealed class GeoFieldBandMark : GeoFieldMark
     /// <summary>
     /// Geometry to keep the bands inside - a coastline, a country - or empty (the default) for the field's whole
     /// rectangle. It is drawn as a clip, so the bands end on the outline and not on the pixels of a mask.
+    /// <para>
+    /// The clip is a path clip and needs a backend that supports one
+    /// (<see cref="CanvasCapabilities.SupportsPathClipping"/>). A backend without that cannot apply the geometry:
+    /// the clip is ignored, the bands then cover the whole field domain, and the mark says so once with a warning.
+    /// </para>
     /// </summary>
     public IReadOnlyList<GeoFeature> ClipFeatures { get; set; } = [];
 
@@ -35,6 +40,8 @@ public sealed class GeoFieldBandMark : GeoFieldMark
 
     /// <summary>Opacity of the whole layer, on top of what the colours carry.</summary>
     public float Opacity { get; set; } = 1f;
+
+    private bool _clipReported;
 
     /// <inheritdoc />
     public override void Render(MarkContext ctx)
@@ -54,12 +61,19 @@ public sealed class GeoFieldBandMark : GeoFieldMark
         double? top = hasRange ? highest : null;
 
         IDisposable? scope = null;
-        if (ClipFeatures.Count > 0 && ctx.Canvas.Capabilities.SupportsPathClipping)
+        if (ClipFeatures.Count > 0)
         {
-            scope = ctx.Canvas.SaveScope();
-            var outline = ShapePath(ctx);
-            GeoPaths.Append(outline, ClipFeatures, viewport, ctx.Plot);
-            ctx.Canvas.ClipPath(outline);
+            if (ctx.Canvas.Capabilities.SupportsPathClipping)
+            {
+                scope = ctx.Canvas.SaveScope();
+                var outline = ShapePath(ctx);
+                GeoPaths.Append(outline, ClipFeatures, viewport, ctx.Plot);
+                ctx.Canvas.ClipPath(outline);
+            }
+            else
+            {
+                ReportClipUnsupported();
+            }
         }
 
         try
@@ -140,6 +154,19 @@ public sealed class GeoFieldBandMark : GeoFieldMark
     {
         var colour = ColourOf(ctx, field, value, FallbackColor);
         return colour with { A = colour.A * opacity };
+    }
+
+    /// <summary>
+    /// Say once that the canvas cannot apply <see cref="ClipFeatures"/>, instead of silently painting the bands
+    /// over the whole field domain and leaving the page to wonder why the map has no sea.
+    /// </summary>
+    private void ReportClipUnsupported()
+    {
+        if (_clipReported) return;
+        _clipReported = true;
+        GD.PushWarning(
+            $"[GodotChart] {nameof(GeoFieldBandMark)}: the canvas backend does not support path clipping, so " +
+            "ClipFeatures is ignored and the bands cover the whole field domain.");
     }
 
     /// <summary>The breaks in use: the ones a page gave, or five inside the field's own range.</summary>

@@ -1,12 +1,12 @@
 namespace GodotNodeExtension.Tests.GodotChart;
 
-using System;
 using System.Collections.Generic;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the projection layer of a frame (<see cref="ICoordinateMapper"/> and the
@@ -22,9 +22,6 @@ public class CoordinateMapperTest
     /// <summary>Normalized values a projection is sampled at, corners included.</summary>
     private static readonly double[] Samples = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-6)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     // ── Mapping ────────────────────────────────────────────────────────────
 

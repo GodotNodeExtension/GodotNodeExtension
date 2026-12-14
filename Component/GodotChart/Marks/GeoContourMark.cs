@@ -121,20 +121,26 @@ public sealed class GeoContourMark : GeoFieldMark
     private readonly Dictionary<double, IReadOnlyList<(Vector2 A, Vector2 B)>> _segments = [];
     private IScalarField? _segmentsField;
     private int _segmentsConfig = -1;
+    private IReadOnlyList<GeoFeature>? _segmentsClip;
+    private int _segmentsClipCount = -1;
 
     /// <summary>
     /// The segments of one level, extracted once and kept: a line of constant value is a property of the field,
     /// so dragging or zooming the map only re-projects the segments it already has (the extraction is the
-    /// expensive half by far).
+    /// expensive half by far). The clip geometry is part of the cache's identity: the extracted segments are
+    /// filtered by it as they are stored, so replacing or emptying <see cref="ClipFeatures"/> has to drop them.
     /// </summary>
     private IReadOnlyList<(Vector2 A, Vector2 B)> SegmentsFor(IScalarField field, double level)
     {
         int config = HashCode.Combine(Resolution, Levels.Count);
-        if (!ReferenceEquals(_segmentsField, field) || _segmentsConfig != config)
+        if (!ReferenceEquals(_segmentsField, field) || _segmentsConfig != config
+            || !ReferenceEquals(_segmentsClip, ClipFeatures) || _segmentsClipCount != ClipFeatures.Count)
         {
             _segments.Clear();
             _segmentsField = field;
             _segmentsConfig = config;
+            _segmentsClip = ClipFeatures;
+            _segmentsClipCount = ClipFeatures.Count;
         }
 
         if (_segments.TryGetValue(level, out var cached)) return cached;

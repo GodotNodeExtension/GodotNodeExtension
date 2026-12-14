@@ -33,7 +33,9 @@ public partial class Chart
 
     /// <summary>
     /// Use a different coordinate frame. The viewport is dropped with it: its centre and zoom are
-    /// expressed in the old frame's coordinates and would be meaningless in the new one.
+    /// expressed in the old frame's coordinates and would be meaningless in the new one. When the chart
+    /// already carries a geographic mark, a fresh default viewport is created for the new frame right away,
+    /// so the mark keeps drawing instead of waiting for a view to be set again.
     /// </summary>
     /// <param name="frame">Frame to place geographic layers in (see <see cref="GeoFrames"/>).</param>
     public Chart SetGeoFrame(IGeoFrame frame)
@@ -43,8 +45,17 @@ public partial class Chart
 
         _geoFrame = frame;
         _geoViewport = null;
+        if (HasGeoMark()) EnsureGeoViewport();
         InvalidateLayout();
         return this;
+    }
+
+    /// <summary>Whether any mark already registered on the chart is a geographic one.</summary>
+    private bool HasGeoMark()
+    {
+        foreach (var mark in _marks)
+            if (mark is GeoMark) return true;
+        return false;
     }
 
     /// <summary>

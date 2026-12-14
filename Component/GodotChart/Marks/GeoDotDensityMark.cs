@@ -161,7 +161,7 @@ public sealed class GeoDotDensityMark : GeoMark
     {
         int config = HashCode.Combine(
             HashCode.Combine(Features, RowField, FeatureKey, KeyComparer),
-            HashCode.Combine(Missing, Unit, DotRadius, DotColor, Seed, MaxDots));
+            HashCode.Combine(Missing, Unit, Seed, MaxDots));
         if (config != _configHash)
         {
             _projection = default;
@@ -209,7 +209,9 @@ public sealed class GeoDotDensityMark : GeoMark
             int take = Math.Clamp(wanted, 0, Math.Max(0, MaxDots - drawn));
             if (take < wanted) capped = true;
 
-            var random = new Random(HashCode.Combine(Seed, index));
+            // HashCode.Combine is process-randomised in .NET, which made the same seed draw different dots
+            // in different runs. Use a fixed integer mix so a saved Seed is reproducible across processes.
+            var random = new Random(unchecked((Seed * 397) ^ index));
             var dots = new List<GeoPoint>(take);
             for (int dot = 0; dot < take; dot++) dots.Add(Place(parts, random));
             drawn += take;

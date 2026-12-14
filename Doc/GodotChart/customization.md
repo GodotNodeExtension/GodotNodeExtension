@@ -49,7 +49,7 @@ customTheme.CornerRadius = 6f;
 
 ### Theme Property Groups
 
-ChartTheme has 107 `[Export]` properties in 25 `[ExportGroup]`s. Here are the major ones:
+ChartTheme has 108 `[Export]` properties in 25 `[ExportGroup]`s. Here are the major ones:
 
 #### Color Palette
 
@@ -370,7 +370,7 @@ size/opacity/value column), and `ColorMapping` is how a scene overrides that gue
 | `Category` | always the palette, one colour per distinct value plus a legend - even for a column of colours |
 | `Identity` | always the value's own colour - how a **mixed** column keeps the colours it carries |
 | `Sequential` | a numeric column mapped onto `ChartTheme.SequentialGradient` (heat-like) |
-| `Diverging` | a numeric column mapped onto the diverging blue → neutral → red ramp, centred on zero |
+| `Diverging` | a numeric column mapped onto the built-in diverging blue → white → red ramp of `DivergingColorScale`, centred on zero (fixed colours; it does not read `ChartTheme.SequentialGradient`) |
 
 ```csharp compile
 view.ColorField = "delta";

@@ -509,12 +509,13 @@ internal static class SvgPath
         private bool TryFlag(out bool flag, ICollection<string>? issues)
         {
             Skip();
-            flag = Current == '1';
             if (!AtEnd && Current is '0' or '1')
             {
+                flag = Current == '1';
                 _at++;
                 return true;
             }
+            flag = false;
             issues?.Add($"SVG path: an arc flag (0 or 1) is expected at offset {_at}");
             return false;
         }

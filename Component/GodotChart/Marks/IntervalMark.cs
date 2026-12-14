@@ -33,7 +33,11 @@ public class IntervalMark : Mark
         set => ShowLabel = value;
     }
 
-    /// <summary>Stacking mode. Default is None (overlapping or grouped).</summary>
+    /// <summary>
+    /// Stacking mode. Default is None (overlapping or grouped). <see cref="StackMode.Stack"/> keeps
+    /// negative values stacking downwards; <see cref="StackMode.Normalize"/> keeps the fixed [0, 1]
+    /// axis, ignores negative and zero values, and normalises the positive values of each category.
+    /// </summary>
     public StackMode Stack { get; set; } = StackMode.None;
 
     /// <summary>Bar orientation. Default is Vertical. Set to Horizontal for horizontal bars.</summary>
@@ -425,6 +429,11 @@ public class IntervalMark : Mark
                 if (valueRaw == null) continue;
                 float value = ToSingle(valueRaw, "value");
                 if (!float.IsFinite(value)) continue;
+                // Normalize keeps the fixed [0, 1] axis: only positive values take a share of the
+                // category total. Negative and zero values are drawn as zero in Normalize mode, so
+                // they must not shrink the total and make the positive segments exceed 1.0. Stack mode
+                // keeps its signed accumulation separately.
+                if (value <= 0) continue;
                 categoryTotals[key] = categoryTotals.GetValueOrDefault(key) + value;
             }
         }
@@ -451,13 +460,19 @@ public class IntervalMark : Mark
     {
         if (Stack != StackMode.Normalize || layout.CategoryTotals == null) return yVal;
 
-        // A category whose visible total is not positive has no share to draw: keeping the raw value
-        // would paint it against the fixed [0, 1] axis and run outside the plot.
-        float total = layout.CategoryTotals.GetValueOrDefault(xKey, 0f);
-        if (total > 0) return yVal / total;
+        // Non-finite values are skipped by the caller, not turned into a zero-height segment.
+        if (!double.IsFinite(yVal)) return yVal;
 
-        WarnNormalizeZeroTotal();
-        return 0;
+        // Normalize ignores non-positive values: they take no share of the fixed [0, 1] axis and are
+        // drawn as zero. A category with no visible positive total has no share to draw at all, so its
+        // segments collapse to zero instead of being painted raw against that axis.
+        float total = layout.CategoryTotals.GetValueOrDefault(xKey, 0f);
+        if (total <= 0)
+        {
+            WarnNormalizeZeroTotal();
+            return 0;
+        }
+        return yVal > 0 ? yVal / total : 0;
     }
 
     private void RenderStacked(MarkContext ctx)

@@ -163,8 +163,8 @@ public sealed class GeoFlowMark : GeoMark
     {
         int config = HashCode.Combine(
             HashCode.Combine(SourceLonField, SourceLatField, TargetLonField, TargetLatField),
-            HashCode.Combine(MinWidth, MaxWidth, Curvature, FlowColor, HitTolerance,
-                              ShowArrowHead, ArrowHeadScale));
+            HashCode.Combine(MinWidth, MaxWidth, Curvature, FlowColor),
+            GeoColorSignature.Of(ctx));
         if (config != _configHash)
         {
             _projection = default;

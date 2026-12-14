@@ -2,8 +2,9 @@
 
 # Chart Types
 
-GodotChart supports 32 chart kinds (`ChartKind`) backed by 30 `Mark` classes (the annotation mark
-`SectionMark` is the 31st subclass and backs no kind), grouped below by
+GodotChart supports 32 chart kinds (`ChartKind`) backed by 30 kind-bearing `Mark` classes; the component
+has 32 non-abstract `Mark` subclasses in total (the annotation mark `SectionMark` and `GeoFieldBandMark`
+back no kind), grouped below by
 coordinate system. The last group holds the waffle, which is a **Cartesian** mark that only turns the axes
 off (`UsesAxes => false`) - it is listed separately because it draws a grid instead of a scale. This guide
 gives the data shape, the field conventions and a construction example for every kind; the full property
@@ -15,7 +16,9 @@ Every chart is fed by rows of key/value fields. The table says what **one row** 
 which fields it reads. Channels (`X`, `Y`, `Color`, ...) are bound to your field names with
 `Chart.Encode(channel, "field")`; the names below are the conventions `ChartView` uses by default.
 A channel is a **binding, not a value**: both `Encode` and the node's `XField` / `YField` / `ColorField` /
-... properties take the *name* of a field, and each row's value in that field drives that element. Types
+... properties take the *name* of a field, and each row's value in that field drives that element. An
+explicitly set `XField` / `YField` / `ColorField` overrides the convention for every kind, including Timeline,
+Sankey, Chord, Box and Candlestick. Types
 that read their own fixed fields (`open`, `min`, `parent`, `start`, ...) are listed with those names -
 they can be renamed through the matching property, not through a channel.
 
@@ -150,7 +153,7 @@ new Chart(canvas)
     .Render();
 ```
 
-**Normalized Stacked:** Set `Stack` to `StackMode.Normalize` to normalize the Y axis to 0–1 (the axis shows decimals; each category sums to 1). A category whose **visible** total is <= 0 is drawn as zero and reported with a warning (hidden series do not count towards the total), and an all-negative stack puts the axis floor below zero.
+**Normalized Stacked:** Set `Stack` to `StackMode.Normalize` to pin the Y axis to 0–1 (the axis shows decimals; each category sums to 1). Negative and non-positive values are treated as 0 in `Normalize` - they do not extend a segment below zero - and a category whose **visible** total is <= 0 is drawn as zero and reported with a warning (hidden series do not count towards the total). `StackMode.Stack` still stacks negative values downward.
 
 **Grouped Bars:** set `GroupedBars = true` (`ChartView.GroupedBars` in the inspector) to lay the series of one category side by side instead of letting them overlap - the sub-bands follow the colour field's series, and the flag has no effect while `Stack` is on.
 
@@ -179,8 +182,9 @@ support.
 
 **Properties:** the full list with defaults is in [LineMark](api-reference.md#linemark). The
 examples above use `StrokeWidth` and `Smooth`, `ShowArea` / `AreaOpacity` for the fill, `Step` for a
-step line and `Stack` for a stacked area (`StackMode.Normalize` follows the same zero-total rule as the
-bar chart); `YChannel` points the line at the right axis - see [Dual Y
+step line and `Stack` for a stacked area (`StackMode.Normalize` pins the Y axis to 0–1 and treats negative
+values as 0, as it does for bars; `StackMode.Stack` still stacks negativity downward); `YChannel` points
+the line at the right axis - see [Dual Y
 Axis](advanced.md#dual-y-axis). In `Stack` mode the hover snap follows the accumulated baseline (the same
 layout the renderer draws), and with `Step` both edges of an area share one interpolation, so the band
 never leaks.
@@ -357,6 +361,7 @@ Five-number summary (Min, Q1, Median, Q3, Max) statistical distribution.
 | `X` → category field | yes | Category (ordinal scale). |
 | `min` `q1` `median` `q3` `max` | yes | Read by name (`MinField` … `MaxField`); a row missing any of them, or holding a non-finite value, disappears. |
 | `Y` → value field | no | Not used for the geometry; the Y range is contributed by the mark itself (so the axis is not squeezed to zero). |
+| `Color` → colour field | no | Fill colour of the box (and the legend). |
 
 ```json
 { "stat": "Attack", "min": 12, "q1": 25, "median": 34, "q3": 41, "max": 55 }
@@ -1101,7 +1106,8 @@ drawing one closed outline per category of the X field.
 **Hexagons answer "where is the data dense".** `GeoHexbinMark` bins the rows into a hexagonal grid and shades
 each cell by what fell in it, which is what a cloud of overlapping dots cannot say. The grid is built in the
 projected world, so the cells come out regular on screen whatever the frame does with latitude - they bin the
-*picture*, not the earth - and `Aggregate` (`Count` or `Mean`) decides what a cell's value is. `Radius` is the
+*picture*, not the earth - and `Aggregate` (`Count`, `Sum` or `Mean`) decides what a cell's value is:
+`Count` counts the rows in the cell, `Sum` adds their `Size` values and `Mean` averages them. `Radius` is the
 cell size as a fraction of the world's width.
 
 **A field is a value for every point.** `GeoFieldFillMark` paints a scalar field - a value defined everywhere -
@@ -1111,7 +1117,9 @@ it build one from the rows: the position channels are the coordinates, `Size` is
 picks the reading - interpolated between the stations (the default) or summed through a kernel of `Bandwidth`
 into a density. `Levels` on the contour mark is the set of values to trace (five evenly spaced ones when it is
 left empty), and `ClipFeatures` confines the painting to a geometry - the land, for a weather map - with a
-vector clip where the backend has one. `Resolution` (128 by default) is the sampling grid the contour and band
+vector clip where the backend has one. `ChartView` defaults `Size` to `value` for `GeoFieldFill`,
+`GeoContour`, `GeoHeatmap`, `GeoDotDensity` and `GeoHexbin`, so a lon/lat/value table needs no `SizeField`;
+`GeoBubble` still needs that field set explicitly. `Resolution` (128 by default) is the sampling grid the contour and band
 marks read the field on and the grid the automatic colour range is measured on; it does not set the fill's
 pixel size. The fill is a bitmap whose edge follows the plot at `SamplesPerPixel` (0.5 by default), is rounded
 up to `ResolutionStep` (128) and is capped at `MaxPixels` (1024). A `GodotFieldRasterizer` brings its own
@@ -1137,8 +1145,12 @@ one table - the rows that carry the position fields are the nodes (with `id`, an
 the rows that carry `source` and `target` are the edges - so a network goes into a scene like any other table.
 
 **Two layers, one mark.** With a colour channel bound the mark is the data layer. With `Shade = false` it draws
-outlines only - no fill, no legend entry - which is the base map a bubble or flow layer is laid on. The geographic demo page (`Example/GodotChart/ChartGeoDemo.tscn`) draws exactly that: one GeoJSON file,
-read at runtime, rendered once shaded and once as outlines.
+outlines only - no fill - which is the base map a bubble or flow layer is laid on. `Shade = false` does not
+hide the legend by itself: if the colour channel is still bound the legend stays; set `Legend = None` or
+leave the colour channel unbound to remove it. The geographic demo page (`Example/GodotChart/ChartGeoDemo.tscn`)
+draws thirteen sections from one GeoJSON file read at runtime: a choropleth, an outline base map, bubbles and
+flows over it, three layers in one frame, a field fill with contours and classed bands, hexbins, paths, a
+network graph, a density heat map and a dot-density map.
 
 **Bubbles carry their own coordinates.** `GeoBubbleMark` places one bubble per row at the coordinate the row
 carries - the position channels hold the longitude and the latitude (`X` and `Y`, with a linear scale that does

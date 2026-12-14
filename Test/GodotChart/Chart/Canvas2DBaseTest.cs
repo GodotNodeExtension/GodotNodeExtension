@@ -6,6 +6,7 @@ using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for the shared convenience contract of <see cref="Canvas2DBase"/> / <see cref="ICanvas2D"/>:
@@ -17,8 +18,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class Canvas2DBaseTest
 {
-    private static void Approx(float actual, float expected, float tolerance = 1e-4f)
-        => AssertThat(MathF.Abs(actual - expected) <= tolerance).IsTrue();
 
     /// <summary>
     /// Minimal <see cref="Canvas2DBase"/> subclass that counts stroke/fill calls and exposes the
@@ -81,21 +80,21 @@ public class Canvas2DBaseTest
         var canvas = new RecordingCanvas();
 
         canvas.Translate(10f, 20f);
-        Approx(canvas.Transform.Origin.X, 10f);
-        Approx(canvas.Transform.Origin.Y, 20f);
+        Approx(canvas.Transform.Origin.X, 10f, 1e-4f);
+        Approx(canvas.Transform.Origin.Y, 20f, 1e-4f);
 
         canvas.Translate(5f, 5f);
-        Approx(canvas.Transform.Origin.X, 15f);
-        Approx(canvas.Transform.Origin.Y, 25f);
+        Approx(canvas.Transform.Origin.X, 15f, 1e-4f);
+        Approx(canvas.Transform.Origin.Y, 25f, 1e-4f);
 
         canvas.Save();
         canvas.Translate(100f, 100f);
-        Approx(canvas.Transform.Origin.X, 115f);
-        Approx(canvas.Transform.Origin.Y, 125f);
+        Approx(canvas.Transform.Origin.X, 115f, 1e-4f);
+        Approx(canvas.Transform.Origin.Y, 125f, 1e-4f);
 
         canvas.Restore();
-        Approx(canvas.Transform.Origin.X, 15f);
-        Approx(canvas.Transform.Origin.Y, 25f);
+        Approx(canvas.Transform.Origin.X, 15f, 1e-4f);
+        Approx(canvas.Transform.Origin.Y, 25f, 1e-4f);
     }
 
     [TestCase]
@@ -105,15 +104,15 @@ public class Canvas2DBaseTest
         canvas.Scale(2f, 3f);
 
         var point = canvas.Transform * new Vector2(1f, 1f);
-        Approx(point.X, 2f);
-        Approx(point.Y, 3f);
+        Approx(point.X, 2f, 1e-4f);
+        Approx(point.Y, 3f, 1e-4f);
 
         // The scale is rolled back by Restore.
         canvas.Save();
         canvas.Scale(4f, 4f);
-        Approx((canvas.Transform * new Vector2(1f, 0f)).X, 8f);
+        Approx((canvas.Transform * new Vector2(1f, 0f)).X, 8f, 1e-4f);
         canvas.Restore();
-        Approx((canvas.Transform * new Vector2(1f, 0f)).X, 2f);
+        Approx((canvas.Transform * new Vector2(1f, 0f)).X, 2f, 1e-4f);
     }
 
     [TestCase]
@@ -123,12 +122,12 @@ public class Canvas2DBaseTest
         canvas.Rotate(MathF.PI / 2f);
 
         var x = canvas.Transform * new Vector2(1f, 0f);
-        Approx(x.X, 0f);
-        Approx(x.Y, 1f);
+        Approx(x.X, 0f, 1e-4f);
+        Approx(x.Y, 1f, 1e-4f);
 
         var y = canvas.Transform * new Vector2(0f, 1f);
-        Approx(y.X, -1f);
-        Approx(y.Y, 0f);
+        Approx(y.X, -1f, 1e-4f);
+        Approx(y.Y, 0f, 1e-4f);
     }
 
     [TestCase]
@@ -138,13 +137,13 @@ public class Canvas2DBaseTest
         canvas.Translate(3f, 4f);
         canvas.Restore(); // empty stack: must stay put
 
-        Approx(canvas.Transform.Origin.X, 3f);
-        Approx(canvas.Transform.Origin.Y, 4f);
+        Approx(canvas.Transform.Origin.X, 3f, 1e-4f);
+        Approx(canvas.Transform.Origin.Y, 4f, 1e-4f);
 
         var fresh = new RecordingCanvas();
         fresh.Restore();
-        Approx(fresh.Transform.Origin.X, 0f);
-        Approx((fresh.Transform * new Vector2(1f, 0f)).X, 1f);
+        Approx(fresh.Transform.Origin.X, 0f, 1e-4f);
+        Approx((fresh.Transform * new Vector2(1f, 0f)).X, 1f, 1e-4f);
     }
 
     // ── Default draw helpers ────────────────────────────────────────────────

@@ -92,7 +92,9 @@ public class ChartButtonClickTest
     [TestCase]
     public void TheViewForwardsTheButtonItReceived()
     {
-        if (Engine.GetMainLoop() is not SceneTree tree) return;
+        // A case that needs a SceneTree fails loudly without one instead of returning green
+        // (see Asserts.RequireSceneTree / AGENTS.md §5.2).
+        var tree = Asserts.RequireSceneTree();
 
         var fake = new FakeCanvas2D();
         var view = new ChartView { Size = new Vector2(300f, 200f), CanvasFactory = (_, _) => fake };

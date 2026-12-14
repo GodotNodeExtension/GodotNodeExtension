@@ -4,6 +4,7 @@ using GodotNodeExtension.Component.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
@@ -64,19 +65,16 @@ public class GeoHexbinMarkTest
     [TestCase]
     public void TheAggregateDecidesTheCellValue()
     {
-        // The two readings disagree for the same cell: the count reading is the number of rows in it, the mean
-        // reading is the mean of their values (mapped through the size scale). Both say how many rows the cell
-        // holds, which is what the label carries beside the value.
+        // The three readings of the west cell (sizes 2, 4 and 6, mapped through the fixed 0..10 size scale):
+        // count is 3 rows, sum is 0.2 + 0.4 + 0.6 = 1.2, and mean is 1.2 / 3 = 0.4. Reading raw sizes instead of
+        // mapped ones, or swapping mean and sum, would change the exact labels asserted here.
         string? counted = CellLabel(new GeoHexbinMark(), TwoClusters());
+        string? summed = CellLabel(new GeoHexbinMark { Aggregate = GeoHexbinAggregate.Sum }, TwoClusters());
         string? averaged = CellLabel(new GeoHexbinMark { Aggregate = GeoHexbinAggregate.Mean }, TwoClusters());
 
-        AssertThat(counted).IsNotNull();
-        AssertThat(averaged).IsNotNull();
-        if (counted is null || averaged is null) return;
-
-        AssertThat(counted).IsNotEqual(averaged);
-        AssertThat(counted.Contains("3 row")).IsTrue();
-        AssertThat(averaged.Contains("3 row")).IsTrue();
+        AssertThat(counted).IsEqual("3 (3 row(s))");
+        AssertThat(summed).IsEqual("1.2 (3 row(s))");
+        AssertThat(averaged).IsEqual("0.4 (3 row(s))");
     }
 
     /// <summary>The label the mark reports for the cell the first cluster falls in.</summary>
@@ -85,12 +83,54 @@ public class GeoHexbinMarkTest
         var canvas = new FakeCanvas2D();
         using var chart = ChartWith(canvas, mark, rows);
         chart.Encode(Channel.Size, "value");
+        // A fixed domain makes the mapped sizes exact: 2, 4 and 6 become 0.2, 0.4 and 0.6.
+        chart.Scale(Channel.Size, new LinearScale(0.0, 10.0));
         chart.Render();
 
         var plot = chart.CurrentPlotArea!.Value;
         var inCluster = chart.GeoViewport!.Project(0.2, 0.2, plot);
         var hit = chart.HitTest(inCluster);
         return hit?.Label;
+    }
+
+    /// <summary>
+    /// The cell colours are baked into the projected cells, so editing the colour scale's gradient in place has
+    /// to rebuild them; otherwise the cells keep the old ramp while the legend shows the new one.
+    /// </summary>
+    [TestCase]
+    public void EditingTheColourGradientRebuildsTheCells()
+    {
+        var canvas = new FakeCanvas2D();
+        var scale = new SequentialColorScale(0.0, 10.0) { Gradient = [Colors.Black, Colors.White] };
+        using var chart = ChartWith(canvas, new GeoHexbinMark(), TwoClusters());
+        chart.Scale(Channel.Color, scale);
+        chart.Render();
+        int before = canvas.FillColors.Count;
+
+        scale.Gradient = [Colors.Red, Colors.Blue];
+        chart.Render();
+
+        var fills = canvas.FillColors.Skip(before).Skip(1).ToList();   // the frame's background first
+        AssertThat(fills.Count).IsEqual(2);
+        AssertThat(fills.Any(color => color == scale.MapColor(3.0))).IsTrue();
+        AssertThat(fills.Any(color => color == scale.MapColor(1.0))).IsTrue();
+    }
+
+    /// <summary>The ring width is read when the cell is drawn, so changing it does not need a new projection.</summary>
+    [TestCase]
+    public void ChangingTheStrokeWidthRedrawsTheCells()
+    {
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoHexbinMark { StrokeWidth = 0f };
+        using var chart = ChartWith(canvas, mark, TwoClusters());
+        chart.Render();
+        AssertThat(canvas.StrokeWidths.Count).IsEqual(0);
+
+        mark.StrokeWidth = 2f;
+        chart.Render();
+
+        AssertThat(canvas.StrokeWidths.Count).IsEqual(2);
+        AssertThat(canvas.StrokeWidths.All(width => width == 2f)).IsTrue();
     }
 
     [TestCase]

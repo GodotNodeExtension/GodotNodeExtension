@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="SunburstMark"/>: the ring geometry built from the parent
@@ -21,8 +22,6 @@ public class SunburstMarkTest
 {
     // ── helpers ─────────────────────────────────────────────────────────────
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -67,11 +66,11 @@ public class SunburstMarkTest
 
         float outer = canvas.Arcs.Max(a => a.Radius);
         double sweep = canvas.Arcs
-            .Where(a => Approx(a.Radius, outer) && a.End > a.Start)
+            .Where(a => IsApprox(a.Radius, outer, 0.01) && a.End > a.Start)
             .Sum(a => (double)(a.End - a.Start));
 
         // The two roots share the whole circle (only the root gaps are cut out).
-        AssertThat(Approx(sweep, MathF.Tau, 0.05)).IsTrue();
+        AssertThat(IsApprox(sweep, MathF.Tau, 0.05)).IsTrue();
         AssertThat(canvas.NegativeSizeRectCount).IsEqual(0);
     }
 
@@ -110,8 +109,8 @@ public class SunburstMarkTest
         }
         for (int i = 0; i < Math.Min(canvas.Arcs.Count, baseline.Arcs.Count); i++)
         {
-            if (!Approx(canvas.Arcs[i].Start, baseline.Arcs[i].Start, 1e-4) ||
-                !Approx(canvas.Arcs[i].End, baseline.Arcs[i].End, 1e-4))
+            if (!IsApprox(canvas.Arcs[i].Start, baseline.Arcs[i].Start, 1e-4) ||
+                !IsApprox(canvas.Arcs[i].End, baseline.Arcs[i].End, 1e-4))
             {
                 problems.Add($"arc {i}: {canvas.Arcs[i]} instead of {baseline.Arcs[i]}");
             }
@@ -270,12 +269,12 @@ public class SunburstMarkTest
         }
 
         var (inner, outer) = Radii(0.9f, 0.15f);
-        AssertThat(Approx(outer, 135)).IsTrue();          // 150 * 0.9
-        AssertThat(Approx(inner, 135 * 0.15f)).IsTrue();
+        AssertThat(IsApprox(outer, 135, 0.01)).IsTrue();          // 150 * 0.9
+        AssertThat(IsApprox(inner, 135 * 0.15f, 0.01)).IsTrue();
 
         var (inner2, outer2) = Radii(0.5f, 0.4f);
-        AssertThat(Approx(outer2, 75)).IsTrue();          // 150 * 0.5
-        AssertThat(Approx(inner2, 75 * 0.4f)).IsTrue();
+        AssertThat(IsApprox(outer2, 75, 0.01)).IsTrue();          // 150 * 0.5
+        AssertThat(IsApprox(inner2, 75 * 0.4f, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -301,8 +300,8 @@ public class SunburstMarkTest
         }
 
         // The gap between the outermost radius of one ring and the innermost of the next is RingGap.
-        AssertThat(Approx(SmallestRadiusGap(2f), 2)).IsTrue();
-        AssertThat(Approx(SmallestRadiusGap(20f), 20)).IsTrue();
+        AssertThat(IsApprox(SmallestRadiusGap(2f), 2, 0.01)).IsTrue();
+        AssertThat(IsApprox(SmallestRadiusGap(20f), 20, 0.01)).IsTrue();
     }
 
     // ── Hit testing ─────────────────────────────────────────────────────────
@@ -320,15 +319,15 @@ public class SunburstMarkTest
 
         float outer = canvas.Arcs.Max(a => a.Radius);
         float inner = canvas.Arcs.Min(a => a.Radius);
-        var firstBand = canvas.Arcs.First(a => Approx(a.Radius, outer) && a.End > a.Start);
+        var firstBand = canvas.Arcs.First(a => IsApprox(a.Radius, outer, 0.01) && a.End > a.Start);
         float mid = (firstBand.Start + firstBand.End) / 2f;
         float r = (outer + inner) / 2f;
 
         var hit = mark.HitTest(ctx, new Vector2(200f + r * MathF.Cos(mid), 150f + r * MathF.Sin(mid)));
 
         AssertThat(hit is not null).IsTrue();
-        AssertThat(Approx(hit!.ScreenX, 200)).IsTrue();
-        AssertThat(Approx(hit.ScreenY, 150)).IsTrue();
+        AssertThat(IsApprox(hit!.ScreenX, 200, 0.01)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenY, 150, 0.01)).IsTrue();
         AssertThat(hit.Label).IsEqual("A: 5");
     }
 

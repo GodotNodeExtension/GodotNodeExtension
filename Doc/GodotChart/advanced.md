@@ -287,12 +287,16 @@ it.
 (`CanvasCapabilities.SupportsSurfaceCapture`) **and** every mark of the chart paints its interaction state on the
 overlay (`Mark.InteractionStateInOverlay`). Among the built-in marks those are `LineMark`, `PointMark`,
 `IntervalMark` (stacked included), `BoxMark`, `CandlestickMark`, `HeatmapMark`, `LollipopMark`, `MilestoneMark`,
-`TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark, whose overlay stays empty because it has no state of its own). Seven marks answer false on purpose -
-`RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark`, `SunburstMark` - because their
-hover look is the element's own fill at a **translucent** opacity (repainting it on the overlay would composite it
-twice and darken it), because the highlight moves a label the cached layer already holds (`PieMark`), or because
-the geometry costs a full walk of the table (`RadarMark`, `SunburstMark`). Each of them says so on its own
-declaration, and a chart with any of them renders single-pass and says why once. A custom mark
+`TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark, whose overlay stays empty because it has no state of its own). The built-in marks that answer false are
+`RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark`, `SunburstMark` and **every
+geographic mark**: `GeoAreaMark`, `GeoBubbleMark`, `GeoContourMark`, `GeoFieldFillMark`, `GeoFlowMark`,
+`GeoHexbinMark` and `GeoPathMark` answer false explicitly, while `GeoDotDensityMark`, `GeoGraphMark`,
+`GeoFieldBandMark` and `GeoHeatmapMark` (through `GeoFieldFillMark`) inherit the base default. The first seven
+answer false because their hover look is the element's own fill at a **translucent** opacity (repainting it on the
+overlay would composite it twice and darken it), because the highlight moves a label the cached layer already
+holds (`PieMark`), or because the geometry costs a full walk of the table (`RadarMark`, `SunburstMark`); the
+geographic marks paint their hover look in the data layer. A chart with any of them - including any chart that
+contains a geographic mark - renders single-pass and says why once. A custom mark
 opts in by drawing its hover/selection look in `RenderOverlay` and answering true - `MarkContext.StateInOverlay`
 tells the two halves apart, so a mark may well keep painting its state in `Render` while the chart is not caching,
 which is what keeps a chart that never turns the option on identical to what it always looked like.
@@ -803,7 +807,7 @@ whose marks are all geographic draws no grid, no axes and no crosshair, and rese
 ## Series Information Query
 
 ```csharp compile
-// Get all series with their colors
+// Categorical series with their colours (continuous scales return an empty list)
 IReadOnlyList<(string Key, Color Color)> series = chart.GetSeriesInfo();
 
 // Get current render data snapshot

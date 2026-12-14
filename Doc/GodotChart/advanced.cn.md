@@ -255,11 +255,14 @@ chart.Render();
 **什么时候不会启用。** 只有当画布后端能读回自己的表面（`CanvasCapabilities.SupportsSurfaceCapture`）**并且**图上每个
 mark 都把交互态画在覆盖层（`Mark.InteractionStateInOverlay`）时，图层才会被保留。内置 mark 里回答 true 的是 `LineMark`、
 `PointMark`、`IntervalMark`（含堆叠）、`BoxMark`、`CandlestickMark`、`HeatmapMark`、`LollipopMark`、`MilestoneMark`、
-`TimelineMark`、`WaffleMark`、`FunnelMark`、`GaugeMark`、`TreemapMark` 与 `SectionMark`（注解 mark，没有自己的交互态，覆盖层保持为空）。有七个 mark 是**刻意**回答 false 的 ——
-`RangeAreaMark`、`ViolinMark`、`PieMark`、`RadarMark`、`SankeyMark`、`ChordMark`、`SunburstMark` —— 原因是它们的 hover
+`TimelineMark`、`WaffleMark`、`FunnelMark`、`GaugeMark`、`TreemapMark` 与 `SectionMark`（注解 mark，没有自己的交互态，覆盖层保持为空）。回答 false 的内置 mark 有
+`RangeAreaMark`、`ViolinMark`、`PieMark`、`RadarMark`、`SankeyMark`、`ChordMark`、`SunburstMark`，以及**所有地理
+mark**：`GeoAreaMark`、`GeoBubbleMark`、`GeoContourMark`、`GeoFieldFillMark`、`GeoFlowMark`、`GeoHexbinMark`
+与 `GeoPathMark` 显式回答 false，而 `GeoDotDensityMark`、`GeoGraphMark`、`GeoFieldBandMark` 和
+`GeoHeatmapMark`（经由 `GeoFieldFillMark`）继承基类默认值。前七个回答 false 的原因是它们的 hover
 视觉就是元素自身**半透明**的填充（在覆盖层重画会合成两次、越描越深）、或者高亮要搬动缓存图里已经有的标签（`PieMark`）、
-或者几何本身要重走整表（`RadarMark`、`SunburstMark`）；这些原因都写在各自声明的注释里。图上只要有这类 mark，就退回单遍
-渲染并只提示一次原因。自定义 mark 只要把
+或者几何本身要重走整表（`RadarMark`、`SunburstMark`）；地理 mark 则把 hover 视觉画在数据层里。图上只要有这类 mark ——
+包括任何含地理 mark 的图表 —— 就退回单遍渲染并只提示一次原因。自定义 mark 只要把
 hover/选中的画法写进 `RenderOverlay` 并回答 true 就加入了这一侧 —— `MarkContext.StateInOverlay` 用来区分两半，所以
 一个 mark 完全可以在图表没开缓存时继续在 `Render` 里画交互态，这也正是"从不开这个开关的图表与它一贯的样子完全一致"的
 原因。
@@ -748,7 +751,7 @@ new Chart(canvas)
 ## 系列信息查询
 
 ```csharp compile
-// Get all series with their colors
+// Categorical series with their colours (continuous scales return an empty list)
 IReadOnlyList<(string Key, Color Color)> series = chart.GetSeriesInfo();
 
 // Get current render data snapshot

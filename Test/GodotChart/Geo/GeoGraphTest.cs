@@ -8,6 +8,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Tests.Support;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the topological geometry: <see cref="GeoGraphBuilder"/> (in code and from
@@ -18,9 +19,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class GeoGraphTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     // ── Building ───────────────────────────────────────────────────────────
 
@@ -48,7 +46,19 @@ public class GeoGraphTest
     public void ANodesIdentifierIsUnique()
     {
         var builder = new GeoGraphBuilder().Node("a", 0, 0);
-        _ = Asserts.Throws<InvalidOperationException>(() => builder.Node("a", 1, 1));
+        AssertThat(Asserts.Throws<InvalidOperationException>(() => builder.Node("a", 1, 1))).IsNotNull();
+    }
+
+    [TestCase]
+    public void TheConstructorRefusesADuplicateNodeIdentifierLikeTheBuilder()
+    {
+        var nodes = new List<GeoNode> { new("a", 0, 0), new("a", 1, 1) };
+
+        AssertThat(Asserts.Throws<InvalidOperationException>(() =>
+        {
+            var graph = new GeoGraph(nodes, []);
+            GC.KeepAlive(graph);
+        })).IsNotNull();
     }
 
     [TestCase]

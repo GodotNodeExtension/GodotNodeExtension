@@ -3,7 +3,9 @@ namespace GodotNodeExtension.Tests.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Geo;
 using System;
 using GdUnit4;
+using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the SVG path reader behind <see cref="GeoGeometryBuilder.Path"/>: the commands a
@@ -18,9 +20,6 @@ public class SvgPathTest
     /// <summary>A builder that reads the path the way a design tool's canvas is laid out (y up for the test).</summary>
     private static GeoGeometryBuilder Builder() => new() { SvgYDown = false, CurveSegments = 8 };
 
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     [TestCase]
     public void AFilledPathBecomesRings()
@@ -150,23 +149,21 @@ public class SvgPathTest
     }
 
     [TestCase]
+    public void ATruncatedArcIsReportedAndKeepsWhatWasRead()
+    {
+        // An arc that ends before its flags must not read past the end of the path data: the parse stops, and
+        // the line read before it is still a line.
+        var feature = Builder().Path("M0 0 L10 0 A5 5 0 0", outline: true).Feature();
+
+        AssertThat(feature.Geometry.Parts.Count).IsEqual(1);
+        AssertThat(feature.Geometry.Parts[0].Points.Count).IsEqual(2);
+    }
+
+    [TestCase]
     public void APathWithNothingToDrawIsRefused()
     {
         // A moveto alone is not a shape: the builder refuses it the way it refuses an empty polygon.
-        AssertThat(Refused(() => new GeoGeometryBuilder().Path("M0 0").Feature())).IsTrue();
-    }
-
-    /// <summary>Whether the builder refused the path (an argument it cannot draw is an error in the caller).</summary>
-    private static bool Refused(Action build)
-    {
-        try
-        {
-            build();
-            return false;
-        }
-        catch (ArgumentException)
-        {
-            return true;
-        }
+        AssertThat(Asserts.Throws<ArgumentException>(
+            () => new GeoGeometryBuilder().Path("M0 0").Feature())).IsNotNull();
     }
 }

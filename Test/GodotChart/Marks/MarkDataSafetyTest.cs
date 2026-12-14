@@ -117,7 +117,8 @@ public class MarkDataSafetyTest
     /// </summary>
     private static (string? Error, int NonFinite) Render(MarkCases.MarkCase c, DirtyKind kind)
     {
-        var canvas = new FakeCanvas2D();
+        // A field mark paints through an RGBA image; the fake records it, so the mark really runs.
+        var canvas = new FakeCanvas2D { AcceptImages = true };
         var ctx = ContextFor(canvas, c, DirtyRows(c, kind));
         try
         {
@@ -301,7 +302,7 @@ public class MarkDataSafetyTest
     /// </summary>
     private static (string? Error, int Drawn, int NonFinite) RenderRows(MarkCases.MarkCase c, List<DataRow> rows)
     {
-        var canvas = new FakeCanvas2D();
+        var canvas = new FakeCanvas2D { AcceptImages = true };
         var scales = new ScaleSet();
         scales.Set(Channel.X, FittedScale(c, c.XField, includeZero: false));
         scales.Set(Channel.Y, FittedScale(c, c.YField, includeZero: true));
@@ -423,6 +424,38 @@ public class MarkDataSafetyTest
                             problems.Add($"{c.Name}.{field.Name}[{rowIndex}]: {nonFinite} non-finite coordinate(s)");
                     }
                 }
+            }
+        }
+
+        AssertThat(Report(problems)).IsEqual("");
+    }
+
+    // ── Timeline endpoints ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// A Timeline's bars span StartField..EndField, so those are the fields that can go non-finite. Both
+    /// endpoints go through <c>ScaleConvert.TryToDouble</c> in <c>TimelineMark.BarGeometry</c>: NaN and
+    /// +/-Infinity mean "no value" and skip only that row, while the other bars still draw and no
+    /// non-finite coordinate reaches the canvas (GC-T44 - the case used to declare these as unguarded).
+    /// </summary>
+    [TestCase]
+    public void TimelineSkipsNonFiniteEndpointsWithoutLosingTheOtherBars()
+    {
+        var markCase = MarkCases.All.First(c => c.Name == "TimelineMark");
+        var problems = new List<string>();
+        foreach (string field in new[] { "start", "end" })
+        {
+            foreach (double broken in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+            {
+                var rows = Copies(markCase.Data);
+                rows[0].Set(field, broken);
+
+                var (error, drawn, nonFinite) = RenderRows(markCase, rows);
+                if (error != null) { problems.Add($"{field}={broken}: {error}"); continue; }
+                if (nonFinite > 0)
+                    problems.Add($"{field}={broken}: {nonFinite} non-finite coordinate(s)");
+                if (drawn == 0)
+                    problems.Add($"{field}={broken}: the intact row stopped drawing too");
             }
         }
 

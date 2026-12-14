@@ -41,7 +41,11 @@ public sealed class GeoViewport
     /// <summary>The frame this viewport projects through. Fixed for the lifetime of the viewport.</summary>
     public IGeoFrame Frame { get; }
 
-    /// <summary>Horizontal coordinate the viewport is centred on (longitude for a WGS84 frame).</summary>
+    /// <summary>
+    /// Horizontal coordinate the viewport is centred on (longitude for a WGS84 frame). With a wrapping frame
+    /// and pan bounds that cross the antimeridian, it stays in the bounds' unrolled range (170..190) instead
+    /// of folding to the frame's own range.
+    /// </summary>
     public double CenterX { get; private set; }
 
     /// <summary>Vertical coordinate the viewport is centred on (latitude for a WGS84 frame).</summary>
@@ -155,18 +159,21 @@ public sealed class GeoViewport
     public void SetZoom(double zoomLevel) => SetView(CenterX, CenterY, zoomLevel);
 
     /// <summary>
-    /// Turn horizontal wrapping on or off; see <see cref="WrapsX"/>.
+    /// Turn horizontal wrapping on or off; see <see cref="WrapsX"/>. A frame that does not wrap horizontally
+    /// (a plane frame) ignores a request to turn it on, so its coordinates are never folded back into it.
     /// </summary>
     /// <param name="wrapsX">Whether the horizontal axis wraps.</param>
     public void SetWrapX(bool wrapsX)
     {
-        if (WrapsX == wrapsX) return;
-        WrapsX = wrapsX;
+        bool enabled = wrapsX && Frame.WrapsX;
+        if (WrapsX == enabled) return;
+        WrapsX = enabled;
         Changed?.Invoke();
     }
 
     /// <summary>
-    /// Limit where the centre can be moved, or clear the limit.
+    /// Limit where the centre can be moved, or clear the limit. On a wrapping frame, bounds that cross the
+    /// antimeridian are given unrolled (170..190) and the centre stays in that same range.
     /// </summary>
     /// <param name="bounds">Bounds the centre stays inside, or null for no limit.</param>
     public void SetPanBounds(GeoBounds? bounds)
@@ -268,17 +275,27 @@ public sealed class GeoViewport
 
     /// <summary>
     /// Apply a candidate view: clamped to <see cref="PanBounds"/>, folded by a wrapping frame, and
-    /// published only when it differs from the current one.
+    /// published only when it differs from the current one. A wrapping viewport with pan bounds that cross
+    /// the antimeridian keeps the centre in the bounds' unrolled range - the candidate is first moved to the
+    /// nearest copy of the world - so the next move continues from the same copy instead of jumping.
     /// </summary>
     private void SetState(double centerX, double centerY, double zoomLevel)
     {
         if (PanBounds is { } bounds)
         {
             var limits = GeoBounds.FromCorners(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
+            if (WrapsX && Frame.WorldWidth > 0)
+            {
+                double centerOfBounds = (limits.MinX + limits.MaxX) / 2.0;
+                centerX += Math.Round((centerOfBounds - centerX) / Frame.WorldWidth) * Frame.WorldWidth;
+            }
             centerX = Math.Clamp(centerX, limits.MinX, limits.MaxX);
             centerY = Math.Clamp(centerY, limits.MinY, limits.MaxY);
         }
-        if (WrapsX) centerX = Frame.WrapX(centerX);
+        else if (WrapsX)
+        {
+            centerX = Frame.WrapX(centerX);
+        }
 
         if (Same(centerX, CenterX) && Same(centerY, CenterY) && Same(zoomLevel, ZoomLevel)) return;
 

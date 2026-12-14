@@ -1,5 +1,6 @@
 namespace GodotNodeExtension.Component.GodotChart.Geo;
 
+using System;
 using System.Collections.Generic;
 using Canvas;
 
@@ -38,7 +39,9 @@ internal static class GeoPaths
 
     /// <summary>
     /// Append the area of <paramref name="features"/> to <paramref name="path"/>, in screen coordinates: every
-    /// ring of a feature in one subpath (so its holes are carved out of it), features one after another.
+    /// ring of a feature in one subpath (so its holes are carved out of it), features one after another. Only
+    /// polygon geometry is an area: a point or a polyline is skipped even when it has three or more points, or
+    /// a route would be filled and used as a clip as if it were a closed region.
     /// </summary>
     /// <param name="path">Path to append to; the caller resets it when it does not want what is already in it.</param>
     /// <param name="features">Features to project and append.</param>
@@ -49,12 +52,55 @@ internal static class GeoPaths
     {
         foreach (var feature in features)
         {
+            if (feature.Geometry.Kind is not (GeoShapeKind.Polygon or GeoShapeKind.MultiPolygon)) continue;
             foreach (var part in feature.Geometry.Parts)
             {
                 if (part.Points.Count < 3) continue;   // a point or a line says nothing about an area
                 Append(path, ProjectRing(part, viewport, plot));
             }
         }
+    }
+
+    /// <summary>
+    /// Whether a frame coordinate is inside any polygon feature: inside one of its outer rings and outside the
+    /// holes that belong to that outer ring. Points and polylines cover no area and answer false.
+    /// </summary>
+    /// <param name="features">Features to test, in frame coordinates.</param>
+    /// <param name="x">Horizontal frame coordinate.</param>
+    /// <param name="y">Vertical frame coordinate.</param>
+    internal static bool Contains(IReadOnlyList<GeoFeature> features, double x, double y)
+    {
+        ArgumentNullException.ThrowIfNull(features);
+        var point = new GeoPoint(x, y);
+        foreach (var feature in features)
+        {
+            if (feature.Geometry.Kind is not (GeoShapeKind.Polygon or GeoShapeKind.MultiPolygon)) continue;
+            var parts = feature.Geometry.Parts;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var outer = parts[i];
+                if (outer.IsHole) continue;
+
+                int holeEnd = i + 1;
+                while (holeEnd < parts.Count && parts[holeEnd].IsHole) holeEnd++;
+
+                bool inHole = false;
+                for (int j = i + 1; j < holeEnd; j++)
+                {
+                    var hole = parts[j];
+                    if (hole.Points.Count >= 3 && GeoMath.PointInPolygon(point, hole.Points))
+                    {
+                        inHole = true;
+                        break;
+                    }
+                }
+
+                if (!inHole && outer.Points.Count >= 3 && GeoMath.PointInPolygon(point, outer.Points))
+                    return true;
+                i = holeEnd - 1;
+            }
+        }
+        return false;
     }
 
     /// <summary>Append one ring that is already projected as a closed subpath.</summary>

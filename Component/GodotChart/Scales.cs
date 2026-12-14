@@ -705,8 +705,7 @@ public class SequentialColorScale : IContinuousColorScale
     /// <summary>Map a value to [0, 1] within the domain range.</summary>
     public double Map(object value)
     {
-        double v = ScaleConvert.ToDouble(value, nameof(SequentialColorScale));
-        if (!double.IsFinite(v)) return double.NaN;
+        if (!ScaleConvert.TryToDouble(value, out double v)) return double.NaN;
         // The one degenerate-domain convention of the family (see LinearScale.Map): the middle of the ramp.
         if (ScaleMath.IsDegenerate(Min, Max)) return 0.5;
         return Math.Clamp((v - Min) / (Max - Min), 0, 1);
@@ -842,11 +841,20 @@ public class ClassColorScale : IClassedColorScale
     {
         // One class has no ends to spread over: it sits in the middle, as a one-category ordinal scale does.
         if (_colours.Length <= 1) return 0.5;
-        return ClassOf(ScaleConvert.ToDouble(value, nameof(ClassColorScale))) / (double)(_colours.Length - 1);
+        // A value that is not a number has no class position either: it lands in the middle class, the same
+        // "no position" convention as ClassOf and the rest of the family.
+        double v = ScaleConvert.TryToDouble(value, out double parsed) ? parsed : double.NaN;
+        return ClassOf(v) / (double)(_colours.Length - 1);
     }
 
     /// <summary>Map a value to the colour of its class.</summary>
-    public Color MapColor(object value) => _colours[ClassOf(ScaleConvert.ToDouble(value, nameof(ClassColorScale)))];
+    public Color MapColor(object value)
+    {
+        // A value that cannot be read as a number has no position: the middle class is its answer, exactly
+        // as for a non-finite number (see ClassOf).
+        double v = ScaleConvert.TryToDouble(value, out double parsed) ? parsed : double.NaN;
+        return _colours[ClassOf(v)];
+    }
 
     /// <summary>
     /// Fit the domain from the data. The classes stay the ones the page cut, only the range the legend's two ends
@@ -1197,8 +1205,7 @@ public class DivergingColorScale : IContinuousColorScale
     /// <summary>Map a value to [0, 1] within the domain range.</summary>
     public double Map(object value)
     {
-        double v = ScaleConvert.ToDouble(value, nameof(DivergingColorScale));
-        if (!double.IsFinite(v)) return double.NaN;
+        if (!ScaleConvert.TryToDouble(value, out double v)) return double.NaN;
         double range = Max - Min;
         if (ScaleMath.IsDegenerate(Min, Max)) return 0.5;
         return Math.Clamp((v - Min) / range, 0, 1);
@@ -1212,8 +1219,7 @@ public class DivergingColorScale : IContinuousColorScale
     /// </summary>
     public Color MapColor(object value)
     {
-        double v = ScaleConvert.ToDouble(value, nameof(DivergingColorScale));
-        if (!double.IsFinite(v)) return MidColor;
+        if (!ScaleConvert.TryToDouble(value, out double v)) return MidColor;
 
         // A collapsed domain (every value equal to the midpoint, e.g. all-zero data) has no side to
         // pick: the neutral colour is the only honest answer. Without this the "above the midpoint"

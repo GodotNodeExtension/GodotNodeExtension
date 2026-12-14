@@ -6,6 +6,7 @@ using System.Linq;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="LinearScale"/>: linear mapping of a numeric domain to
@@ -16,23 +17,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class LinearScaleTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
-
-    /// <summary>True when <paramref name="action"/> throws exactly <typeparamref name="T"/>.</summary>
-    private static bool Throws<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-            return false;
-        }
-        catch (T)
-        {
-            return true;
-        }
-    }
 
     // ── Mapping ────────────────────────────────────────────────────────────
 

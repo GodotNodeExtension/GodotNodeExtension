@@ -3,7 +3,9 @@ namespace GodotNodeExtension.Tests.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using System.Collections.Generic;
+using System.Linq;
 using GdUnit4;
+using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
@@ -133,5 +135,35 @@ public class GeoPathMarkTest
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.MarkType).IsEqual(nameof(GeoPathMark));
         AssertThat(chart.HitTest(awayFromIt) is null).IsTrue();
+    }
+
+    /// <summary>
+    /// The line colours are baked into the projected lines, so editing an identity scale's fallback palette in
+    /// place has to rebuild them; otherwise the lines keep the old palette.
+    /// </summary>
+    [TestCase]
+    public void EditingTheColourPaletteRebuildsTheLines()
+    {
+        var canvas = new FakeCanvas2D();
+        var scale = new IdentityColorScale { Palette = [Colors.Red, Colors.Blue] };
+        scale.Fit(new object[] { 30.0, 70.0 });
+        var rows = new List<DataRow>
+        {
+            TestContexts.Row(("name", "A"), ("value", 30.0)),
+            TestContexts.Row(("name", "B"), ("value", 70.0)),
+        };
+        var mark = new GeoPathMark { Features = Routes(), Missing = GeoJoinMissing.Silent };
+        using var chart = ChartWith(canvas, mark, rows);
+        chart.Scale(Channel.Color, scale);
+        chart.Render();
+        int before = canvas.StrokeColors.Count;
+
+        scale.Palette = [Colors.Green, Colors.Yellow];
+        chart.Render();
+
+        var strokes = canvas.StrokeColors.Skip(before).ToList();
+        AssertThat(strokes.Count).IsEqual(2);
+        AssertThat(strokes.Any(color => color == scale.MapColor(30.0))).IsTrue();
+        AssertThat(strokes.Any(color => color == scale.MapColor(70.0))).IsTrue();
     }
 }

@@ -1,9 +1,9 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
 using GodotNodeExtension.Component.GodotChart.Geo;
-using System;
 using GdUnit4;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the coordinate layer: the sphere projections
@@ -15,9 +15,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class GeoFrameTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     /// <summary>Latitudes a projection round trip is sampled at, including both truncation limits.</summary>
     private static readonly double[] Latitudes = [-85.05112878, -66.5, -23.4378, 0, 12.3, 45.0, 66.5, 85.05112878];

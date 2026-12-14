@@ -6,6 +6,7 @@ using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for the data layer of <see cref="Chart"/> (Chart.Data.cs): replacing and appending rows,
@@ -57,8 +58,6 @@ public class ChartDataTest
         }
     }
 
-    private static void Approx(double actual, double expected, double tolerance = 1e-6)
-        => AssertThat(Math.Abs(actual - expected) <= tolerance).IsTrue();
 
     [TestCase]
     public void DataAppliesTheWindowSizeLikeAppendData()
@@ -97,7 +96,7 @@ public class ChartDataTest
         AssertThat(chart.GetRenderDataSnapshot().Count).IsEqual(3);
         chart.Render();
         AssertThat(probe.LastDataCount).IsEqual(3);
-        Approx(chart.GetRenderDataSnapshot()[2].Get<double>("x"), 4);   // the newest row survives
+        Approx(chart.GetRenderDataSnapshot()[2].Get<double>("x"), 4, 1e-6);   // the newest row survives
 
         chart.AppendData(new List<DataRow>
         {
@@ -105,7 +104,7 @@ public class ChartDataTest
             TestContexts.Row(("x", 10.0), ("y", 10.0)),
         });
         AssertThat(chart.GetRenderDataSnapshot().Count).IsEqual(3);
-        Approx(chart.GetRenderDataSnapshot()[2].Get<double>("x"), 10);
+        Approx(chart.GetRenderDataSnapshot()[2].Get<double>("x"), 10, 1e-6);
     }
 
     [TestCase]
@@ -113,14 +112,9 @@ public class ChartDataTest
     {
         var chart = new Chart(new FakeCanvas2D());
 
-        AssertThat(CaptureException(() => chart.Transform(null!)) is ArgumentNullException).IsTrue();
+        AssertThat(Throws<Exception>(() => chart.Transform(null!)) is ArgumentNullException).IsTrue();
     }
 
-    private static Exception? CaptureException(Action action)
-    {
-        try { action(); return null; }
-        catch (Exception ex) { return ex; }
-    }
 
     [TestCase]
     public void TransformsRunInOrderAndOnlyOnceWhileTheDataIsUnchanged()
@@ -137,7 +131,7 @@ public class ChartDataTest
         chart.Render();
         AssertThat(add10.Calls).IsEqual(1);
         AssertThat(add100.Calls).IsEqual(1);
-        Approx(FirstValue(chart), 111);   // 1 + 10, then + 100: the transforms run in order
+        Approx(FirstValue(chart), 111, 1e-6);   // 1 + 10, then + 100: the transforms run in order
 
         chart.Render();
         AssertThat(add10.Calls).IsEqual(1);     // cached: the pipeline does not run again
@@ -147,7 +141,7 @@ public class ChartDataTest
         chart.Render();
         AssertThat(add10.Calls).IsEqual(2);
         AssertThat(add100.Calls).IsEqual(2);
-        Approx(FirstValue(chart), 112);
+        Approx(FirstValue(chart), 112, 1e-6);
     }
 
     /// <summary>
@@ -175,7 +169,7 @@ public class ChartDataTest
         AssertThat(probe.LastDataVersion != dataVersionBefore).IsTrue();
         AssertThat(chart.TryGetDomain(Channel.Y, out _, out double maxAfter)).IsTrue();
         AssertThat(maxAfter > 100).IsTrue();
-        Approx(FirstValue(chart), 101);
+        Approx(FirstValue(chart), 101, 1e-6);
     }
 
     /// <summary>
@@ -197,8 +191,8 @@ public class ChartDataTest
         chart.Render();
 
         AssertThat(chart.TryGetDomain(Channel.Y, out double min, out double max)).IsTrue();
-        Approx(min, 0);
-        Approx(max, 5);
+        Approx(min, 0, 1e-6);
+        Approx(max, 5, 1e-6);
     }
 
     [TestCase]
@@ -255,7 +249,7 @@ public class ChartDataTest
     {
         var chart = new Chart(new FakeCanvas2D());
 
-        AssertThat(CaptureException(() => chart.Data(null!)) is ArgumentNullException).IsTrue();
+        AssertThat(Throws<Exception>(() => chart.Data(null!)) is ArgumentNullException).IsTrue();
     }
 
     [TestCase]

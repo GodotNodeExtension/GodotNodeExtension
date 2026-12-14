@@ -44,7 +44,7 @@ custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
 autowrap_mode = 3
-text = "[b]Geographic charts[/b] — five sections, all of them the same map file: [code]Assets/geo-us-mainland.geojson[/code], the [b]contiguous[/b] United States (48 states and the District of Columbia, from Natural Earth, public domain; Alaska, Hawaii and Puerto Rico are left out — a Mercator map draws them far from the mainland and larger than life, so they would decide the framing), read at runtime with [code]GeoJsonReader[/code] and never fetched from the network. A map takes [b]Ctrl+wheel[/b] to zoom and the [b]middle drag[/b] to pan (a plain wheel scrolls this page, as it should); double-click keeps its Cartesian meaning. Scroll down: each section explains what to look at, and every chart is a [b]ChartView[/b] node whose Kind, fields and rows are set right here in the scene. The values are approximate 2020 populations in millions, joined to the states by name — a page's own table meets a map file at [code]GeoDataJoiner[/code]."
+text = "[b]Geographic charts[/b] — thirteen sections, all of them the same map file: [code]Assets/geo-us-mainland.geojson[/code], the [b]contiguous[/b] United States (48 states and the District of Columbia, from Natural Earth, public domain; Alaska, Hawaii and Puerto Rico are left out — a Mercator map draws them far from the mainland and larger than life, so they would decide the framing), read at runtime with [code]GeoJsonReader[/code] and never fetched from the network. A map takes [b]Ctrl+wheel[/b] to zoom and a [b]left drag[/b] to pan (a plain wheel scrolls this page, as it should); a [b]left click[/b] without a drag still selects, and double-click keeps its Cartesian meaning. Scroll down: each section explains what to look at, and every chart is a [b]ChartView[/b] node whose Kind and fields are set in the scene, with its rows supplied by the page's script. The values are approximate 2020 populations in millions, joined to the states by name — a page's own table meets a map file at [code]GeoDataJoiner[/code]."
 fit_content = true
 scroll_active = false
 
@@ -87,7 +87,7 @@ custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
 autowrap_mode = 3
-text = "[b]2 · Geometry layer — the base map[/b]\nThe same mark, the same features, and one switch different: [code]Shade = false[/code] binds no colour at all, so the layer draws outlines only, no legend, no scale of its own. This is the picture the next two sections are drawn on — and it is why a geographic chart does not need a tile basemap to be readable: the data is the subject, the geometry is the container."
+text = "[b]2 · Geometry layer — the base map[/b]\nThe same mark, the same features, and two switches different: [code]Shade = false[/code] draws outlines only instead of filling each region (it does not hide the legend by itself), and the page also sets [code]Legend = None[/code], so the layer has no legend or scale of its own. This is the picture the next two sections are drawn on — and it is why a geographic chart does not need a tile basemap to be readable: the data is the subject, the geometry is the container."
 fit_content = true
 scroll_active = false
 
@@ -352,7 +352,7 @@ custom_minimum_size = Vector2(1, 0)
 layout_mode = 2
 bbcode_enabled = true
 autowrap_mode = 3
-text = "[b]11 · The same field in classes — a printed weather map[/b]\n[i]GeoFieldFillMark[/i] with a stepped ramp, and [i]GeoContourMark[/i] over it · the colour changes at each isotherm instead of running continuously through it, which is how a weather map is printed: flat bands, and the lines name the boundaries. The bands and the lines are the same values of the same field, so a class boundary cannot drift away from its line."
+text = "[b]11 · The same field in classes — a printed weather map[/b]\n[i]GeoFieldBandMark[/i] with a stepped colour scale, and [i]GeoContourMark[/i] over it · the colour changes at each isotherm instead of running continuously through it, which is how a weather map is printed: flat bands, and the lines name the boundaries. The bands and the lines are the same values of the same field, so a class boundary cannot drift away from its line."
 fit_content = true
 scroll_active = false
 

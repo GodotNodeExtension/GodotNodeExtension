@@ -11,6 +11,7 @@ using GodotNodeExtension.Component.GodotChart.Marks;
 using GodotNodeExtension.Tests.Support;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// <see cref="Chart.MinimumSize"/> - the size the content (title, legend, axis labels, axis titles and a
@@ -55,8 +56,6 @@ public class MinimumSizeTest
         return chart;
     }
 
-    private static void Approx(float actual, float expected, float tolerance = 1f)
-        => AssertThat(MathF.Abs(actual - expected) <= tolerance).IsTrue();
 
     // ── What the minimum is made of ─────────────────────────────────────────
 
@@ -88,7 +87,7 @@ public class MinimumSizeTest
         // An X axis title needs its line *and* a second label line (one to draw the title in, one for the
         // labels), which is what the minimum reserves for it.
         var xTitled = Build(new FakeCanvas2D(), theme, c => c.XAxis(new AxisConfig { Title = "Month" }));
-        Approx(xTitled.MinimumSize.Y - baseY, theme.AxisTitleMargin + lineH * 2f);
+        Approx(xTitled.MinimumSize.Y - baseY, theme.AxisTitleMargin + lineH * 2f, 1f);
 
         // A Y axis title reserves width for its band next to the label column, and no height.
         var yTitled = Build(new FakeCanvas2D(), theme, c => c.YAxis(new AxisConfig { Title = "Revenue" }));

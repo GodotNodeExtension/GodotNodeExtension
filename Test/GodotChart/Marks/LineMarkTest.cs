@@ -21,6 +21,7 @@ using static GdUnit4.Assertions;
 public class LineMarkTest
 {
     private static readonly string[] SingleCategory = { "A" };
+    private static readonly string[] TwoCategories = { "A", "B" };
     private static readonly string[] ThreeCategories = { "A", "B", "C" };
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
@@ -157,6 +158,105 @@ public class LineMarkTest
 
         AssertThat(canvas.FillCount).IsEqual(2);    // one band per series
         AssertThat(canvas.StrokeCount).IsEqual(2);  // and one top line per series
+    }
+
+    [TestCase]
+    public void LineNormalizeIgnoresNegativeValuesAndKeepsGeometryInTheUnitRange()
+    {
+        var data = new List<DataRow>
+        {
+            D(("cat", "A"), ("value", 30.0), ("series", "S1")),
+            D(("cat", "A"), ("value", -20.0), ("series", "S2")),
+            D(("cat", "B"), ("value", 10.0), ("series", "S1")),
+            D(("cat", "B"), ("value", -5.0), ("series", "S2")),
+        };
+        var encodes = TestContexts.XyEncodes("cat", "value");
+        encodes.Set(Channel.Color, new FieldEncode("series"));
+
+        var scales = new ScaleSet();
+        scales.Set(Channel.X, Ordinal(TwoCategories));
+        scales.Set(Channel.Y, new LinearScale(0, 1));
+
+        // The stacked renderer does not draw labels; the path points are the geometry proxy: every point
+        // of the normalised bands has to stay on the [0, 1] axis.
+        var canvas = new FakeCanvas2D();
+        new LineMark { Stack = StackMode.Normalize, Smooth = false }.Render(
+            TestContexts.Mark(canvas, data, encodes, scales));
+
+        AssertThat(canvas.PathPoints.Count > 0).IsTrue();
+        AssertThat(canvas.NonFiniteCoordinateCount).IsEqual(0);
+        var plot = TestContexts.DefaultPlot;
+        AssertThat(canvas.PathPoints.All(p =>
+            p.X >= plot.X - 0.01f && p.X <= plot.X + plot.Width + 0.01f)).IsTrue();
+        AssertThat(canvas.PathPoints.All(p =>
+            p.Y >= plot.Y - 0.01f && p.Y <= plot.Y + plot.Height + 0.01f)).IsTrue();
+    }
+
+    [TestCase]
+    public void LineNormalizeAllNegativeCategoryCollapsesToZero()
+    {
+        var data = new List<DataRow>
+        {
+            D(("cat", "A"), ("value", -10.0), ("series", "S1")),
+            D(("cat", "A"), ("value", -5.0), ("series", "S2")),
+            D(("cat", "B"), ("value", -3.0), ("series", "S1")),
+            D(("cat", "B"), ("value", -1.0), ("series", "S2")),
+        };
+        var encodes = TestContexts.XyEncodes("cat", "value");
+        encodes.Set(Channel.Color, new FieldEncode("series"));
+
+        var scales = new ScaleSet();
+        scales.Set(Channel.X, Ordinal(TwoCategories));
+        scales.Set(Channel.Y, new LinearScale(0, 1));
+
+        var canvas = new FakeCanvas2D();
+        new LineMark { Stack = StackMode.Normalize, Smooth = false }.Render(
+            TestContexts.Mark(canvas, data, encodes, scales));
+
+        AssertThat(canvas.PathPoints.Count > 0).IsTrue();
+        AssertThat(canvas.NonFiniteCoordinateCount).IsEqual(0);
+        var plot = TestContexts.DefaultPlot;
+        AssertThat(canvas.PathPoints.All(p =>
+            p.Y >= plot.Y - 0.01f && p.Y <= plot.Y + plot.Height + 0.01f)).IsTrue();
+    }
+
+    /// <summary>
+    /// Re-encoding the colour channel after the first render must regroup the series: the chart bumps
+    /// its layout version but not its data version, so the grouping cache keyed on the data version
+    /// alone kept the two old series and still drew two lines after all rows mapped to one new series.
+    /// </summary>
+    [TestCase]
+    public void LineColorEncodeChangedAfterFirstRenderRegroupsSeries()
+    {
+        var canvas = new FakeCanvas2D();
+        using var chart = new Chart(canvas) { Width = 400f, Height = 300f };
+        chart.Data(new List<DataRow>
+        {
+            D(("cat", "A"), ("value", 10.0), ("series", "S1"), ("other", "O1")),
+            D(("cat", "B"), ("value", 20.0), ("series", "S1"), ("other", "O1")),
+            D(("cat", "A"), ("value", 30.0), ("series", "S2"), ("other", "O1")),
+            D(("cat", "B"), ("value", 40.0), ("series", "S2"), ("other", "O1")),
+        });
+        chart.Mark(new LineMark { Smooth = false });
+        chart.Encode(Channel.X, "cat");
+        chart.Encode(Channel.Y, "value");
+        chart.Encode(Channel.Color, "series");
+        // Isolate the mark's own strokes from the chart's grid/axes so the count is the series count.
+        chart.BackgroundRenderer = null;
+        chart.TitleRenderer = null;
+        chart.GridRenderer = null;
+        chart.AxisRenderer = null;
+        chart.AxisLabelRenderer = null;
+        chart.LegendRenderer = null;
+        chart.CrosshairRenderer = null;
+
+        chart.Render();
+        int strokesBefore = canvas.StrokeCount;
+
+        chart.Encode(Channel.Color, "other");
+        chart.Render();
+
+        AssertThat(canvas.StrokeCount - strokesBefore).IsEqual(1);
     }
 
     /// <summary>

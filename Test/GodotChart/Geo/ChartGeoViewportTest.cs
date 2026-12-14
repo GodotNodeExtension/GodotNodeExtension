@@ -6,8 +6,11 @@ using System.Collections.Generic;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
+using GodotNodeExtension.Component.GodotChart.Canvas;
+using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the geographic API on <see cref="Chart"/>: the frame a chart starts with,
@@ -20,9 +23,6 @@ public class ChartGeoViewportTest
 {
     private static readonly PlotArea Plot = new(0f, 0f, 400f, 300f);
 
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     /// <summary>A chart with one bar to render, so the pipeline has something to do.</summary>
     private static Chart BarChart(FakeCanvas2D canvas)
@@ -98,11 +98,34 @@ public class ChartGeoViewportTest
     }
 
     [TestCase]
+    public void ReplacingTheFrameWithAGeoMarkProvidesANewDefaultViewportAndKeepsDrawing()
+    {
+        var canvas = new FakeCanvas2D();
+        using var chart = new Chart(canvas) { Width = 400f, Height = 300f };
+        chart.Legend(new LegendConfig { Position = LegendPosition.None });
+        var feature = new GeoGeometryBuilder()
+            .Polygon((10, 10), (90, 10), (90, 90), (10, 90))
+            .Feature("A", "A");
+        chart.Mark(new GeoAreaMark { Features = [feature], RowField = "name", Missing = GeoJoinMissing.Silent });
+
+        chart.Render();
+        int strokesBefore = canvas.StrokeCount;
+        chart.SetGeoFrame(GeoFrames.CustomPlane(0.0, 0.0, 100.0, 100.0));
+
+        // The old view's centre and zoom are discarded, but a geographic mark still gets a viewport to
+        // draw through - otherwise the layer silently turns empty.
+        AssertThat(chart.GeoViewport is not null).IsTrue();
+        AssertThat(ReferenceEquals(chart.GeoViewport!.Frame, chart.GeoFrame)).IsTrue();
+        chart.Render();
+        AssertThat(canvas.StrokeCount > strokesBefore).IsTrue();
+    }
+
+    [TestCase]
     public void ANullFrameIsRejected()
     {
         using var chart = BarChart(new FakeCanvas2D());
 
-        _ = Asserts.Throws<ArgumentNullException>(() => chart.SetGeoFrame(null!));
+        AssertThat(Asserts.Throws<ArgumentNullException>(() => chart.SetGeoFrame(null!))).IsNotNull();
     }
 
     // ── Navigation through the chart API ───────────────────────────────────
@@ -137,6 +160,62 @@ public class ChartGeoViewportTest
         AssertThat(ReferenceEquals(returned, chart)).IsTrue();
         AssertThat(chart.GeoViewport!.WrapsX).IsFalse();
         AssertThat(chart.GeoViewport.PanBounds is not null).IsTrue();
+    }
+
+    [TestCase]
+    public void WrapXIsOnlyHonouredByAFrameThatWraps()
+    {
+        using var chart = BarChart(new FakeCanvas2D());
+        chart.SetGeoFrame(GeoFrames.CustomPlane(0.0, 0.0, 100.0, 100.0));
+
+        chart.SetGeoWrapX(true);
+
+        AssertThat(chart.GeoViewport is not null).IsTrue();
+        AssertThat(chart.GeoViewport!.WrapsX).IsFalse();
+    }
+
+    [TestCase]
+    public void AConfigureChartFrameChangeStillDrawsTheGeneratedGrid()
+    {
+        var tree = Asserts.RequireSceneTree();
+        var canvas = new FakeCanvas2D();
+        var view = new ChartView
+        {
+            Size = new Vector2(240f, 180f),
+            Kind = ChartKind.GeoArea,
+            CanvasFactory = (_, _) => canvas,
+            // The host sets its own frame after the view built the rows-only grid and fitted it.
+            ConfigureChart = chart => chart.SetGeoFrame(GeoFrames.CustomPlane(0.0, 0.0, 2.0, 1.0)),
+        };
+        tree.Root.AddChild(view);
+        try
+        {
+            view.SetValues(new[] { ("A", 10.0), ("B", 20.0) });
+            PumpViewFrame(view, 2);
+
+            AssertThat(view.Chart is not null).IsTrue();
+            AssertThat(view.Chart!.GeoViewport is not null).IsTrue();
+            // One fill is the background; the generated grid cells are the other ones. Without a viewport the
+            // geographic layer is empty and only the background is left.
+            AssertThat(canvas.FillColors.Count > 1).IsTrue();
+        }
+        finally
+        {
+            view.GetParent()?.RemoveChild(view);
+            view.Free();
+        }
+    }
+
+    /// <summary>Run one frame the way the engine does: the view rebuilds, its surface then draws.</summary>
+    private static void PumpViewFrame(ChartView view, int frames)
+    {
+        for (int i = 0; i < frames; i++)
+        {
+            view._Process(0.016f);
+            foreach (var child in view.GetChildren(includeInternal: true))
+                if (child is Canvas2DControl surface)
+                    surface._Process(0.016f);
+        }
     }
 
     // ── Isolation from the Cartesian path ──────────────────────────────────

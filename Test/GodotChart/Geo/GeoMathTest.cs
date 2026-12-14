@@ -1,10 +1,10 @@
 namespace GodotNodeExtension.Tests.GodotChart.Geo;
 
 using GodotNodeExtension.Component.GodotChart.Geo;
-using System;
 using System.Collections.Generic;
 using GdUnit4;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the plane geometry <see cref="GeoMath"/> offers a geographic mark: point in
@@ -23,9 +23,6 @@ public class GeoMathTest
     private static readonly IReadOnlyList<GeoPoint> Notched =
         [new(0, 0), new(10, 0), new(10, 5), new(5, 5), new(5, 10), new(0, 10), new(0, 0)];
 
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     // ── Point in polygon ───────────────────────────────────────────────────
 

@@ -1,6 +1,5 @@
 namespace GodotNodeExtension.Tests.GodotChart.Marks;
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
@@ -9,6 +8,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="HeatmapMark"/>.
@@ -25,8 +25,6 @@ public class HeatmapMarkTest
 {
     // ── shared helpers ──
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -77,8 +75,8 @@ public class HeatmapMarkTest
         float firstRowCentre = canvas.Rects[0].Y + canvas.Rects[0].H / 2f;
         float secondRowCentre = canvas.Rects[2].Y + canvas.Rects[2].H / 2f;
 
-        AssertThat(Approx(firstRowCentre, ctx.Plot.MapY(yScale.Map("1")))).IsTrue();
-        AssertThat(Approx(secondRowCentre, ctx.Plot.MapY(yScale.Map("2")))).IsTrue();
+        AssertThat(IsApprox(firstRowCentre, ctx.Plot.MapY(yScale.Map("1")), 0.01)).IsTrue();
+        AssertThat(IsApprox(secondRowCentre, ctx.Plot.MapY(yScale.Map("2")), 0.01)).IsTrue();
         // "1" is the first category of the domain, so it sits below "2" on screen.
         AssertThat(firstRowCentre > secondRowCentre).IsTrue();
     }
@@ -160,9 +158,9 @@ public class HeatmapMarkTest
 
         // cell = (100 - 10 * (2 - 1)) / 2 = 45 in both directions, columns at x = 0 and 55.
         AssertThat(canvas.Rects.Count).IsEqual(4);
-        AssertThat(Approx(canvas.Rects[0].W, 45)).IsTrue();
-        AssertThat(Approx(canvas.Rects[0].X, 0)).IsTrue();
-        AssertThat(Approx(canvas.Rects[1].X, 55)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].W, 45, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].X, 0, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[1].X, 55, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -221,8 +219,8 @@ public class HeatmapMarkTest
         var hit = mark.HitTest(ctx, new Vector2(cell.X + 1f, cell.Y + 1f));
 
         AssertThat(hit is not null).IsTrue();
-        AssertThat(Approx(hit!.ScreenX, cell.X + cell.W / 2f)).IsTrue();
-        AssertThat(Approx(hit.ScreenY, cell.Y + cell.H / 2f)).IsTrue();
+        AssertThat(IsApprox(hit!.ScreenX, cell.X + cell.W / 2f, 0.01)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenY, cell.Y + cell.H / 2f, 0.01)).IsTrue();
     }
 
     // ── Degenerate data ──

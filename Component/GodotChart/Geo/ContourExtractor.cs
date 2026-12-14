@@ -57,16 +57,16 @@ public static partial class ContourExtractor
                 double x1 = x0 + stepX;
                 double y1 = y0 + stepY;
 
-                // The crossings on the four edges, each present only when the edge straddles the level.
-                var crossings = new List<Vector2>(4);
-                AddCrossing(crossings, v00, v10, x0, y0, x1, y0, level);
-                AddCrossing(crossings, v01, v11, x0, y1, x1, y1, level);
-                AddCrossing(crossings, v00, v01, x0, y0, x0, y1, level);
-                AddCrossing(crossings, v10, v11, x1, y0, x1, y1, level);
-
-                // Two crossings make a segment; a saddle (four) is drawn as the two pairs the sampling gives.
-                for (int i = 1; i < crossings.Count; i += 2)
-                    segments.Add((crossings[i - 1], crossings[i]));
+                // The standard marching-squares rule picks which edge crossings a cell connects: a saddle
+                // pairs adjacent edges, using the centre (the four-corner average) to choose the pair, so the
+                // two segments never cross inside the cell.
+                double center = (v00 + v10 + v01 + v11) * 0.25;
+                int count = CellConnections(v00 >= level, v10 >= level, v11 >= level, v01 >= level,
+                                            center >= level, out var first, out var second);
+                if (count > 0)
+                    AddLineSegment(segments, first, v00, v10, v01, v11, x0, x1, y0, y1, level);
+                if (count > 1)
+                    AddLineSegment(segments, second, v00, v10, v01, v11, x0, x1, y0, y1, level);
             }
         }
 
@@ -91,14 +91,141 @@ public static partial class ContourExtractor
         return result;
     }
 
-    /// <summary>Add the crossing of an edge, when the two values straddle the level.</summary>
-    private static void AddCrossing(List<Vector2> crossings, double a, double b,
-                                    double ax, double ay, double bx, double by, double level)
+    /// <summary>The four edges of a marching-squares cell, in a fixed order.</summary>
+    private enum CellEdge
     {
-        if ((a < level) == (b < level)) return;
+        /// <summary>The edge between the bottom-left and bottom-right corners.</summary>
+        Bottom,
+
+        /// <summary>The edge between the top-left and top-right corners.</summary>
+        Top,
+
+        /// <summary>The edge between the bottom-left and top-left corners.</summary>
+        Left,
+
+        /// <summary>The edge between the bottom-right and top-right corners.</summary>
+        Right,
+    }
+
+    /// <summary>
+    /// The crossings a marching-squares cell connects. For an ordinary cell the two crossing edges are
+    /// joined; for a saddle (two diagonally opposite corners at or above the level) the two pairs join
+    /// <i>adjacent</i> edges, isolating the corners on the other side, which is the standard saddle rule.
+    /// Whether the centre is at or above the level chooses the pair; the four-corner average is that centre.
+    /// </summary>
+    /// <param name="bottomLeft">Whether the bottom-left corner is at or above the level.</param>
+    /// <param name="bottomRight">Whether the bottom-right corner is at or above the level.</param>
+    /// <param name="topRight">Whether the top-right corner is at or above the level.</param>
+    /// <param name="topLeft">Whether the top-left corner is at or above the level.</param>
+    /// <param name="centerAbove">Whether the cell's centre is at or above the level.</param>
+    /// <param name="first">Receives the first edge pair, when one is connected.</param>
+    /// <param name="second">Receives the second edge pair, when one is connected.</param>
+    /// <returns>How many edge pairs to connect (0, 1 or 2).</returns>
+    private static int CellConnections(bool bottomLeft, bool bottomRight, bool topRight, bool topLeft,
+                                       bool centerAbove,
+                                       out (CellEdge A, CellEdge B) first, out (CellEdge A, CellEdge B) second)
+    {
+        first = default;
+        second = default;
+        int mask = (bottomLeft ? 1 : 0) | (bottomRight ? 2 : 0) | (topRight ? 4 : 0) | (topLeft ? 8 : 0);
+        switch (mask)
+        {
+            case 1:
+                first = (CellEdge.Bottom, CellEdge.Left);
+                return 1;
+            case 2:
+                first = (CellEdge.Bottom, CellEdge.Right);
+                return 1;
+            case 3:
+                first = (CellEdge.Left, CellEdge.Right);
+                return 1;
+            case 4:
+                first = (CellEdge.Top, CellEdge.Right);
+                return 1;
+            case 6:
+                first = (CellEdge.Bottom, CellEdge.Top);
+                return 1;
+            case 7:
+                first = (CellEdge.Left, CellEdge.Top);
+                return 1;
+            case 8:
+                first = (CellEdge.Top, CellEdge.Left);
+                return 1;
+            case 9:
+                first = (CellEdge.Bottom, CellEdge.Top);
+                return 1;
+            case 11:
+                first = (CellEdge.Right, CellEdge.Top);
+                return 1;
+            case 12:
+                first = (CellEdge.Left, CellEdge.Right);
+                return 1;
+            case 13:
+                first = (CellEdge.Bottom, CellEdge.Right);
+                return 1;
+            case 14:
+                first = (CellEdge.Bottom, CellEdge.Left);
+                return 1;
+            case 5:
+                if (centerAbove)
+                {
+                    first = (CellEdge.Bottom, CellEdge.Right);
+                    second = (CellEdge.Top, CellEdge.Left);
+                }
+                else
+                {
+                    first = (CellEdge.Bottom, CellEdge.Left);
+                    second = (CellEdge.Top, CellEdge.Right);
+                }
+                return 2;
+            case 10:
+                if (centerAbove)
+                {
+                    first = (CellEdge.Bottom, CellEdge.Left);
+                    second = (CellEdge.Top, CellEdge.Right);
+                }
+                else
+                {
+                    first = (CellEdge.Bottom, CellEdge.Right);
+                    second = (CellEdge.Top, CellEdge.Left);
+                }
+                return 2;
+            default:
+                return 0;
+        }
+    }
+
+    /// <summary>
+    /// Add one segment between two edges of a cell, each crossing where its corner values straddle the
+    /// level (an edge that does not straddle has no crossing and adds nothing).
+    /// </summary>
+    private static void AddLineSegment(List<(Vector2 A, Vector2 B)> segments, (CellEdge A, CellEdge B) pair,
+                                       double v00, double v10, double v01, double v11,
+                                       double x0, double x1, double y0, double y1, double level)
+    {
+        var from = EdgeCrossing(pair.A, v00, v10, v01, v11, x0, x1, y0, y1, level);
+        var to = EdgeCrossing(pair.B, v00, v10, v01, v11, x0, x1, y0, y1, level);
+        if (from is { } a && to is { } b) segments.Add((a, b));
+    }
+
+    /// <summary>The crossing of one edge of a cell, or null when that edge does not straddle the level.</summary>
+    private static Vector2? EdgeCrossing(CellEdge edge, double v00, double v10, double v01, double v11,
+                                         double x0, double x1, double y0, double y1, double level)
+        => edge switch
+        {
+            CellEdge.Bottom => Crossing(v00, v10, x0, y0, x1, y0, level),
+            CellEdge.Top => Crossing(v01, v11, x0, y1, x1, y1, level),
+            CellEdge.Left => Crossing(v00, v01, x0, y0, x0, y1, level),
+            _ => Crossing(v10, v11, x1, y0, x1, y1, level),
+        };
+
+    /// <summary>The crossing of an edge, when the two values straddle the level.</summary>
+    private static Vector2? Crossing(double a, double b, double ax, double ay, double bx, double by, double level)
+    {
+        if ((a < level) == (b < level)) return null;
 
         double t = b.Equals(a) ? 0.0 : (level - a) / (b - a);
-        crossings.Add(new Vector2((float)(ax + ((bx - ax) * t)), (float)(ay + ((by - ay) * t))));
+        return new Vector2((float)(ax + ((bx - ax) * t)), (float)(ay + ((by - ay) * t)));
     }
 
     /// <summary>Sample the field onto a regular grid; NaN marks a sample the field has no value for.</summary>
@@ -115,8 +242,13 @@ public static partial class ContourExtractor
         {
             for (int column = 0; column < columns; column++)
             {
-                double x = field.Domain.Position.X + (column * stepX);
-                double y = field.Domain.Position.Y + (row * stepY);
+                // The last row/column is exactly at the domain edge; multiplication by the step can land one
+                // ulp beyond it, which a raster reads as outside its domain and would silently erase the
+                // contour's top and right edges. Clamp the sample onto the domain.
+                double x = Math.Min(field.Domain.End.X,
+                                    field.Domain.Position.X + (column * stepX));
+                double y = Math.Min(field.Domain.End.Y,
+                                    field.Domain.Position.Y + (row * stepY));
                 grid[(row * columns) + column] = field.TrySample(x, y, out double value) && double.IsFinite(value)
                     ? value
                     : double.NaN;

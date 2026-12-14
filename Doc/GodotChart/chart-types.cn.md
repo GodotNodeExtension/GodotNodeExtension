@@ -2,14 +2,15 @@
 
 # 图表类型
 
-GodotChart 支持 32 种图表类型（`ChartKind`，由 30 个 `Mark` 类实现；另有不承载任何类型、只画参考线的注解 mark `SectionMark`，它是第 31 个子类），按坐标系分为四大类。本文档为每种图表提供属性说明和完整的构造示例。
+GodotChart 支持 32 种图表类型（`ChartKind`，由 30 个承载类型的 `Mark` 类实现；非抽象 `Mark` 子类共 32 个，其中注解 mark `SectionMark` 与 `GeoFieldBandMark` 不承载类型），按坐标系分为四大类。本文档为每种图表提供属性说明和完整的构造示例。
 
 ## 数据结构一览
 
 每张图都由一行行键值字段喂入。下表说明每种图表里**一行**代表什么、会读取哪些字段。通道（`X`、`Y`、`Color` 等）通过
 `Chart.Encode(channel, "field")` 绑定到你自己的字段名，下表中的名字是 `ChartView` 默认使用的约定。
 通道是**绑定而不是值**：`Encode` 和节点上的 `XField` / `YField` / `ColorField` / … 放的都是字段**名**，
-每一行在该字段里的值才驱动那个元素。读取自身固定字段
+每一行在该字段里的值才驱动那个元素。显式设置的 `XField` / `YField` / `ColorField` 对所有类型都优先于约定，包括
+Timeline、Sankey、Chord、Box 与 Candlestick。读取自身固定字段
 （`open`、`min`、`parent`、`start` 等）的类型按这些固定名字列出——它们可以通过对应属性改名，而不是通过通道。
 
 | 图表 | 一行代表 | 读取字段 |
@@ -36,9 +37,15 @@ GodotChart 支持 32 种图表类型（`ChartKind`，由 30 个 `Mark` 类实现
 | 弦图 | 一条弦 | `source` `target` + `Y` 权重 |
 | 华夫饼图 | 某个类目在网格中占的份额 | `Y` 权重、`Color` |
 | 地理区域（`GeoAreaMark`） | 一个区域（或一个网格单元） | 区域的关键字段 + `Color` 数值 |
-| 地理点阵（`GeoDotDensityMark`） | 每 `Unit` 一个点，撒在区域内 | 区域的关键字段 + `Size` 数值 |
 | 地理气泡（`GeoBubbleMark`） | 某个坐标上的一个气泡 | `X` 经度、`Y` 纬度、`Size`、`Color` |
 | 地理流动（`GeoFlowMark`） | 两个坐标之间的一条曲线 | `start_lon` `start_lat` `end_lon` `end_lat` + `Size`、`Color` |
+| 地理路径（`GeoPathMark`） | 几何中的一条线（道路、河流、边界） | 线的关键字段 + `Color`、`Size` |
+| 地理六边形聚合（`GeoHexbinMark`） | 点上的一个六边形网格单元 | `X` 经度、`Y` 纬度、`Size`、`Color` |
+| 地理密度热力图（`GeoHeatmapMark`） | 由点求和得到的密度 | `X` 经度、`Y` 纬度、`Size`（该行的权重） |
+| 地理点密度图（`GeoDotDensityMark`） | 每 `Unit` 一个点，撒在区域内 | 区域的关键字段 + `Size` 数值 |
+| 地理场（`GeoFieldFillMark`） | 地图上每个点都有一个值 | `X` 经度、`Y` 纬度、`Size` 数值 |
+| 地理等值线（`GeoContourMark`） | 同一张场的一个层级 | `X` 经度、`Y` 纬度、`Size` 数值 |
+| 地理网络图（`GeoGraphMark`） | 一个节点，或两节点之间的一条边 | 节点的 `id` + `X`/`Y`，边的 `source`/`target` |
 
 ---
 
@@ -133,7 +140,7 @@ new Chart(canvas)
     .Render();
 ```
 
-**归一化堆叠：** 将 `Stack` 设为 `StackMode.Normalize` 即可将 Y 轴归一化到 0–1（轴上显示小数，每个类别之和为 1）。**可见**总量 <= 0 的类目按 0 绘制并告警（隐藏系列不计入总量）；整组全为负值时，堆叠轴的下限会落到负值。
+**归一化堆叠：** 将 `Stack` 设为 `StackMode.Normalize` 会把 Y 轴固定在 0–1（轴上显示小数，每个类别之和为 1）。负值 / 非正值在 `Normalize` 中按 0 处理——不会把段延伸到零以下；**可见**总量 <= 0 的类目按 0 绘制并告警（隐藏系列不计入总量）。`StackMode.Stack` 的负值仍然向下堆叠。
 
 **分组柱状（Grouped Bars）：** 把 `GroupedBars` 设为 `true`（检查器里是 `ChartView.GroupedBars`），同一类目的多个系列就会并排显示而不是互相重叠——子带按颜色字段的系列划分；`Stack` 打开时该开关无效。
 
@@ -158,7 +165,7 @@ new Chart(canvas)
 点按**行序**连接（不会按 X 排序），有效点少于两个的系列完全不绘制。`Smooth` 默认开启（曲线）；要直线段请设
 `Smooth = false`。`ShowArea`（面积图）向下填充到数据零线，需要后端支持渐变。
 
-**属性：** 带默认值的完整列表见 [LineMark](api-reference.cn.md#linemark)。上面的示例用到 `StrokeWidth` 与 `Smooth`，填充用 `ShowArea` / `AreaOpacity`，阶梯线用 `Step`，堆叠面积用 `Stack`（`StackMode.Normalize` 遵循与柱状图相同的零总量规则）；`YChannel` 把线指到右轴——见[双 Y 轴](advanced.cn.md#双-y-轴)。
+**属性：** 带默认值的完整列表见 [LineMark](api-reference.cn.md#linemark)。上面的示例用到 `StrokeWidth` 与 `Smooth`，填充用 `ShowArea` / `AreaOpacity`，阶梯线用 `Step`，堆叠面积用 `Stack`（`StackMode.Normalize` 与柱状图一样把 Y 轴固定在 0–1 并把负值按 0 处理；`StackMode.Stack` 仍然向下堆叠负值）；`YChannel` 把线指到右轴——见[双 Y 轴](advanced.cn.md#双-y-轴)。
 
 **多系列折线：**
 
@@ -327,6 +334,7 @@ new Chart(canvas)
 | `X` → 类目字段 | 是 | 类目（序数刻度）。 |
 | `min` `q1` `median` `q3` `max` | 是 | 按名读取（`MinField` … `MaxField`）；缺任一个、或含非有限数值的行都会消失。 |
 | `Y` → 数值字段 | 否 | 不参与几何绘制；Y 轴范围由该 Mark 自己贡献（这样坐标轴不会被压成零范围）。 |
+| `Color` → 颜色字段 | 否 | 箱体填充色（同时也是图例）。 |
 
 ```json
 { "stat": "Attack", "min": 12, "q1": 25, "median": 34, "q3": 41, "max": 55 }
@@ -1008,13 +1016,16 @@ X 字段的各个类目排成一张网格 —— 所以只有表格、没有任�
 
 **六边形回答「数据密在哪」。** `GeoHexbinMark` 把行聚合到六边形网格，并按落入的量给格子上色 —— 这是重叠成云的点图
 说不出的。网格建在投影后的世界里，所以不管参照系怎么处理纬度，屏幕上的六边形都是正的：它聚合的是**画面**，不是地球。
-`Aggregate`（`Count` 或 `Mean`）决定格子的取值，`Radius` 是格子大小（占世界宽度的比例）。
+`Aggregate`（`Count`、`Sum` 或 `Mean`）决定格子的取值：`Count` 数格子里的行数，`Sum` 把这些行的 `Size` 相加，
+`Mean` 取平均；`Radius` 是格子大小（占世界宽度的比例）。
 
 **场是每个点都有值。** `GeoFieldFillMark` 把标量场（处处有定义的量）画成连续色带，`GeoContourMark` 用 marching
 squares 描出同一张场的等值线。可以把场直接交给 mark（`Field`：模式栅格 `RasterField`、站点 `ScatterField`），
 也可以让它从行构建：位置通道是坐标，`Size` 是值，`Accumulate` 决定读法 —— 站点之间插值（默认）或用 `Bandwidth`
 的核求和成密度。等值线 mark 的 `Levels` 是要描的值（留空则均匀取 5 条）；`ClipFeatures` 把绘制限制在一个几何内
-（气象图里就是陆地），后端有矢量裁剪时就走裁剪。`Resolution`（默认 128）是等值线与分级 mark 读场、以及自动色带
+（气象图里就是陆地），后端有矢量裁剪时就走裁剪。`ChartView` 对 `GeoFieldFill`、`GeoContour`、`GeoHeatmap`、
+`GeoDotDensity` 与 `GeoHexbin` 默认把 `Size` 绑到 `value`，所以 lon/lat/value 表不必再设 `SizeField`；
+`GeoBubble` 仍然需要显式设置该字段。`Resolution`（默认 128）是等值线与分级 mark 读场、以及自动色带
 值域的取样网格，它不决定填充位图的像素尺寸。填充位图的边长跟着绘图区按 `SamplesPerPixel`（默认 0.5）走、向上取整到
 `ResolutionStep`（默认 128），并以 `MaxPixels`（默认 1024）封顶。交给 `GodotFieldRasterizer` 时，纹理由它自己的
 `Resolution` 决定。
@@ -1032,9 +1043,11 @@ squares 描出同一张场的等值线。可以把场直接交给 mark（`Field`
 气泡、沿着它边走的路径或流线。`Kind = GeoGraph` 的 `ChartView` 用**一张表**就能建出这张图 —— 带位置字段的行是节点（`id`，有 `name`
 就用 `name`），带 `source` 与 `target` 的行是边 —— 于是网络和一个普通表格一样进场景。
 
-**两层，一个 mark。** 绑了颜色通道时它是表达层；`Shade = false` 时它只画轮廓（不填色、不进图例），那就是气泡层
-或飞线层要铺在其上的底图。地理示例页（`Example/GodotChart/ChartGeoDemo.tscn`）画的正是这件事：一份 GeoJSON
-文件在运行时读取，一次着色绘制、一次只画轮廓。
+**两层，一个 mark。** 绑了颜色通道时它是表达层；`Shade = false` 时它只画轮廓（不填色），那就是气泡层
+或飞线层要铺在其上的底图。`Shade = false` 本身不会隐藏图例：颜色通道仍然绑定着，图例就仍在；要隐藏图例请设
+`Legend = None`，或不绑颜色通道。地理示例页（`Example/GodotChart/ChartGeoDemo.tscn`）从一份运行时读取的
+GeoJSON 文件画出十三个小节：分级统计图、轮廓底图、叠在其上的气泡与流动、三图层合成一帧、场填充与等值线和分级色块、
+六边形聚合、路径、网络图、密度热力图和点密度图。
 
 **气泡自带坐标。** `GeoBubbleMark` 为每一行在它携带的坐标上画一个气泡 —— 位置通道装的是经度与纬度（`X` 与 `Y`，
 线性标度不强制零基线），`Size` 决定半径、`Color` 决定填充，与散点类 mark 在坐标轴上的做法完全一样。坐标缺失或不是

@@ -47,6 +47,10 @@ public sealed record GeoEdge(string SourceId, string TargetId, double? Weight = 
 /// An edge that names a node the graph does not contain is dropped with one warning: a diagram missing a
 /// line is a smaller problem than a render that throws halfway through the frame.
 /// </para>
+/// <para>
+/// Node identifiers are unique: both this constructor and <see cref="GeoGraphBuilder"/> refuse a duplicate
+/// with <see cref="InvalidOperationException"/> rather than keeping one of the two nodes silently.
+/// </para>
 /// </summary>
 public sealed class GeoGraph
 {
@@ -55,6 +59,7 @@ public sealed class GeoGraph
     /// <summary>Build a graph, dropping edges whose ends are not both present.</summary>
     /// <param name="nodes">The nodes.</param>
     /// <param name="edges">The edges.</param>
+    /// <exception cref="InvalidOperationException">A node identifier appears more than once.</exception>
     public GeoGraph(IReadOnlyList<GeoNode> nodes, IReadOnlyList<GeoEdge> edges)
     {
         ArgumentNullException.ThrowIfNull(nodes);
@@ -63,7 +68,10 @@ public sealed class GeoGraph
         Nodes = nodes;
         _nodesById = new Dictionary<string, GeoNode>(nodes.Count, StringComparer.Ordinal);
         foreach (var node in nodes)
-            _nodesById[node.Id] = node;
+        {
+            if (!_nodesById.TryAdd(node.Id, node))
+                throw new InvalidOperationException($"A node with the identifier '{node.Id}' is already in the graph.");
+        }
 
         var kept = new List<GeoEdge>(edges.Count);
         int dangling = 0;
@@ -230,15 +238,8 @@ public sealed class GeoGraphBuilder
     private static string? Text(DataRow row, string field)
     {
         if (!row.Has(field)) return null;
-        object? value = row.Get(field);
-        if (value is null) return null;
-        string text = value switch
-        {
-            string given => given,
-            double number => number.ToString("R", CultureInfo.InvariantCulture),
-            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
-        };
-        return text.Length == 0 ? null : text;
+        string? text = GeoJsonReader.KeyText(row.Get(field));
+        return string.IsNullOrEmpty(text) ? null : text;
     }
 
     /// <summary>A row's field as a finite number.</summary>

@@ -2,13 +2,13 @@
 
 # GodotChart 文档
 
-GodotChart 是一个基于 **Grammar of Graphics** 设计理念的 Godot 声明式图表库，使用 C# 和 SkiaSharp 构建。它提供流畅的 API 来创建丰富的交互式图表：32 个 `ChartKind`（由 30 个 `Mark` 类实现，另有注解 mark `SectionMark`，它是第 31 个子类）、动画系统、主题定制及完整的用户交互体验。
+GodotChart 是一个基于 **Grammar of Graphics** 设计理念的 Godot 声明式图表库，使用 C# 和 SkiaSharp 构建。它提供流畅的 API 来创建丰富的交互式图表：32 个 `ChartKind`（由 30 个承载类型的 `Mark` 类实现；非抽象 `Mark` 子类共 32 个，包括注解 mark `SectionMark` 与 `GeoFieldBandMark`）、动画系统、主题定制及完整的用户交互体验。
 
 ## 图表一览
 
 下面每张图都是组件自带基础示例（示例浏览器里的 `BasicsDemo`）中的一个 cell：每个 cell 就是一个
 `ChartView` 节点，它的 `Kind`、`Rows` 与各通道字段都直接写在场景里，所以可以把某个 cell 复制进自己的
-场景再改。直角坐标系的图表按横向展示，极坐标、层次与关系流按正方形展示——那正是它们的 mark 要求的形状。
+场景再改。直角坐标系的图表按横向展示，极坐标、层次与关系流按正方形展示——那正是它们的 mark 要求的形状。地理图表不在此处配图，地理示例页展示了全部十种地理类型。
 
 ### 直角坐标系
 
@@ -53,7 +53,7 @@ GodotChart 采用四层架构设计：
 | **数据层** | 数据建模与变换 | `DataRow`, `BinTransform` |
 | **编码层** | 将数据字段映射到视觉通道 | `Channel`, `FieldEncode`, `ConstantEncode` |
 | **标度层** | 将数据值映射到 [0,1] 范围 | `LinearScale`, `OrdinalScale`, `LogScale` 等 |
-| **标记层** | 将编码生成具体图形 | 承载类型的 30 个 `Mark` 类（共 31 个子类） |
+| **标记层** | 将编码生成具体图形 | 承载类型的 30 个 `Mark` 类（非抽象子类共 32 个） |
 
 整个图表通过 `Chart` 类以 **Fluent API** 风格组装：
 
@@ -111,6 +111,18 @@ new Chart(canvas)
 ### 流向关系 (Flow)
 - **桑基图** (SankeyMark) — 一行一条流（`source` → `target`）
 - **弦图** (ChordMark) — 一行一条弦（`source` → `target`）
+
+### 地理 (Geographic)
+- **区域填色 / 分级统计图** (GeoAreaMark) — 一行一个区域（或一个网格单元）；区域键把数据行关联到区域，数值给区域着色
+- **气泡图** (GeoBubbleMark) — 一行一个气泡，位置取该行给出的坐标；`Size` 决定半径
+- **流动图** (GeoFlowMark) — 一行一条连接两个坐标的曲线（`start_lon` / `start_lat` → `end_lon` / `end_lat`）
+- **路径图** (GeoPathMark) — 一行一条几何中的线（道路、河流、边界），与数据行关联
+- **六边形聚合** (GeoHexbinMark) — 把数据行聚合到六边形网格，一格一个箱
+- **场填充** (GeoFieldFillMark) — 地图上每个点都有一个值，以连续色带着色
+- **等值线** (GeoContourMark) — 场的一条等值线
+- **网络图** (GeoGraphMark) — 地理参照系中的一个节点或一条边
+- **密度热力图** (GeoHeatmapMark) — 数据行经核函数求和成的密度面
+- **点密度图** (GeoDotDensityMark) — 区域数值每单位一个点，撒在区域内部
 
 ### 特殊类型
 - **华夫饼图** (WaffleMark) — 一行一个类别的网格占比
@@ -220,6 +232,7 @@ view.CustomTheme = new ChartTheme
 | `ChartLayoutDemo.tscn` | 单个 `ChartView` 的布局预算：`Chart.MinimumSize` 与 `Chart.MinimumPlotSize`、布局实际给节点的尺寸，以及 `Chart.CurrentPlotArea` 四周的内缩量；按键可切标题、图例位置、轴标题、第二 Y 轴、主题字号与六个轴/内容**导出**（标签旋转、刻度密度、标签格式、内容形状与对齐、锁定 Y 端），并把节点压到最小尺寸（及其以下） |
 | `ChartMarksPolarDemo.tscn` | 极坐标系 mark 的专有旋钮（饼图/环图/仪表盘/雷达/漏斗） |
 | `ChartMarksHierarchyDemo.tscn` | 矩形树图、旭日图、桑基图、弦图四种 mark 的专有旋钮 |
+| `ChartGeoDemo.tscn` | 来自一份地图文件的十三个地理小节：分级统计图、轮廓底图、气泡、流动、分层叠加、场填充、等值线、六边形聚合、路径、网络图、分级色块场、密度热力图与点密度图；地图手势支持左键拖动平移 / 左键单击选择（Ctrl+滚轮缩放） |
 
 **两类示例。** `BasicsDemo` 保留"纯场景、不用代码"这条路：普通的 `ChartView` 节点（挂 `ChartView` 脚本的
 `Control`），`Kind`、`Rows` 与通道字段直接写在场景中——打开场景就能读、能复制、能直接改。其余页面都是

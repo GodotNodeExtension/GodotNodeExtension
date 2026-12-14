@@ -77,6 +77,8 @@ public sealed class GeoGeometryBuilder
     /// <param name="y">Vertical coordinate.</param>
     public GeoGeometryBuilder Point(double x, double y)
     {
+        if (!double.IsFinite(x) || !double.IsFinite(y))
+            throw new ArgumentException($"A point needs finite coordinates, got ({x}, {y}).");
         _parts.Add(new GeoRing([new GeoPoint(x, y)], false));
         _hasPoint = true;
         return this;

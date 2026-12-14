@@ -175,6 +175,48 @@ public class GeoBubbleMarkTest
         var (fills, _, canvas) = Draw(new GeoBubbleMark(), Cities(), bindColor: true);
 
         AssertThat(fills).IsEqual(3);
-        AssertThat(canvas.FillColors.Take(3).Distinct().Count()).IsEqual(3);
+        // The frame fills the background first: the three bubbles are the fills after it.
+        var bubbleFills = canvas.FillColors.Skip(1).Take(3).ToList();
+        AssertThat(bubbleFills.Count).IsEqual(3);
+        AssertThat(bubbleFills.Distinct().Count()).IsEqual(3);
+    }
+
+    /// <summary>
+    /// The bubble fills are baked into the projected bubbles, so editing the colour scale's gradient in place
+    /// has to rebuild them instead of keeping the old colours.
+    /// </summary>
+    [TestCase]
+    public void EditingTheColourGradientRebuildsTheBubbles()
+    {
+        var canvas = new FakeCanvas2D();
+        var scale = new SequentialColorScale(0.0, 100.0) { Gradient = [Colors.Black, Colors.White] };
+        using var chart = ChartWith(canvas, new GeoBubbleMark(), Cities(), bindColor: true);
+        chart.Scale(Channel.Color, scale);
+        chart.Render();
+        int before = canvas.FillColors.Count;
+
+        scale.Gradient = [Colors.Red, Colors.Blue];
+        chart.Render();
+
+        var fills = canvas.FillColors.Skip(before).Skip(1).ToList();   // the frame's background first
+        AssertThat(fills.Count).IsEqual(3);
+        AssertThat(fills.Any(color => color == scale.MapColor(20.0))).IsTrue();
+    }
+
+    /// <summary>The ring width is read while drawing, so changing it after a render needs no new projection.</summary>
+    [TestCase]
+    public void ChangingTheStrokeWidthRedrawsTheBubbles()
+    {
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoBubbleMark { StrokeWidth = 0f };
+        using var chart = ChartWith(canvas, mark, Cities());
+        chart.Render();
+        AssertThat(canvas.StrokeWidths.Count).IsEqual(0);
+
+        mark.StrokeWidth = 3f;
+        chart.Render();
+
+        AssertThat(canvas.StrokeWidths.Count).IsEqual(3);
+        AssertThat(canvas.StrokeWidths.All(width => width == 3f)).IsTrue();
     }
 }

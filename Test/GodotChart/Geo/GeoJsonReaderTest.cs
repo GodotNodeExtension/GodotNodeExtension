@@ -3,10 +3,12 @@ namespace GodotNodeExtension.Tests.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Geo;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Tests.Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="GeoJsonReader"/>: the three document shapes it accepts, how the
@@ -20,9 +22,6 @@ public class GeoJsonReaderTest
     private const string Square = """[[0,0],[10,0],[10,10],[0,10],[0,0]]""";
     private const string Hole = """[[2,2],[2,4],[4,4],[4,2],[2,2]]""";
 
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     // ── Document shapes ────────────────────────────────────────────────────
 
@@ -201,6 +200,35 @@ public class GeoJsonReaderTest
         AssertThat(features[0].LookupKey("id") is null).IsTrue();
     }
 
+    [TestCase]
+    public void JoinKeysUseOneInvariantTextFormForBoolsNumbersAndIds()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            var features = GeoJsonReader.Parse(
+                """
+                { "type": "FeatureCollection", "features": [
+                  { "type": "Feature", "id": 42.0,
+                    "properties": { "name": 3.5, "flag": true, "code": 4.0, "off": false },
+                    "geometry": { "type": "Point", "coordinates": [0, 0] } } ] }
+                """);
+
+            var feature = features[0];
+            AssertThat(feature.Id).IsEqual("42");                 // 42.0 normalised the way a row double reads
+            AssertThat(feature.Name).IsEqual("3.5");              // not "3,5" on a comma-decimal culture
+            AssertThat(feature.LookupKey("flag")).IsEqual("true");
+            AssertThat(feature.LookupKey("off")).IsEqual("false");
+            AssertThat(feature.LookupKey("code")).IsEqual("4");
+            AssertThat(feature.LookupKey("id")).IsEqual("42");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
     // ── Data that is not valid ─────────────────────────────────────────────
 
     [TestCase]
@@ -212,6 +240,50 @@ public class GeoJsonReaderTest
         AssertThat(features.Count).IsEqual(0);
         AssertThat(issues.Count).IsEqual(1);
         AssertThat(issues[0].Contains("not valid JSON", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [TestCase]
+    public void ADocumentWhoseTopLevelIsNotAnObjectIsReportedInsteadOfThrown()
+    {
+        var arrayIssues = new List<string>();
+        var array = GeoJsonReader.Parse("[1, 2, 3]", arrayIssues);
+        var numberIssues = new List<string>();
+        var number = GeoJsonReader.Parse("42", numberIssues);
+
+        AssertThat(array.Count).IsEqual(0);
+        AssertThat(arrayIssues.Count).IsEqual(1);
+        AssertThat(arrayIssues[0].Contains("top level", StringComparison.Ordinal)).IsTrue();
+        AssertThat(number.Count).IsEqual(0);
+        AssertThat(numberIssues.Count).IsEqual(1);
+        AssertThat(numberIssues[0].Contains("top level", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [TestCase]
+    public void AFeaturesMemberOfTheWrongTypeIsReportedInsteadOfThrown()
+    {
+        var issues = new List<string>();
+        var features = GeoJsonReader.Parse(
+            """{ "type": "FeatureCollection", "features": 5 }""", issues);
+
+        AssertThat(features.Count).IsEqual(0);
+        AssertThat(issues.Count).IsEqual(1);
+        AssertThat(issues[0].Contains("not a valid GeoJSON document", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [TestCase]
+    public void APropertyNumberOutsideTheDoubleRangeIsKeptAsTextWithAnIssue()
+    {
+        var issues = new List<string>();
+        var features = GeoJsonReader.Parse(
+            """
+            { "type": "Feature", "properties": { "value": 1e400, "name": "Huge" },
+              "geometry": { "type": "Point", "coordinates": [0, 0] } }
+            """, issues);
+
+        AssertThat(features.Count).IsEqual(1);
+        AssertThat(issues.Count).IsEqual(1);
+        AssertThat(issues[0].Contains("number property", StringComparison.Ordinal)).IsTrue();
+        AssertThat(features[0].Properties["value"]).IsEqual("1e400");
     }
 
     [TestCase]
@@ -252,6 +324,51 @@ public class GeoJsonReaderTest
         AssertThat(issues.Count).IsEqual(2);
         AssertThat(issues[0].Contains("at least two points", StringComparison.Ordinal)).IsTrue();
         AssertThat(issues[1].Contains("at least three points", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [TestCase]
+    public void APolygonWhoseOuterRingIsTooShortIsSkippedInsteadOfPromotingAHole()
+    {
+        var issues = new List<string>();
+        var features = GeoJsonReader.Parse(
+            $$"""
+            { "type": "Polygon", "coordinates": [ [[0,0],[1,1]], {{Hole}} ] }
+            """, issues);
+
+        AssertThat(features.Count).IsEqual(0);
+        AssertThat(issues.Count).IsEqual(1);
+        AssertThat(issues[0].Contains("at least three points", StringComparison.Ordinal)).IsTrue();
+
+        // In a multi polygon the invalid block is skipped while the valid one still comes through.
+        var mixedIssues = new List<string>();
+        var mixed = GeoJsonReader.Parse(
+            $$"""
+            { "type": "MultiPolygon", "coordinates": [
+                [ [[0,0],[1,1]], {{Hole}} ],
+                [ {{Square}} ] ] }
+            """, mixedIssues);
+
+        AssertThat(mixed.Count).IsEqual(1);
+        AssertThat(mixed[0].Geometry.Kind).IsEqual(GeoShapeKind.MultiPolygon);
+        AssertThat(mixed[0].Geometry.Parts.Count).IsEqual(1);
+        AssertThat(mixed[0].Geometry.Parts[0].IsHole).IsFalse();
+        AssertThat(mixedIssues.Count).IsEqual(1);
+    }
+
+    [TestCase]
+    public void MissingOrNonArrayPolygonCoordinatesAreReported()
+    {
+        var missingIssues = new List<string>();
+        var missing = GeoJsonReader.Parse("""{ "type": "Polygon" }""", missingIssues);
+        var typeIssues = new List<string>();
+        var wrongType = GeoJsonReader.Parse("""{ "type": "MultiPolygon", "coordinates": {} }""", typeIssues);
+
+        AssertThat(missing.Count).IsEqual(0);
+        AssertThat(missingIssues.Count).IsEqual(1);
+        AssertThat(missingIssues[0].Contains("coordinates", StringComparison.Ordinal)).IsTrue();
+        AssertThat(wrongType.Count).IsEqual(0);
+        AssertThat(typeIssues.Count).IsEqual(1);
+        AssertThat(typeIssues[0].Contains("coordinates", StringComparison.Ordinal)).IsTrue();
     }
 
     [TestCase]

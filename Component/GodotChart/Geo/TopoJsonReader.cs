@@ -88,8 +88,8 @@ internal static class TopoJsonReader
         var built = Build(geometry, type, arcs, quantise, issues);
         if (built is null) return;
 
-        var properties = ReadProperties(geometry);
-        string? name = properties.TryGetValue("name", out object? named) ? named?.ToString() : null;
+        var properties = ReadProperties(geometry, issues);
+        string? name = properties.TryGetValue("name", out object? named) ? GeoJsonReader.KeyText(named) : null;
         // A single-geometry object is named by its key ("land" is how such a document calls its one object).
         string? id = geometry.TryGetProperty("id", out var idElement) ? GeoJsonReader.ReadId(idElement) : null;
         features.Add(new GeoFeature(id ?? nameFallback, name, built, properties));
@@ -114,21 +114,23 @@ internal static class TopoJsonReader
             case "LineString":
             case "MultiLineString":
             {
-                var lines = new List<GeoRing>();
-                if (TryArcs(geometry, out var arcList))
+                if (!TryArcs(geometry, out var arcList))
                 {
-                    bool multiple = string.Equals(type, "MultiLineString", StringComparison.Ordinal);
-                    var linesToRead = multiple ? ArcArrays(arcList) : [arcList];
-                    foreach (var lineArcs in linesToRead)
+                    issues?.Add($"{type}: arcs must be an array of arc indices");
+                    return null;
+                }
+                var lines = new List<GeoRing>();
+                bool multipleLines = string.Equals(type, "MultiLineString", StringComparison.Ordinal);
+                var linesToRead = multipleLines ? ArcArrays(arcList) : [arcList];
+                foreach (var lineArcs in linesToRead)
+                {
+                    var points = ReadArcPath(lineArcs, arcs, issues, type);
+                    if (points.Count < 2)
                     {
-                        var points = ReadArcPath(lineArcs, arcs, issues, type);
-                        if (points.Count < 2)
-                        {
-                            issues?.Add($"{type}: a line needs at least two points, {points.Count} found");
-                            continue;
-                        }
-                        lines.Add(new GeoRing(points, false));
+                        issues?.Add($"{type}: a line needs at least two points, {points.Count} found");
+                        continue;
                     }
+                    lines.Add(new GeoRing(points, false));
                 }
                 return lines.Count == 0 ? null : new GeoGeometry(GeoShapeKind.LineString, lines);
             }
@@ -136,15 +138,17 @@ internal static class TopoJsonReader
             case "Polygon":
             case "MultiPolygon":
             {
-                var parts = new List<GeoRing>();
-                if (TryArcs(geometry, out var arcList))
+                if (!TryArcs(geometry, out var arcList))
                 {
-                    bool multiple = string.Equals(type, "MultiPolygon", StringComparison.Ordinal);
-                    var polygons = multiple ? ArcArrays(arcList) : [arcList];
-                    foreach (var polygon in polygons) parts.AddRange(ReadPolygon(polygon, arcs, issues, type));
+                    issues?.Add($"{type}: arcs must be an array of arc indices");
+                    return null;
                 }
+                bool multiple = string.Equals(type, "MultiPolygon", StringComparison.Ordinal);
+                var polygons = multiple ? ArcArrays(arcList) : [arcList];
+                var parts = new List<GeoRing>();
+                foreach (var polygon in polygons) parts.AddRange(ReadPolygon(polygon, arcs, issues, type));
                 if (parts.Count == 0) return null;
-                return new GeoGeometry(GeoShapeKind.Polygon, parts);
+                return new GeoGeometry(multiple ? GeoShapeKind.MultiPolygon : GeoShapeKind.Polygon, parts);
             }
 
             default:
@@ -153,24 +157,36 @@ internal static class TopoJsonReader
         }
     }
 
-    /// <summary>The rings of one polygon: the first one is its outer ring, the rest are its holes.</summary>
+    /// <summary>
+    /// The rings of one polygon: the first one is its outer ring, the rest are its holes. A polygon whose
+    /// outer ring cannot be read is skipped as a whole, so a later ring is never promoted to outer.
+    /// </summary>
     private static List<GeoRing> ReadPolygon(JsonElement ringsElement, List<IReadOnlyList<GeoPoint>> arcs,
                                              ICollection<string>? issues, string where)
     {
         var rings = new List<GeoRing>();
-        if (ringsElement.ValueKind != JsonValueKind.Array) return rings;
+        if (ringsElement.ValueKind != JsonValueKind.Array)
+        {
+            issues?.Add($"{where}: a polygon needs an array of arcs");
+            return rings;
+        }
 
+        int index = 0;
+        bool hasOuter = false;
         foreach (var ring in ringsElement.EnumerateArray())
         {
+            int ringIndex = index++;
             var points = ReadArcPath(ring, arcs, issues, where);
             if (points.Count < 3)
             {
                 issues?.Add($"{where}: a ring needs at least three points, {points.Count} found");
+                if (ringIndex == 0) return [];
                 continue;
             }
-            rings.Add(new GeoRing(points, rings.Count > 0));
+            if (ringIndex == 0) hasOuter = true;
+            rings.Add(new GeoRing(points, ringIndex > 0));
         }
-        return rings;
+        return hasOuter ? rings : [];
     }
 
     /// <summary>
@@ -344,14 +360,14 @@ internal static class TopoJsonReader
     }
 
     /// <summary>The object's properties, read the way the GeoJSON reader reads them.</summary>
-    private static Dictionary<string, object?> ReadProperties(JsonElement geometry)
+    private static Dictionary<string, object?> ReadProperties(JsonElement geometry, ICollection<string>? issues)
     {
         var properties = new Dictionary<string, object?>();
         if (!geometry.TryGetProperty("properties", out var source) || source.ValueKind != JsonValueKind.Object)
             return properties;
 
         foreach (var entry in source.EnumerateObject())
-            properties[entry.Name] = GeoJsonReader.ReadProperty(entry.Value);
+            properties[entry.Name] = GeoJsonReader.ReadProperty(entry.Value, issues);
         return properties;
     }
 

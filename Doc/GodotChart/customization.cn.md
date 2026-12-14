@@ -49,7 +49,7 @@ customTheme.CornerRadius = 6f;
 
 ### 主题属性分组
 
-ChartTheme 有 107 个 `[Export]` 属性，分在 25 个 `[ExportGroup]` 里。以下是主要分组：
+ChartTheme 有 108 个 `[Export]` 属性，分在 25 个 `[ExportGroup]` 里。以下是主要分组：
 
 #### Color Palette — 色板
 
@@ -345,7 +345,7 @@ chart.Encode(Channel.Color, "color");   // Chart API
 | `Category` | 一律分类色板：每个不同取值一个颜色，并出图例——即使这一列是颜色 |
 | `Identity` | 一律用值本身的颜色——**混合列**想保留其中颜色的办法 |
 | `Sequential` | 数值列映射到 `ChartTheme.SequentialGradient`（热力感） |
-| `Diverging` | 数值列映射到蓝 → 中性 → 红的双向色阶，以 0 为中心 |
+| `Diverging` | 数值列映射到 `DivergingColorScale` 内置的蓝 → 白 → 红双向色阶，以 0 为中心（固定三色，不读 `ChartTheme.SequentialGradient`） |
 
 ```csharp compile
 view.ColorField = "delta";

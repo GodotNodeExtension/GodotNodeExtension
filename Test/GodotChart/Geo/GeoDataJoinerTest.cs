@@ -86,6 +86,33 @@ public class GeoDataJoinerTest
     }
 
     [TestCase]
+    public void BoolsNumbersAndNumericIdsJoinWithTheSameTextConvention()
+    {
+        var features = GeoJsonReader.Parse(
+            """
+            { "type": "FeatureCollection", "features": [
+              { "type": "Feature", "id": 42.0,
+                "properties": { "flag": true, "code": 42.0, "name": "Place" },
+                "geometry": { "type": "Point", "coordinates": [0, 0] } } ] }
+            """);
+
+        var flagRows = new List<DataRow> { TestContexts.Row(("flag", true), ("value", 1.0)) };
+        var flagJoined = new GeoDataJoiner(rowField: "flag", featureKey: "flag", missing: GeoJoinMissing.Silent)
+            .Join(flagRows, features);
+        AssertThat(flagJoined.MatchedElementCount).IsEqual(1);
+
+        var codeRows = new List<DataRow> { TestContexts.Row(("code", 42.0), ("value", 2.0)) };
+        var codeJoined = new GeoDataJoiner(rowField: "code", featureKey: "code", missing: GeoJoinMissing.Silent)
+            .Join(codeRows, features);
+        AssertThat(codeJoined.MatchedElementCount).IsEqual(1);
+
+        var idRows = new List<DataRow> { TestContexts.Row(("id", 42.0), ("value", 3.0)) };
+        var idJoined = new GeoDataJoiner(rowField: "id", featureKey: "id", missing: GeoJoinMissing.Silent)
+            .Join(idRows, features);
+        AssertThat(idJoined.MatchedElementCount).IsEqual(1);
+    }
+
+    [TestCase]
     public void UnmatchedRowsAndUnfilledFeaturesAreBothCounted()
     {
         var features = Provinces(("zh", "Zhejiang"), ("js", "Jiangsu"), ("gd", "Guangdong"));
@@ -233,8 +260,9 @@ public class GeoDataJoinerTest
     {
         var rows = new List<DataRow> { TestContexts.Row(("name", "Nowhere"), ("value", 2.0)) };
 
-        _ = Asserts.Throws<InvalidOperationException>(
-            () => new GeoDataJoiner(missing: GeoJoinMissing.Strict).Join(rows, Provinces(("zh", "Zhejiang"))));
+        AssertThat(Asserts.Throws<InvalidOperationException>(
+            () => new GeoDataJoiner(missing: GeoJoinMissing.Strict).Join(rows, Provinces(("zh", "Zhejiang")))))
+            .IsNotNull();
     }
 
     // ── Nodes and edges ────────────────────────────────────────────────────

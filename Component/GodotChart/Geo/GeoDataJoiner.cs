@@ -2,7 +2,6 @@ namespace GodotNodeExtension.Component.GodotChart.Geo;
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using Godot;
 
 /// <summary>
@@ -233,15 +232,8 @@ public sealed class GeoDataJoiner
     private static string? Text(DataRow row, string field)
     {
         if (!row.Has(field)) return null;
-        object? value = row.Get(field);
-        if (value is null) return null;
-        string text = value switch
-        {
-            string given => given,
-            double number => number.ToString("R", CultureInfo.InvariantCulture),
-            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
-        };
-        return text.Length == 0 ? null : text;
+        string? text = GeoJsonReader.KeyText(row.Get(field));
+        return string.IsNullOrEmpty(text) ? null : text;
     }
 
     /// <summary>Trim + case-insensitive comparison; see <see cref="LooseKeys"/>.</summary>

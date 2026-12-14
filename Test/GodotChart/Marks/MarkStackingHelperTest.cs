@@ -1,11 +1,11 @@
 namespace GodotNodeExtension.Tests.GodotChart.Marks;
 
-using System;
 using System.Collections.Generic;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Contract of the two shared scale-contribution helpers used by the marks:
@@ -18,13 +18,7 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class MarkStackingHelperTest
 {
-    /// <summary>Approximate comparison for computed floating point values.</summary>
-    private static bool Approx(double actual, double expected, double tolerance = 1e-6)
-        => Math.Abs(actual - expected) <= tolerance;
 
-    /// <summary>Assert that <paramref name="actual"/> is within <paramref name="tolerance"/> of the expected value.</summary>
-    private static void AssertApprox(double actual, double expected, double tolerance = 1e-6)
-        => AssertThat(Approx(actual, expected, tolerance)).IsTrue();
 
     // ── StackScaleHelper ────────────────────────────────────────────────────
 
@@ -42,7 +36,7 @@ public class MarkStackingHelperTest
 
         StackScaleHelper.ContributeStackedYScale(StackMode.Stack, scales, encodes, []);
         AssertThat(ReferenceEquals(scales.Get(Channel.Y), original)).IsTrue();
-        AssertApprox(((LinearScale)scales.Get(Channel.Y)).Max, 100);
+        Approx(((LinearScale)scales.Get(Channel.Y)).Max, 100, 1e-6);
     }
 
     [TestCase]
@@ -62,8 +56,8 @@ public class MarkStackingHelperTest
 
         var scale = scales.Get(Channel.Y) as LinearScale;
         AssertThat(scale is not null).IsTrue();
-        AssertApprox(scale!.Min, 0);
-        AssertApprox(scale.Max, 7 * 1.05);
+        Approx(scale!.Min, 0, 1e-6);
+        Approx(scale.Max, 7 * 1.05, 1e-6);
     }
 
     [TestCase]
@@ -77,8 +71,40 @@ public class MarkStackingHelperTest
             [TestContexts.Row(("cat", "A"), ("value", 4.0))]);
         var normalizedScale = normalized.Get(Channel.Y) as LinearScale;
         AssertThat(normalizedScale is not null).IsTrue();
-        AssertApprox(normalizedScale!.Min, 0);
-        AssertApprox(normalizedScale.Max, 1);
+        Approx(normalizedScale!.Min, 0, 1e-6);
+        Approx(normalizedScale.Max, 1, 1e-6);
+    }
+
+    [TestCase]
+    public void StackScaleHelperNormalizeKeepsTheUnitRangeForMixedSignAndAllNegativeData()
+    {
+        var encodes = TestContexts.XyEncodes("cat", "value");
+
+        // Normalize ignores negative and zero values instead of widening or shrinking the axis, so the
+        // fixed [0, 1] range holds for mixed-sign and all-negative categories alike.
+        var mixed = new ScaleSet();
+        StackScaleHelper.ContributeStackedYScale(StackMode.Normalize, mixed, encodes,
+        [
+            TestContexts.Row(("cat", "A"), ("value", 30.0)),
+            TestContexts.Row(("cat", "A"), ("value", -20.0)),
+            TestContexts.Row(("cat", "A"), ("value", 0.0)),
+            TestContexts.Row(("cat", "B"), ("value", -5.0)),
+        ]);
+        var mixedScale = mixed.Get(Channel.Y) as LinearScale;
+        AssertThat(mixedScale is not null).IsTrue();
+        Approx(mixedScale!.Min, 0, 1e-6);
+        Approx(mixedScale.Max, 1, 1e-6);
+
+        var allNegative = new ScaleSet();
+        StackScaleHelper.ContributeStackedYScale(StackMode.Normalize, allNegative, encodes,
+        [
+            TestContexts.Row(("cat", "A"), ("value", -5.0)),
+            TestContexts.Row(("cat", "A"), ("value", -3.0)),
+        ]);
+        var negativeScale = allNegative.Get(Channel.Y) as LinearScale;
+        AssertThat(negativeScale is not null).IsTrue();
+        Approx(negativeScale!.Min, 0, 1e-6);
+        Approx(negativeScale.Max, 1, 1e-6);
     }
 
     [TestCase]
@@ -99,8 +125,8 @@ public class MarkStackingHelperTest
 
         var scale = scales.Get(Channel.Y) as LinearScale;
         AssertThat(scale is not null).IsTrue();
-        AssertApprox(scale!.Min, -8 * 1.05);               // deepest negative stack, with headroom
-        AssertApprox(scale.Max, 1);                        // no positive stack: the unit fallback
+        Approx(scale!.Min, -8 * 1.05, 1e-6);               // deepest negative stack, with headroom
+        Approx(scale.Max, 1, 1e-6);                        // no positive stack: the unit fallback
     }
 
     [TestCase]
@@ -119,8 +145,8 @@ public class MarkStackingHelperTest
         var scale = scales.Get(Channel.Y) as LinearScale;
         AssertThat(scale is not null).IsTrue();
         // The axis has to hold the tallest upward stack and the deepest downward one at once.
-        AssertApprox(scale!.Min, -4 * 1.05);
-        AssertApprox(scale.Max, 3 * 1.05);
+        Approx(scale!.Min, -4 * 1.05, 1e-6);
+        Approx(scale.Max, 3 * 1.05, 1e-6);
     }
 
     // ── ScaleContributionHelper ─────────────────────────────────────────────
@@ -139,8 +165,8 @@ public class MarkStackingHelperTest
 
         var scale = scales.Get(Channel.Y) as LinearScale;
         AssertThat(scale is not null).IsTrue();
-        AssertApprox(scale!.Min, 10 - 0.5);   // 5% of the 10 wide range
-        AssertApprox(scale.Max, 20 + 0.5);
+        Approx(scale!.Min, 10 - 0.5, 1e-6);   // 5% of the 10 wide range
+        Approx(scale.Max, 20 + 0.5, 1e-6);
 
         // empty data leaves the scale set alone
         var empty = new ScaleSet();
@@ -164,8 +190,8 @@ public class MarkStackingHelperTest
         var partial = new ScaleSet();
         partial.Set(Channel.Y, new LinearScale(15, 18));
         ScaleContributionHelper.ContributeMinMaxScale(partial, data, "low", "high");
-        AssertApprox(((LinearScale)partial.Get(Channel.Y)).Min, 9.5);
-        AssertApprox(((LinearScale)partial.Get(Channel.Y)).Max, 20.5);
+        Approx(((LinearScale)partial.Get(Channel.Y)).Min, 9.5, 1e-6);
+        Approx(((LinearScale)partial.Get(Channel.Y)).Max, 20.5, 1e-6);
     }
 
     [TestCase]
@@ -200,8 +226,8 @@ public class MarkStackingHelperTest
         var scale = scales.Get(Channel.Y) as LinearScale;
         AssertThat(scale is not null).IsTrue();
         // A zero range yields a degenerate [5, 5] domain, so every value maps onto the same position.
-        AssertApprox(scale!.Min, 5);
-        AssertApprox(scale.Max, 5);
+        Approx(scale!.Min, 5, 1e-6);
+        Approx(scale.Max, 5, 1e-6);
     }
 
     /// <summary>
@@ -216,17 +242,17 @@ public class MarkStackingHelperTest
         scales.Set(Channel.Y, new LinearScale(0, 10));
 
         ScaleContributionHelper.ContributeRange(scales, Channel.Y, 12, 20, padding: 0.5);
-        AssertApprox(((LinearScale)scales.Get(Channel.Y)).Min, 0);    // never shrinks what the axis shows
-        AssertApprox(((LinearScale)scales.Get(Channel.Y)).Max, 24);   // 20 + 50% of (20 - 12)
+        Approx(((LinearScale)scales.Get(Channel.Y)).Min, 0, 1e-6);    // never shrinks what the axis shows
+        Approx(((LinearScale)scales.Get(Channel.Y)).Max, 24, 1e-6);   // 20 + 50% of (20 - 12)
 
         ScaleContributionHelper.ContributeRange(scales, Channel.Y, 2, 8);    // inside: no change
-        AssertApprox(((LinearScale)scales.Get(Channel.Y)).Max, 24);
+        Approx(((LinearScale)scales.Get(Channel.Y)).Max, 24, 1e-6);
         ScaleContributionHelper.ContributeRange(scales, Channel.Y, 30, 1);   // inverted: ignored
-        AssertApprox(((LinearScale)scales.Get(Channel.Y)).Max, 24);
+        Approx(((LinearScale)scales.Get(Channel.Y)).Max, 24, 1e-6);
 
         var fresh = new ScaleSet();
         ScaleContributionHelper.ContributeRange(fresh, Channel.Y, 5, 15);
-        AssertApprox(((LinearScale)fresh.Get(Channel.Y)).Min, 5);
-        AssertApprox(((LinearScale)fresh.Get(Channel.Y)).Max, 15);
+        Approx(((LinearScale)fresh.Get(Channel.Y)).Min, 5, 1e-6);
+        Approx(((LinearScale)fresh.Get(Channel.Y)).Max, 15, 1e-6);
     }
 }

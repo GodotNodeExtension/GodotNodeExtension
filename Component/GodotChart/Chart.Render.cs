@@ -67,6 +67,10 @@ public partial class Chart
         // before anything is drawn, so it gets the same containment as the render stages: a mark that
         // throws while fitting a scale must not take the whole frame down.
         var skipped = ValidateMarkCompatibility();
+        var scalesBeforeContributions = new Dictionary<Channel, IScale>();
+        foreach (var channel in ChannelRoles.DomainChannels)
+            if (_scales.TryGet(channel) is { } existing)
+                scalesBeforeContributions[channel] = existing;
         foreach (var mark in _marks)
         {
             if (skipped.Contains(mark)) continue;
@@ -80,10 +84,11 @@ public partial class Chart
                     _scales, mergedEncodes, contributingMark.Data ?? renderData));
         }
 
-        // The contributions may have replaced a scale instance (a stacked bar installs its own Linear
-        // scale, for example), so the pinned domains are re-applied on top of them: a ScaleDomain lock
-        // has to survive both the auto-fit and whatever the marks decided afterwards.
-        ApplyDomainLocks();
+        // A contribution may have replaced a scale instance (a stacked bar installs its own Linear scale, for
+        // example). Refresh its fitted/base range before the framing runs, so padding, sticky limits, pins and
+        // zoom windows act on the final scale instead of the fit it replaced.
+        RefreshContributedScales(scalesBeforeContributions);
+        FrameScales();
 
         // Four steps, in the order the reservations and the plot depend on each other: what the decorations
         // ask for, the plot and the legend settling into each other, the content minimum that sums the
@@ -459,17 +464,24 @@ public partial class Chart
         if (topBand > 0f) drawn = drawn.Merge(new Rect2(OffsetX, OffsetY, Width, topBand));
         if (bottomBand > 0f)
             drawn = drawn.Merge(new Rect2(plot.X, plot.Y + plot.Height, plot.Width, bottomBand));
-        if (CachedLegendLayout is { Items.Count: > 0 } legend)
+        if (CachedLegendLayout is { } legend)
         {
-            Rect2 legendBox = default;
-            bool firstItem = true;
-            foreach (var item in legend.Items)
+            if (legend.Items.Count > 0)
             {
-                var itemBox = new Rect2(item.X, item.Y, item.Width, item.Height);
-                legendBox = firstItem ? itemBox : legendBox.Merge(itemBox);
-                firstItem = false;
+                Rect2 legendBox = default;
+                bool firstItem = true;
+                foreach (var item in legend.Items)
+                {
+                    var itemBox = new Rect2(item.X, item.Y, item.Width, item.Height);
+                    legendBox = firstItem ? itemBox : legendBox.Merge(itemBox);
+                    firstItem = false;
+                }
+                drawn = drawn.Merge(legendBox);
             }
-            drawn = drawn.Merge(legendBox);
+            // A continuous or classed legend has no swatch items: its geometry is the ramp bar, which sits in
+            // the strip the plot reserved for it and has to be part of the bounds like the items are.
+            if (legend.RampBar is { } rampBar)
+                drawn = drawn.Merge(rampBar);
         }
         _drawnBounds = drawn;
     }
@@ -664,10 +676,32 @@ public partial class Chart
     /// <param name="LegendSwatchSize">Legend swatch size the layer was laid out with.</param>
     /// <param name="LegendItemSpacing">Legend item spacing; <see cref="LegendConfig.ItemSpacing"/> is mutable in place.</param>
     /// <param name="LegendPadding">Legend padding the layer reserved space for.</param>
+    /// <param name="BackgroundColor">Resolved background colour the layer was painted with (theme fallback included).</param>
+    /// <param name="GridColor">Resolved grid colour the layer was painted with.</param>
+    /// <param name="AxisColor">Resolved axis colour the layer was painted with.</param>
+    /// <param name="Renderers">The renderer slots that paint the data layer.</param>
+    /// <param name="AutoScalePadding">The automatic axis padding switch, which changes the fitted domains.</param>
     private readonly record struct LayerKey(
         int DataVersion, int LayoutVersion, PlotArea Plot, int ThemeIdentity, int Animation,
         string? FocusedSeries, LegendPosition LegendPosition, float LegendSwatchSize,
-        float LegendItemSpacing, float LegendPadding);
+        float LegendItemSpacing, float LegendPadding, Color BackgroundColor, Color GridColor,
+        Color AxisColor, RendererSlots Renderers, bool AutoScalePadding);
+
+    /// <summary>
+    /// Identity of every renderer slot that is invoked while the data layer is drawn. A slot is a delegate the
+    /// host can replace at any time, so the layer key has to carry it: presenting the cached image after a
+    /// renderer swap would keep the old renderer's picture.
+    /// </summary>
+    /// <param name="Background"><see cref="Chart.BackgroundRenderer"/>.</param>
+    /// <param name="Title"><see cref="Chart.TitleRenderer"/>.</param>
+    /// <param name="Grid"><see cref="Chart.GridRenderer"/>.</param>
+    /// <param name="Axis"><see cref="Chart.AxisRenderer"/>.</param>
+    /// <param name="AxisLabel"><see cref="Chart.AxisLabelRenderer"/>.</param>
+    /// <param name="Legend"><see cref="Chart.LegendRenderer"/>.</param>
+    /// <param name="Crosshair"><see cref="Chart.CrosshairRenderer"/>.</param>
+    private readonly record struct RendererSlots(
+        ChartRenderer? Background, ChartRenderer? Title, ChartRenderer? Grid, ChartRenderer? Axis,
+        ChartRenderer? AxisLabel, ChartRenderer? Legend, ChartRenderer? Crosshair);
 
     /// <summary>The data layer as an image of the chart's own rectangle, or null while nothing is cached.</summary>
     private IImageHandle? _layerImage;
@@ -702,7 +736,13 @@ public partial class Chart
         _legendConfig?.Position ?? LegendPosition.None,
         _legendConfig?.SwatchSize ?? 0f,
         _legendConfig?.ItemSpacing ?? 0f,
-        _legendConfig?.Padding ?? 0f);
+        _legendConfig?.Padding ?? 0f,
+        BackgroundColor,
+        GridColor,
+        AxisColor,
+        new RendererSlots(BackgroundRenderer, TitleRenderer, GridRenderer, AxisRenderer,
+                          AxisLabelRenderer, LegendRenderer, CrosshairRenderer),
+        AutoScalePadding);
 
     /// <summary>
     /// Whether this frame keeps the data layer in an image (see <see cref="UseLayerCache"/>). Besides the

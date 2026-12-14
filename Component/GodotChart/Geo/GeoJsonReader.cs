@@ -163,14 +163,7 @@ public sealed class GeoFeature
         if (string.Equals(featureKey, "id", StringComparison.Ordinal))
             return Id;
         return Properties.TryGetValue(featureKey, out object? value)
-            ? value switch
-            {
-                null => null,
-                string text => text,
-                double number => number.ToString("R", CultureInfo.InvariantCulture),
-                bool flag => flag ? "true" : "false",
-                _ => null,
-            }
+            ? GeoJsonReader.KeyText(value)
             : null;
     }
 }
@@ -281,12 +274,32 @@ public static class GeoJsonReader
         ICollection<string> sink = issues ?? local!;
         int before = sink.Count;
 
-        var features = TopoJsonReader.IsTopology(root)
-            ? TopoJsonReader.Convert(root, sink)
-            : Convert(root.Deserialize<GeoJsonDocumentDto>(Options), sink);
+        var features = Read(root, sink);
 
         Report(sink, before);
         return features;
+    }
+
+    /// <summary>Read a document whose root shape is already known; a wrong root shape is a problem, not a throw.</summary>
+    private static List<GeoFeature> Read(JsonElement root, ICollection<string>? issues)
+    {
+        if (TopoJsonReader.IsTopology(root))
+            return TopoJsonReader.Convert(root, issues);
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            issues?.Add("not a valid GeoJSON document: the top level must be an object");
+            return [];
+        }
+
+        try
+        {
+            return Convert(root.Deserialize<GeoJsonDocumentDto>(Options), issues);
+        }
+        catch (JsonException exception)
+        {
+            issues?.Add($"not a valid GeoJSON document: {exception.Message}");
+            return [];
+        }
     }
 
     /// <summary>Report a document that could not be parsed at all, and hand back no features.</summary>
@@ -371,11 +384,11 @@ public static class GeoJsonReader
         if (dto.Properties is { } source)
         {
             foreach (var (key, value) in source)
-                properties[key] = ReadProperty(value);
+                properties[key] = ReadProperty(value, issues);
         }
 
         string? name = properties.TryGetValue("name", out object? nameValue)
-            ? nameValue?.ToString()
+            ? KeyText(nameValue)
             : null;
 
         features.Add(new GeoFeature(ReadId(dto.Id), name, geometry, properties));
@@ -425,8 +438,13 @@ public static class GeoJsonReader
 
             case "MultiPolygon":
             {
+                if (dto.Coordinates is null || dto.Coordinates.Value.ValueKind != JsonValueKind.Array)
+                {
+                    issues?.Add($"{where} multi polygon: coordinates must be an array of polygons");
+                    return null;
+                }
                 var parts = new List<GeoRing>();
-                foreach (var polygon in Elements(dto.Coordinates))
+                foreach (var polygon in dto.Coordinates.Value.EnumerateArray())
                     parts.AddRange(ReadRings(polygon, issues, $"{where} polygon"));
                 return parts.Count == 0 ? null : new GeoGeometry(GeoShapeKind.MultiPolygon, parts);
             }
@@ -507,21 +525,36 @@ public static class GeoJsonReader
         return lines;
     }
 
-    /// <summary>Read <c>[[[x, y], ...], ...]</c> as a polygon: the first ring is the outer one, the rest are holes.</summary>
+    /// <summary>
+    /// Read <c>[[[x, y], ...], ...]</c> as a polygon: the first ring is the outer one, the rest are holes. A
+    /// polygon whose outer ring cannot be read is skipped as a whole, so a later ring is never promoted to
+    /// outer by the gap the skipped one left.
+    /// </summary>
     private static List<GeoRing> ReadRings(JsonElement? coordinates, ICollection<string>? issues, string where)
     {
         var rings = new List<GeoRing>();
-        foreach (var element in Elements(coordinates))
+        if (coordinates is null || coordinates.Value.ValueKind != JsonValueKind.Array)
         {
+            issues?.Add($"{where}: coordinates must be an array of rings");
+            return rings;
+        }
+
+        int index = 0;
+        bool hasOuter = false;
+        foreach (var element in coordinates.Value.EnumerateArray())
+        {
+            int ringIndex = index++;
             var points = ReadPositions(element, issues, where);
             if (points.Count < 3)
             {
                 issues?.Add($"{where}: a ring needs at least three points, {points.Count} found");
+                if (ringIndex == 0) return [];
                 continue;
             }
-            rings.Add(new GeoRing(points, rings.Count > 0));
+            if (ringIndex == 0) hasOuter = true;
+            rings.Add(new GeoRing(points, ringIndex > 0));
         }
-        return rings;
+        return hasOuter ? rings : [];
     }
 
     /// <summary>Enumerate the elements of a JSON array; a missing or non-array value yields nothing.</summary>
@@ -532,25 +565,56 @@ public static class GeoJsonReader
             yield return element;
     }
 
-    /// <summary>JSON scalars as CLR values; a nested object or array is kept as its JSON text.</summary>
-    internal static object? ReadProperty(JsonElement element)
+    /// <summary>
+    /// JSON scalars as CLR values; a nested object or array is kept as its JSON text, and a number too large
+    /// for a double is kept as its raw text with an issue instead of throwing.
+    /// </summary>
+    internal static object? ReadProperty(JsonElement element, ICollection<string>? issues = null)
         => element.ValueKind switch
         {
             JsonValueKind.String => element.GetString(),
-            JsonValueKind.Number => element.GetDouble(),
+            JsonValueKind.Number => ReadNumberProperty(element, issues),
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             JsonValueKind.Null or JsonValueKind.Undefined => null,
             _ => element.GetRawText(),
         };
 
-    /// <summary>GeoJSON allows a string or a number as an identifier.</summary>
+    /// <summary>A JSON number as a double, or its raw text when it is outside the double range.</summary>
+    private static object ReadNumberProperty(JsonElement element, ICollection<string>? issues)
+    {
+        if (element.TryGetDouble(out double value) && double.IsFinite(value)) return value;
+        issues?.Add($"a number property is out of range: {element.GetRawText()}");
+        return element.GetRawText();
+    }
+
+    /// <summary>
+    /// The text a join key is compared as, shared by the feature and row sides so a boolean or a number reads
+    /// the same wherever it came from: lower-case booleans and invariant-culture numbers.
+    /// </summary>
+    internal static string? KeyText(object? value)
+    {
+        if (value is null) return null;
+        return value switch
+        {
+            string text => text,
+            bool flag => flag ? "true" : "false",
+            double number => number.ToString("R", CultureInfo.InvariantCulture),
+            float number => number.ToString("R", CultureInfo.InvariantCulture),
+            _ => System.Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
+        };
+    }
+
+    /// <summary>GeoJSON allows a string or a number as an identifier; a numeric id is normalised like a key.</summary>
     internal static string? ReadId(JsonElement? id)
         => id switch
         {
             null => null,
             { ValueKind: JsonValueKind.String } element => element.GetString(),
-            { ValueKind: JsonValueKind.Number } element => element.GetRawText(),
+            { ValueKind: JsonValueKind.Number } element =>
+                element.TryGetDouble(out double number) && double.IsFinite(number)
+                    ? KeyText(number)
+                    : element.GetRawText(),
             _ => null,
         };
 

@@ -7,6 +7,7 @@ using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="GeoGeometryBuilder"/>: building polygons (with holes), lines and
@@ -17,9 +18,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class GeoGeometryBuilderTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     // ── Polygons ───────────────────────────────────────────────────────────
 
@@ -66,42 +64,79 @@ public class GeoGeometryBuilderTest
         AssertThat(point.Geometry.Parts[0].Points.Count).IsEqual(1);
     }
 
+    [TestCase]
+    public void OnlyPolygonGeometryIsAppendedAsAnAreaPath()
+    {
+        var viewport = new GeoViewport(GeoFrames.CustomPlane(0.0, 0.0, 10.0, 10.0));
+        var plot = new PlotArea(0f, 0f, 100f, 100f);
+        var canvas = new FakeCanvas2D();
+        var path = canvas.CreatePath();
+        var line = new GeoGeometryBuilder().Line((1, 1), (5, 5), (1, 9)).Feature("route");
+        var polygon = new GeoGeometryBuilder().Polygon((1, 1), (5, 1), (5, 5), (1, 5)).Feature("area");
+
+        GeoPaths.Append(path, [line], viewport, plot);
+        AssertThat(canvas.PathOpCount).IsEqual(0);      // a three-point line is not a clip region
+
+        GeoPaths.Append(path, [polygon], viewport, plot);
+        AssertThat(canvas.PathOpCount).IsEqual(4);      // MoveTo + three LineTo for the ring
+    }
+
+    [TestCase]
+    public void ContainsUsesOuterRingsAndCarvesHoles()
+    {
+        var donut = new GeoGeometryBuilder()
+            .Polygon((0, 0), (10, 0), (10, 10), (0, 10))
+            .Hole((3, 3), (3, 7), (7, 7), (7, 3))
+            .Feature("donut");
+        var line = new GeoGeometryBuilder()
+            .Line((0, 0), (10, 0), (10, 10), (0, 10), (0, 0))
+            .Feature("route");
+
+        AssertThat(GeoPaths.Contains([donut], 1.0, 1.0)).IsTrue();
+        AssertThat(GeoPaths.Contains([donut], 5.0, 5.0)).IsFalse();     // inside the hole
+        AssertThat(GeoPaths.Contains([donut], 11.0, 5.0)).IsFalse();    // outside the outer ring
+        AssertThat(GeoPaths.Contains([line], 5.0, 5.0)).IsFalse();      // a line covers no area
+    }
+
     // ── Refusals ───────────────────────────────────────────────────────────
 
     [TestCase]
     public void AFeatureWithoutAPartIsRefused()
     {
-        _ = Asserts.Throws<InvalidOperationException>(() => new GeoGeometryBuilder().Feature("empty"));
+        AssertThat(Asserts.Throws<InvalidOperationException>(
+            () => new GeoGeometryBuilder().Feature("empty"))).IsNotNull();
     }
 
     [TestCase]
     public void MixingGeometryKindsIsRefused()
     {
-        _ = Asserts.Throws<InvalidOperationException>(() => new GeoGeometryBuilder()
+        AssertThat(Asserts.Throws<InvalidOperationException>(() => new GeoGeometryBuilder()
             .Polygon((0, 0), (1, 0), (1, 1))
             .Line((0, 0), (1, 1))
-            .Feature("mixed"));
+            .Feature("mixed"))).IsNotNull();
     }
 
     [TestCase]
     public void AHoleNeedsAnOuterRingFirst()
     {
-        _ = Asserts.Throws<InvalidOperationException>(() => new GeoGeometryBuilder()
-            .Hole((0, 0), (1, 0), (1, 1)));
+        AssertThat(Asserts.Throws<InvalidOperationException>(() => new GeoGeometryBuilder()
+            .Hole((0, 0), (1, 0), (1, 1)))).IsNotNull();
     }
 
     [TestCase]
     public void TooFewPointsAreRefused()
     {
-        _ = Asserts.Throws<ArgumentException>(() => new GeoGeometryBuilder().Polygon((0, 0), (1, 0)));
-        _ = Asserts.Throws<ArgumentException>(() => new GeoGeometryBuilder().Line((0, 0)));
+        AssertThat(Asserts.Throws<ArgumentException>(
+            () => new GeoGeometryBuilder().Polygon((0, 0), (1, 0)))).IsNotNull();
+        AssertThat(Asserts.Throws<ArgumentException>(
+            () => new GeoGeometryBuilder().Line((0, 0)))).IsNotNull();
     }
 
     [TestCase]
     public void ACoordinateThatIsNotFiniteIsRefused()
     {
-        _ = Asserts.Throws<ArgumentException>(() => new GeoGeometryBuilder()
-            .Point(double.NaN, 0));
+        AssertThat(Asserts.Throws<ArgumentException>(() => new GeoGeometryBuilder()
+            .Point(double.NaN, 0))).IsNotNull();
     }
 
     // ── Grid ───────────────────────────────────────────────────────────────
@@ -139,10 +174,12 @@ public class GeoGeometryBuilderTest
     [TestCase]
     public void ADegenerateGridIsRefused()
     {
-        _ = Asserts.Throws<ArgumentOutOfRangeException>(() => GeoGeometryBuilder.Grid(rows: 0, columns: 1));
-        _ = Asserts.Throws<ArgumentOutOfRangeException>(() => GeoGeometryBuilder.Grid(rows: 1, columns: 0));
-        _ = Asserts.Throws<ArgumentOutOfRangeException>(
-            () => GeoGeometryBuilder.Grid(rows: 1, columns: 1, cellWidth: 0));
+        AssertThat(Asserts.Throws<ArgumentOutOfRangeException>(
+            () => GeoGeometryBuilder.Grid(rows: 0, columns: 1))).IsNotNull();
+        AssertThat(Asserts.Throws<ArgumentOutOfRangeException>(
+            () => GeoGeometryBuilder.Grid(rows: 1, columns: 0))).IsNotNull();
+        AssertThat(Asserts.Throws<ArgumentOutOfRangeException>(
+            () => GeoGeometryBuilder.Grid(rows: 1, columns: 1, cellWidth: 0))).IsNotNull();
     }
 
     [TestCase]

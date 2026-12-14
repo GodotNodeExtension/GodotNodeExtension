@@ -4,6 +4,7 @@ using System;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
+using Support;
 using static GdUnit4.Assertions;
 
 /// <summary>
@@ -67,6 +68,17 @@ public class ClassColorScaleTest
     }
 
     [TestCase]
+    public void AMissingOrNonNumericValueLandsInTheMiddleClass()
+    {
+        var scale = Temperature();
+
+        AssertThat(scale.MapColor(null!).ToHtml()).IsEqual(Colors.Yellow.ToHtml());
+        AssertThat(scale.MapColor("not a number").ToHtml()).IsEqual(Colors.Yellow.ToHtml());
+        AssertThat(scale.Map(null!)).IsEqual(2.0 / 3.0);
+        AssertThat(scale.Map("not a number")).IsEqual(2.0 / 3.0);
+    }
+
+    [TestCase]
     public void OneClassCoversEverythingWhenThereAreNoBoundaries()
     {
         var scale = new ClassColorScale(0.0, 10.0, [], [Colors.Aqua]);
@@ -101,24 +113,14 @@ public class ClassColorScaleTest
     {
         // Boundaries that do not rise, a colour missing (or one too many), a range that falls: all of them would
         // draw a bar whose cells mean nothing, so the scale refuses them instead.
-        AssertThat(Refused(() => new ClassColorScale(0.0, 10.0, [5.0, 2.0], [Colors.Red, Colors.Green, Colors.Blue])))
-            .IsTrue();
-        AssertThat(Refused(() => new ClassColorScale(0.0, 10.0, [5.0], [Colors.Red]))).IsTrue();
-        AssertThat(Refused(() => new ClassColorScale(10.0, 0.0, [], [Colors.Red]))).IsTrue();
-        AssertThat(Refused(() => new ClassColorScale(0.0, 10.0, [5.0], null!))).IsTrue();
-    }
-
-    /// <summary>Whether building the scale refused its definition.</summary>
-    private static bool Refused(Func<IClassedColorScale> build)
-    {
-        try
-        {
-            build();
-            return false;
-        }
-        catch (ArgumentException)
-        {
-            return true;
-        }
+        AssertThat(Asserts.Throws<ArgumentException>(
+            () => GC.KeepAlive(new ClassColorScale(0.0, 10.0, [5.0, 2.0], [Colors.Red, Colors.Green, Colors.Blue]))))
+            .IsNotNull();
+        AssertThat(Asserts.Throws<ArgumentException>(
+            () => GC.KeepAlive(new ClassColorScale(0.0, 10.0, [5.0], [Colors.Red])))).IsNotNull();
+        AssertThat(Asserts.Throws<ArgumentException>(
+            () => GC.KeepAlive(new ClassColorScale(10.0, 0.0, [], [Colors.Red])))).IsNotNull();
+        AssertThat(Asserts.Throws<ArgumentException>(
+            () => GC.KeepAlive(new ClassColorScale(0.0, 10.0, [5.0], null!)))).IsNotNull();
     }
 }

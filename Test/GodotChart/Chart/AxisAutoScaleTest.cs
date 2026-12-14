@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// The automatic value axis when it is asked to be <i>sticky</i>: <see cref="AxisConfig.AutoScaleMargin"/>
@@ -33,13 +34,6 @@ public class AxisAutoScaleTest
     /// <summary>The {1, 2, 5} mantissas of the nice ladder, coarsest first for <see cref="SharedLadderStep"/>.</summary>
     private static readonly double[] LadderFactors = [5, 2, 1];
 
-    /// <summary>
-    /// Compare against an expected bound. The margin is a <see cref="float"/> and the domain is a
-    /// <see cref="double"/>, so a band seeded from 0.2f reads -4.0000000596 rather than -4: the property
-    /// under test is where the axis is, not the last bit of it.
-    /// </summary>
-    private static void Approx(double actual, double expected)
-        => AssertThat(Math.Abs(actual - expected) <= 1e-4).IsTrue();
 
     /// <summary>A line chart with a numeric x (0..n-1) and an optional Y axis configuration.</summary>
     private static Chart ValueChart(FakeCanvas2D canvas, AxisConfig? yAxis = null)
@@ -105,8 +99,8 @@ public class AxisAutoScaleTest
         var (min, max) = Domain(chart);
 
         // The fitted domain (0..20, the zero baseline included) padded by 20 * 0.2 = 4 on each side.
-        Approx(min, -4.0);
-        Approx(max, 24.0);
+        Approx(min, -4.0, 1e-4);
+        Approx(max, 24.0, 1e-4);
 
         // A wobble well inside that band, and then one pressed against its inner edge.
         Feed(chart, 5, 18);
@@ -178,8 +172,8 @@ public class AxisAutoScaleTest
         var (niceMin, niceMax) = Domain(nice);
 
         // The band -4..24 is rounded out to the next step of the ladder (5): 30 = 6 x 5.
-        Approx(plainMin, -4.0);
-        Approx(plainMax, 24.0);
+        Approx(plainMin, -4.0, 1e-4);
+        Approx(plainMax, 24.0, 1e-4);
         AssertThat(niceMin).IsEqual(-5.0);
         AssertThat(niceMax).IsEqual(25.0);
 
@@ -244,7 +238,7 @@ public class AxisAutoScaleTest
         Feed(chart, 10, 20);
         var (min, max) = Domain(chart);
         AssertThat(max).IsEqual(60.0);
-        Approx(min, -4.0);      // the sticky band's lower end is still the automatic one
+        Approx(min, -4.0, 1e-4);      // the sticky band's lower end is still the automatic one
 
         // The data wobbles inside the band: the automatic end holds, and the pin still holds with it.
         Feed(chart, 5, 18);
@@ -283,6 +277,84 @@ public class AxisAutoScaleTest
         var (afterPanMin, afterPanMax) = Domain(chart);
         AssertThat(afterPanMin).IsEqual(panMin);
         AssertThat(afterPanMax).IsEqual(panMax);
+    }
+
+    // ── Replacing the configuration withdraws its options ───────────────────
+
+    /// <summary>
+    /// The fit options live on <see cref="AxisConfig"/> and <see cref="Chart.AutoScalePadding"/>; replacing the
+    /// configuration after the first frame must drop the old automatic fit so a removed cap, sticky band or
+    /// padding really disappears from the axis.
+    /// </summary>
+    [TestCase]
+    public void ReplacingTheAxisConfigurationRemovesItsFitOptions()
+    {
+        var capped = ValueChart(new FakeCanvas2D(), new AxisConfig { MaxLimit = 60 });
+        Feed(capped, 10, 20);
+        AssertThat(Domain(capped).Max).IsEqual(60.0);
+
+        capped.YAxis(new AxisConfig());
+        capped.Render();
+        AssertThat(Domain(capped).Min).IsEqual(0.0);
+        AssertThat(Domain(capped).Max).IsEqual(20.0);
+
+        var sticky = ValueChart(new FakeCanvas2D(), new AxisConfig { AutoScaleMargin = 0.2f, NiceDomain = true });
+        Feed(sticky, 10, 20);
+        AssertThat(Domain(sticky).Min).IsEqual(-5.0);
+        AssertThat(Domain(sticky).Max).IsEqual(25.0);
+
+        sticky.YAxis(new AxisConfig());
+        sticky.Render();
+        AssertThat(Domain(sticky).Min).IsEqual(0.0);
+        AssertThat(Domain(sticky).Max).IsEqual(20.0);
+
+        var padded = ValueChart(new FakeCanvas2D(), new AxisConfig { AutoScalePadding = true });
+        Feed(padded, 10, 20);
+        Approx(Domain(padded).Min, -0.4, 1e-4);
+        Approx(Domain(padded).Max, 20.4, 1e-4);
+
+        padded.YAxis(new AxisConfig());
+        padded.Render();
+        AssertThat(Domain(padded).Min).IsEqual(0.0);
+        AssertThat(Domain(padded).Max).IsEqual(20.0);
+    }
+
+    /// <summary>The X axis configuration removes its own automatic fit the same way.</summary>
+    [TestCase]
+    public void ReplacingTheXAxisConfigurationRemovesItsPadding()
+    {
+        var chart = ValueChart(new FakeCanvas2D());
+        chart.XAxis(new AxisConfig { AutoScalePadding = true });
+        Feed(chart, 10, 20);
+
+        AssertThat(chart.TryGetDomain(Channel.X, out double paddedMin, out double paddedMax)).IsTrue();
+        Approx(paddedMin, -0.02, 1e-4);
+        Approx(paddedMax, 1.02, 1e-4);
+
+        chart.XAxis(new AxisConfig());
+        chart.Render();
+        AssertThat(chart.TryGetDomain(Channel.X, out double min, out double max)).IsTrue();
+        Approx(min, 0.0, 1e-4);
+        Approx(max, 1.0, 1e-4);
+    }
+
+    /// <summary>The chart-wide padding switch is reversible as well: turning it off removes the room it added.</summary>
+    [TestCase]
+    public void TurningTheChartAutoScalePaddingOffRestoresTheFittedDomain()
+    {
+        var chart = ValueChart(new FakeCanvas2D());
+        chart.AutoScalePadding = true;
+        Feed(chart, 10, 20);
+
+        var (paddedMin, paddedMax) = Domain(chart);
+        Approx(paddedMin, -0.4, 1e-4);
+        Approx(paddedMax, 20.4, 1e-4);
+
+        chart.AutoScalePadding = false;
+        chart.Render();
+        var (min, max) = Domain(chart);
+        AssertThat(min).IsEqual(0.0);
+        AssertThat(max).IsEqual(20.0);
     }
 
     // ── No knobs: nothing changes ───────────────────────────────────────────
@@ -327,8 +399,8 @@ public class AxisAutoScaleTest
         AssertThat(offMin).IsEqual(bareMin);
         AssertThat(offMax).IsEqual(bareMax);
         AssertThat(stickyMax).IsLess(bareMax);      // the sticky axis never followed the new range
-        Approx(stickyMin, -4.0);
-        Approx(stickyMax, 24.0);
+        Approx(stickyMin, -4.0, 1e-4);
+        Approx(stickyMax, 24.0, 1e-4);
     }
 
     // ── The view's exports reach the axis ───────────────────────────────────
@@ -348,8 +420,8 @@ public class AxisAutoScaleTest
 
             Feed(view, 10, 20);
             var (min, max) = DomainOf(view);
-            Approx(min, -4.0);
-            Approx(max, 24.0);
+            Approx(min, -4.0, 1e-4);
+            Approx(max, 24.0, 1e-4);
         }
         finally
         {

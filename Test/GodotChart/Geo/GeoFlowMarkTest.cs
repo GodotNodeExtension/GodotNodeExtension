@@ -152,6 +152,23 @@ public class GeoFlowMarkTest
         AssertThat(withArrow.FillCount - without.FillCount).IsEqual(3);
     }
 
+    /// <summary>The arrow head is a drawing decision, read per frame rather than baked into the projected flows.</summary>
+    [TestCase]
+    public void ChangingTheArrowHeadRedrawsTheFlows()
+    {
+        var canvas = new FakeCanvas2D();
+        var mark = new GeoFlowMark { ShowArrowHead = false };
+        using var chart = ChartWith(canvas, mark, Routes());
+        chart.Render();
+        int before = canvas.FillColors.Count;
+
+        mark.ShowArrowHead = true;
+        chart.Render();
+
+        // The frame's background plus the three newly drawn heads.
+        AssertThat(canvas.FillColors.Count - before).IsEqual(4);
+    }
+
     // ── Shape and hit testing ──────────────────────────────────────────────
 
     [TestCase]
@@ -214,5 +231,28 @@ public class GeoFlowMarkTest
         chart.Render();
 
         AssertThat(chart.HitTest(new Vector2(10f, 290f)) is null).IsTrue();
+    }
+
+    /// <summary>
+    /// The flow colours are baked into the projected flows, so editing the colour scale's gradient in place has
+    /// to rebuild them or the curves keep the old ramp.
+    /// </summary>
+    [TestCase]
+    public void EditingTheColourGradientRebuildsTheFlows()
+    {
+        var canvas = new FakeCanvas2D();
+        var scale = new SequentialColorScale(0.0, 100.0) { Gradient = [Colors.Black, Colors.White] };
+        using var chart = ChartWith(canvas, new GeoFlowMark(), Routes());
+        chart.Encode(Channel.Color, "value");
+        chart.Scale(Channel.Color, scale);
+        chart.Render();
+        int before = canvas.StrokeColors.Count;
+
+        scale.Gradient = [Colors.Red, Colors.Blue];
+        chart.Render();
+
+        var strokes = canvas.StrokeColors.Skip(before).ToList();
+        AssertThat(strokes.Count).IsEqual(3);
+        AssertThat(strokes.Any(color => color == scale.MapColor(20.0))).IsTrue();
     }
 }

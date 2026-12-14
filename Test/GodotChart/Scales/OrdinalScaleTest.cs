@@ -1,9 +1,9 @@
 namespace GodotNodeExtension.Tests.GodotChart.Scales;
 
-using System;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="OrdinalScale"/>: category-to-position mapping (cell
@@ -14,9 +14,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class OrdinalScaleTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     // ── Mapping ────────────────────────────────────────────────────────────
 

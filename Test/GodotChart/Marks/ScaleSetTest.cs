@@ -4,6 +4,7 @@ using System;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Contract of <see cref="ScaleSet"/>: the per-<see cref="Channel"/> container for resolved scales.
@@ -14,20 +15,8 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class ScaleSetTest
 {
-    /// <summary>Approximate comparison for computed floating point values.</summary>
-    private static bool Approx(double actual, double expected, double tolerance = 1e-6)
-        => Math.Abs(actual - expected) <= tolerance;
 
-    /// <summary>Assert that <paramref name="actual"/> is within <paramref name="tolerance"/> of the expected value.</summary>
-    private static void AssertApprox(double actual, double expected, double tolerance = 1e-6)
-        => AssertThat(Approx(actual, expected, tolerance)).IsTrue();
 
-    /// <summary>Run <paramref name="action"/> and return the exception it threw (null when it did not throw).</summary>
-    private static Exception? CaptureException(Action action)
-    {
-        try { action(); return null; }
-        catch (Exception ex) { return ex; }
-    }
 
     [TestCase]
     public void ScaleSetSetReplacesTheSameChannel()
@@ -40,7 +29,7 @@ public class ScaleSetTest
         scales.Set(Channel.Y, second);
 
         AssertThat(ReferenceEquals(scales.Get(Channel.Y), second)).IsTrue();
-        AssertApprox(((LinearScale)scales.Get(Channel.Y)).Min, 5);
+        Approx(((LinearScale)scales.Get(Channel.Y)).Min, 5, 1e-6);
     }
 
     [TestCase]
@@ -48,7 +37,7 @@ public class ScaleSetTest
     {
         var scales = new ScaleSet();
 
-        var ex = CaptureException(() => scales.Get(Channel.Y2));
+        var ex = Throws<Exception>(() => scales.Get(Channel.Y2));
 
         AssertThat(ex is InvalidOperationException).IsTrue();
         AssertThat(ex!.Message.Contains("Y2")).IsTrue();

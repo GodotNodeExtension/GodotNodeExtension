@@ -220,7 +220,8 @@ public static class DefaultRenderers
     /// An empty result means the axis cannot be labelled and is skipped.
     /// </summary>
     /// <param name="scale">Scale to label; null yields no ticks.</param>
-    /// <param name="maxTicks">Upper bound on the returned tick count.</param>
+    /// <param name="maxTicks">Upper bound on the returned tick count for an automatically generated tick set;
+    /// an explicit tick list is returned in full.</param>
     /// <param name="fallbackTickCount">Divisions to use when the scale has no nice step (and the
     /// division count of a time axis).</param>
     /// <param name="minTicks">Fewest ticks the automatic step may end up with (the ladder is refined until
@@ -240,11 +241,11 @@ public static class DefaultRenderers
         if (explicitTicks is { Length: > 0 })
         {
             // A caller who knows the ticks wins: values outside the visible window are dropped rather than
-            // pinned to the edge, and everything else is left alone.
+            // pinned to the edge, and everything else is left alone. maxTicks budgets an automatically
+            // generated tick set, not the list the caller explicitly handed in.
             foreach (double value in explicitTicks)
             {
-                if (scale is LinearScale linearAxis && (value < linearAxis.Min || value > linearAxis.Max)) continue;
-                if (ticks.Count >= maxTicks) break;
+                if (!IsInVisibleWindow(scale, value)) continue;
                 ticks.Add((scale.Map(value), scale.Format(value)));
             }
             return ticks;
@@ -476,13 +477,48 @@ public static class DefaultRenderers
         // When the ladder is finer than the budget, pick a coarser one instead of thinning this one: dropping
         // entries from an even ladder leaves one pair adjacent and one gap, which reads as a missing label
         // (10/20/40/50 with 30 gone). A coarser step covers the domain evenly with every end in place.
-        if (ticks.Count > maxTicks && ticks.Count >= 2 && ctx.Scales.TryGet(channel) is LinearScale axis)
+        // An explicit tick list or a forced step is the caller's own answer and is never replaced by the ladder.
+        bool callerChoseTicks = config?.Ticks is { Length: > 0 } || config?.TickStep is not null;
+        if (!callerChoseTicks && ticks.Count > maxTicks && ticks.Count >= 2
+            && ctx.Scales.TryGet(channel) is LinearScale axis)
         {
             var coarser = LadderTicks(axis, maxTicks, config);
             if (coarser.Count >= 2) return coarser;
         }
 
         return ticks;
+    }
+
+    /// <summary>
+    /// Whether an explicit tick value lies inside the scale's visible window. Linear, log and time scales all
+    /// have a window to filter against; a scale with no numeric window (an ordinal, colour or shape scale) keeps
+    /// every value the caller listed.
+    /// </summary>
+    /// <param name="scale">Scale the tick value is mapped through.</param>
+    /// <param name="value">Explicit tick value.</param>
+    /// <returns>True when the value is inside the scale's visible range.</returns>
+    private static bool IsInVisibleWindow(IScale scale, double value)
+    {
+        switch (scale)
+        {
+            case LinearScale linear:
+                return value >= linear.Min && value <= linear.Max;
+            case LogScale log:
+                return value >= log.Min && value <= log.Max;
+            case TimeScale time:
+                if (!double.IsFinite(value)) return false;
+                try
+                {
+                    var date = DateTimeOffset.FromUnixTimeMilliseconds((long)value).DateTime;
+                    return date >= time.Min && date <= time.Max;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return false;
+                }
+            default:
+                return true;
+        }
     }
 
     /// <summary>

@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// The two axis framing steps that run between the fit and the sticky margin (<c>Chart.Scales.cs</c>, order:
@@ -83,9 +84,6 @@ public class AxisPaddingTest
         return (min, max);
     }
 
-    /// <summary>Compare a computed domain bound against the hand-computed one.</summary>
-    private static void Approx(double actual, double expected, double tolerance = Tolerance)
-        => AssertThat(Math.Abs(actual - expected) <= tolerance).IsTrue();
 
     /// <summary>Screen position of one data point: the scales map it, the plot maps the result.</summary>
     private static (double X, double Y) ScreenOf(Chart chart, PlotArea plot, double x, double y)
@@ -217,13 +215,13 @@ public class AxisPaddingTest
 
         // X: 2% of the 2-unit span is 0.04, the 4px floor over 400px only 0.02.
         var (xMin, xMax) = Domain(chart, Channel.X);
-        Approx(xMin, 0.96);
-        Approx(xMax, 3.04);
+        Approx(xMin, 0.96, Tolerance);
+        Approx(xMax, 3.04, Tolerance);
 
         // Y: 2% of the 10-unit span is 0.2, the 4px floor over 300px 0.133.
         var (yMin, yMax) = Domain(chart, Channel.Y);
-        Approx(yMin, -0.2);
-        Approx(yMax, 10.2);
+        Approx(yMin, -0.2, Tolerance);
+        Approx(yMax, 10.2, Tolerance);
     }
 
     /// <summary>
@@ -239,12 +237,12 @@ public class AxisPaddingTest
         // The plot the chart reserves is 150px across (220 minus the 50/20 axis padding) and 80px up (140
         // minus 20/40): 4px is 0.0533 of the 2-unit X span and 0.5 of the 10-unit Y span, both more than 2%.
         var (xMin, xMax) = Domain(chart, Channel.X);
-        Approx(xMin, 1.0 - 4.0 * 2.0 / 150.0);
-        Approx(xMax, 3.0 + 4.0 * 2.0 / 150.0);
+        Approx(xMin, 1.0 - 4.0 * 2.0 / 150.0, Tolerance);
+        Approx(xMax, 3.0 + 4.0 * 2.0 / 150.0, Tolerance);
 
         var (yMin, yMax) = Domain(chart, Channel.Y);
-        Approx(yMin, -0.5);
-        Approx(yMax, 10.5);
+        Approx(yMin, -0.5, Tolerance);
+        Approx(yMax, 10.5, Tolerance);
     }
 
     /// <summary>
@@ -264,8 +262,8 @@ public class AxisPaddingTest
         AssertThat(xMax).IsEqual(3.0);
 
         var (yMin, yMax) = Domain(chart, Channel.Y);
-        Approx(yMin, -0.2);
-        Approx(yMax, 10.2);
+        Approx(yMin, -0.2, Tolerance);
+        Approx(yMax, 10.2, Tolerance);
     }
 
     /// <summary>
@@ -312,8 +310,8 @@ public class AxisPaddingTest
         // An ordinal axis has no numeric window at all - nothing to pad, and nothing the reader could compare.
         AssertThat(bars.TryGetDomain(Channel.X, out _, out _)).IsFalse();
         var (barMin, barMax) = Domain(bars, Channel.Y);
-        Approx(barMin, -0.4);
-        Approx(barMax, 20.4);
+        Approx(barMin, -0.4, Tolerance);
+        Approx(barMax, 20.4, Tolerance);
 
         // A pinned X domain is what the host asked for, down to the last bit.
         var pinned = ScatterChart(new FakeCanvas2D(), new ProbeMark(), padding: true);
@@ -340,8 +338,8 @@ public class AxisPaddingTest
         AssertThat(xMax).IsEqual(8.0);
 
         var (yMin, yMax) = Domain(chart, Channel.Y);
-        Approx(yMin, -0.2);
-        Approx(yMax, 10.2);
+        Approx(yMin, -0.2, Tolerance);
+        Approx(yMax, 10.2, Tolerance);
     }
 
     /// <summary>

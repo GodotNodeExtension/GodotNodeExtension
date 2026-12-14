@@ -156,14 +156,15 @@ public sealed class GeoAreaMark : GeoMark
 
     /// <summary>
     /// The screen geometry of every region, built once per layout - and once more whenever a property that
-    /// changes the picture changes, which the layout version alone cannot see (the features and the join keys
-    /// are the mark's own).
+    /// changes the projected geometry or its colours changes, which the layout version alone cannot see (the
+    /// features, the join keys and the colour scale's state are the mark's own).
     /// </summary>
     private RegionLayer Projected(MarkContext ctx)
     {
         int config = HashCode.Combine(
             HashCode.Combine(Features, RowField, FeatureKey, KeyComparer),
-            HashCode.Combine(Missing, NoDataColor, OutlineColor, StrokeWidth, Shade));
+            HashCode.Combine(Missing, NoDataColor, OutlineColor, Shade),
+            GeoColorSignature.Of(ctx));
         if (config != _configHash)
         {
             _projection = default;

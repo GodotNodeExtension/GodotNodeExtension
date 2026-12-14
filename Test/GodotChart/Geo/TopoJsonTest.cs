@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using GdUnit4;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the TopoJSON half of <see cref="GeoJsonReader"/>: a <c>Topology</c> is converted on
@@ -16,9 +17,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class TopoJsonTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     [TestCase]
     public void ATransformIsAppliedToTheDecodedPositions()
@@ -98,10 +96,41 @@ public class TopoJsonTest
             """);
 
         var parts = features[0].Geometry.Parts;
+        AssertThat(features[0].Geometry.Kind).IsEqual(GeoShapeKind.MultiPolygon);
         AssertThat(parts.Count).IsEqual(3);
         AssertThat(parts[0].IsHole).IsFalse();
         AssertThat(parts[1].IsHole).IsFalse();      // the second island's outer ring
         AssertThat(parts[2].IsHole).IsTrue();       // …and its hole
+    }
+
+    [TestCase]
+    public void MissingArcsAndAnInvalidOuterRingAreReportedAndSkipped()
+    {
+        var missingIssues = new List<string>();
+        var missing = GeoJsonReader.Parse(
+            """
+            { "type": "Topology",
+              "objects": { "cell": { "type": "Polygon" } },
+              "arcs": [] }
+            """, missingIssues);
+
+        AssertThat(missing.Count).IsEqual(0);
+        AssertThat(missingIssues.Count).IsEqual(1);
+        AssertThat(missingIssues[0].Contains("arcs", StringComparison.Ordinal)).IsTrue();
+
+        // The polygon's first ring is a two-point arc: the polygon is skipped as a whole, and the ring after
+        // it is not promoted to outer.
+        var ringIssues = new List<string>();
+        var ring = GeoJsonReader.Parse(
+            """
+            { "type": "Topology",
+              "objects": { "cell": { "type": "Polygon", "arcs": [[0], [1]] } },
+              "arcs": [ [[0,0],[1,1]], [[0,0],[1,0],[1,1],[0,0]] ] }
+            """, ringIssues);
+
+        AssertThat(ring.Count).IsEqual(0);
+        AssertThat(ringIssues.Count).IsEqual(1);
+        AssertThat(ringIssues[0].Contains("at least three points", StringComparison.Ordinal)).IsTrue();
     }
 
     [TestCase]

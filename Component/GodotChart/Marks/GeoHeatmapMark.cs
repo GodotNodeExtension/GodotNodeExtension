@@ -34,6 +34,7 @@ public sealed class GeoHeatmapMark : GeoFieldFillMark
     public double Threshold { get; set; }
 
     private IScalarField? _peakField;
+    private int _peakResolution = -1;
     private double _peak = double.NaN;
 
     /// <summary>
@@ -65,16 +66,19 @@ public sealed class GeoHeatmapMark : GeoFieldFillMark
     protected override double DefaultBandwidth(double spread) => spread / 6.0;
 
     /// <summary>
-    /// The hottest sample of the field, the value the threshold is a fraction of. Read once per field - the field
-    /// itself changes when the rows, the data or the kernel do - because the picture asks for it once per pixel.
+    /// The hottest sample of the field, the value the threshold is a fraction of. Read once per field and
+    /// sampling resolution - the field itself changes when the rows, the data or the kernel do, and the peak
+    /// found depends on how finely the field is sampled - because the picture asks for it once per pixel.
     /// </summary>
     /// <param name="field">Field the values are read from.</param>
     /// <returns>Its highest value, or NaN when it has none.</returns>
     private double PeakDensity(IScalarField field)
     {
-        if (ReferenceEquals(_peakField, field) && double.IsFinite(_peak)) return _peak;
+        if (ReferenceEquals(_peakField, field) && _peakResolution == Resolution && double.IsFinite(_peak))
+            return _peak;
         _peak = TryValueRange(field, Resolution, out _, out double max) ? max : double.NaN;
         _peakField = field;
+        _peakResolution = Resolution;
         return _peak;
     }
 }

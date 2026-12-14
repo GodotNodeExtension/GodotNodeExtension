@@ -5,6 +5,7 @@ using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the continuous colour scales <see cref="SequentialColorScale"/> and
@@ -15,9 +16,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class SequentialAndDivergingColorScaleTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     /// <summary>A three-stop red/green/blue gradient (exact components, no palette dependency).</summary>
     private static Color[] RedGreenBlue() =>
@@ -47,14 +45,17 @@ public class SequentialAndDivergingColorScaleTest
     }
 
     [TestCase]
-    public void SequentialColorScaleMapTreatsNullAsZero()
+    public void SequentialColorScaleMapReportsMissingValuesAsNaN()
     {
-        Approx(new SequentialColorScale(0, 10).Map(null!), 0.0);
-        // A domain that does not contain 0 clamps the substituted 0 up to the low end.
-        Approx(new SequentialColorScale(5, 10).Map(null!), 0.0);
+        var scale = new SequentialColorScale(0, 10);
 
-        var scale = new SequentialColorScale(0, 1) { Gradient = RedGreenBlue() };
-        AssertThat(scale.MapColor(null!).ToHtml()).IsEqual(scale.Gradient[0].ToHtml());
+        AssertThat(double.IsNaN(scale.Map(null!))).IsTrue();
+        AssertThat(double.IsNaN(scale.Map("not a number"))).IsTrue();
+
+        // A value without a position uses the middle of the ramp, like the non-finite case below.
+        var colored = new SequentialColorScale(0, 1) { Gradient = RedGreenBlue() };
+        AssertThat(colored.MapColor(null!).ToHtml()).IsEqual(colored.Gradient[1].ToHtml());
+        AssertThat(colored.MapColor("not a number").ToHtml()).IsEqual(colored.Gradient[1].ToHtml());
     }
 
     // ── Colour interpolation ───────────────────────────────────────────────
@@ -241,12 +242,14 @@ public class SequentialAndDivergingColorScaleTest
     }
 
     [TestCase]
-    public void DivergingColorScaleMapTreatsNullAsZero()
+    public void DivergingColorScaleMapTreatsMissingValuesAsNeutral()
     {
         var scale = new DivergingColorScale(-1, 1);
 
-        Approx(scale.Map(null!), 0.5); // 0.0 sits exactly on the midpoint
+        AssertThat(double.IsNaN(scale.Map(null!))).IsTrue();
+        AssertThat(double.IsNaN(scale.Map("not a number"))).IsTrue();
         AssertThat(scale.MapColor(null!).ToHtml()).IsEqual(scale.MidColor.ToHtml());
+        AssertThat(scale.MapColor("not a number").ToHtml()).IsEqual(scale.MidColor.ToHtml());
     }
 
     [TestCase]

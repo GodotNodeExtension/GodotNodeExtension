@@ -190,9 +190,9 @@ why rows of one chart may carry different field sets.
 `ChartKind` covers all 32 built-in kinds (`Bar`, `Line`, `Area`, `Scatter`, `RangeArea`, `Pie`, `Donut`,
 `Radar`, `Violin`, `Box`, `Candlestick`, `Heatmap`, `Treemap`, `Sunburst`, `Sankey`, `Chord`,
 `Gauge`, `Funnel`, `Waffle`, `Timeline`, `Lollipop`, `Milestone`, `GeoArea`, `GeoBubble`, `GeoFlow`,
-`GeoPath`, `GeoHexbin`, `GeoFieldFill`, `GeoContour`, `GeoGraph`, `GeoHeatmap`, `GeoDotDensity`) - 32 kinds backed by 30 `Mark`
-classes (`Line` and `Area` share `LineMark`, `Pie` and `Donut` share `PieMark`; the annotation mark
-`SectionMark` is the 31st subclass and backs no kind). The kind is always
+`GeoPath`, `GeoHexbin`, `GeoFieldFill`, `GeoContour`, `GeoGraph`, `GeoHeatmap`, `GeoDotDensity`) - 32 kinds backed by 30 kind-bearing `Mark`
+classes (`Line` and `Area` share `LineMark`, `Pie` and `Donut` share `PieMark`; the 32 non-abstract `Mark`
+subclasses also include the annotation mark `SectionMark` and `GeoFieldBandMark`, which back no kind). The kind is always
 explicit - there is no auto-detection. Field names default to the library conventions (`category`, `value`,
 `series`); kinds with extra data read `lower`, `min/q1/median/q3/max`, `open/high/low/close`,
 `start/end`, `source/target` and `parent` — use `ConfigureMark` if your rows use other names.

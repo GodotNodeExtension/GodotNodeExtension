@@ -52,6 +52,14 @@ public class GodotFieldRasterizerIntegrationTest
         return gradient;
     }
 
+    /// <summary>Waits for the engine to run a few frames.</summary>
+    private static async Task WaitFramesAsync(int frames)
+    {
+        var tree = (SceneTree)Engine.GetMainLoop();
+        for (int frame = 0; frame < frames; frame++)
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+    }
+
     /// <summary>Adds a rasteriser to the tree and waits for its off-screen surface to have been drawn.</summary>
     private static async Task<GodotFieldRasterizer> RasteriseAsync(IScalarField field)
     {
@@ -119,6 +127,118 @@ public class GodotFieldRasterizerIntegrationTest
             var bottom = image.GetPixel(middle, image.GetHeight() - 1);
             AssertThat(top.R > top.G && top.B > top.G).IsTrue();   // the gradient's end: the field's top row
             AssertThat(bottom.G > bottom.R).IsTrue();              // the gradient's start: the field's bottom row
+        }
+        finally
+        {
+            rasterizer.GetParent()?.RemoveChild(rasterizer);
+            rasterizer.Free();
+        }
+    }
+
+    [TestCase]
+    public async Task ChangingPropertiesAfterEnteringTheTreeRepublishes()
+    {
+        const string Case = nameof(ChangingPropertiesAfterEnteringTheTreeRepublishes);
+        if (ChartRenderHarness.NoRenderingDevice(Case)) return;
+
+        var rasterizer = await RasteriseAsync(HalfField());
+        try
+        {
+            AssertThat(rasterizer.IsAvailable).IsTrue();
+            var initial = rasterizer.Surface;
+            AssertThat(initial).IsNotNull();
+            var initialImage = initial!.GetImage()!;
+            int row = initialImage.GetHeight() / 2;
+
+            // The ramp's stops are edited in place: the resource reference does not change, its content does.
+            var ramp = rasterizer.Ramp!;
+            ramp.SetColor(0, new Color(1f, 0f, 0f));
+            ramp.SetColor(1, new Color(0f, 0f, 1f));
+            await WaitFramesAsync(4);
+
+            var recoloured = rasterizer.Surface;
+            AssertThat(ReferenceEquals(recoloured, initial)).IsFalse();
+            var recolouredImage = recoloured!.GetImage()!;
+            var low = recolouredImage.GetPixel((int)(recolouredImage.GetWidth() * 0.55f), row);
+            var high = recolouredImage.GetPixel(recolouredImage.GetWidth() - 2, row);
+            AssertThat(low.R > low.G && low.R > low.B).IsTrue();
+            AssertThat(high.B > high.R && high.B > high.G).IsTrue();
+
+            // Opacity republishes a translucent picture.
+            rasterizer.Opacity = 0.5f;
+            await WaitFramesAsync(4);
+            var translucent = rasterizer.Surface;
+            AssertThat(ReferenceEquals(translucent, recoloured)).IsFalse();
+            var translucentImage = translucent!.GetImage()!;
+            var translucentPixel = translucentImage.GetPixel((int)(translucentImage.GetWidth() * 0.75f), row);
+            AssertThat(translucentPixel.A > 0.1f && translucentPixel.A < 0.9f).IsTrue();
+
+            // Resolution resizes the off-screen surface and republishes at the new size.
+            rasterizer.Resolution = 32;
+            await WaitFramesAsync(4);
+            var resized = rasterizer.Surface;
+            AssertThat(ReferenceEquals(resized, translucent)).IsFalse();
+            AssertThat(resized!.GetImage()!.GetWidth()).IsEqual(32);
+        }
+        finally
+        {
+            rasterizer.GetParent()?.RemoveChild(rasterizer);
+            rasterizer.Free();
+        }
+    }
+
+    [TestCase]
+    public async Task ChangingTheShaderAfterEnteringTheTreeRepaintsTheField()
+    {
+        const string Case = nameof(ChangingTheShaderAfterEnteringTheTreeRepaintsTheField);
+        if (ChartRenderHarness.NoRenderingDevice(Case)) return;
+
+        var rasterizer = await RasteriseAsync(HalfField());
+        try
+        {
+            var before = rasterizer.Surface;
+            var shader = new Shader
+            {
+                Code = "shader_type canvas_item;\nvoid fragment() { COLOR = vec4(1.0, 0.0, 0.0, 1.0); }",
+            };
+            rasterizer.Shader = shader;
+            await WaitFramesAsync(4);
+
+            var after = rasterizer.Surface;
+            AssertThat(ReferenceEquals(after, before)).IsFalse();
+            var image = after!.GetImage()!;
+            var pixel = image.GetPixel(image.GetWidth() / 2, image.GetHeight() / 2);
+            AssertThat(pixel.R > 0.9f && pixel.G < 0.1f && pixel.B < 0.1f).IsTrue();
+        }
+        finally
+        {
+            rasterizer.GetParent()?.RemoveChild(rasterizer);
+            rasterizer.Free();
+        }
+    }
+
+    [TestCase]
+    public async Task ClearingTheFieldDropsThePublishedSurface()
+    {
+        const string Case = nameof(ClearingTheFieldDropsThePublishedSurface);
+        if (ChartRenderHarness.NoRenderingDevice(Case)) return;
+
+        var rasterizer = await RasteriseAsync(HalfField());
+        try
+        {
+            AssertThat(rasterizer.IsAvailable).IsTrue();
+            AssertThat(rasterizer.HasField).IsTrue();
+            AssertThat(rasterizer.Surface is not null).IsTrue();
+
+            rasterizer.SetField(null);
+            AssertThat(rasterizer.Surface is null).IsTrue();
+            AssertThat(rasterizer.IsAvailable).IsFalse();
+            AssertThat(rasterizer.HasField).IsFalse();
+
+            rasterizer.SetField(new RasterField(2, 2, [0.0, 0.0, 0.0, 0.0], new Rect2(0f, 0f, 0f, 0f)));
+            AssertThat(rasterizer.Surface is null).IsTrue();
+            AssertThat(rasterizer.IsAvailable).IsFalse();
+            AssertThat(rasterizer.HasField).IsFalse();
         }
         finally
         {

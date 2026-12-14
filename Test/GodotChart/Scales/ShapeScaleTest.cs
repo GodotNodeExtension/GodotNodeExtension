@@ -5,6 +5,7 @@ using System.Linq;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="ShapeScale"/> - the <see cref="Channel.Shape"/> channel's
@@ -16,9 +17,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class ShapeScaleTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     private static ShapeScale Fitted(params object[] values)
     {
@@ -49,7 +47,7 @@ public class ShapeScaleTest
         var scale = Fitted("a", "b", "a", "b", "a");
 
         AssertThat(scale.Domain.Count).IsEqual(2);
-        AssertThat(scale.MapShape("a")).IsEqual(scale.MapShape("a"));
+        AssertThat(scale.MapShape("a")).IsEqual(ShapeKind.Circle);
         AssertThat(scale.MapShape("b")).IsEqual(ShapeKind.Square);
     }
 

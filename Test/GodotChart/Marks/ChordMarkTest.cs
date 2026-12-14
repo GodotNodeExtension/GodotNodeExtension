@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="ChordMark"/>: the radii and arc geometry produced by
@@ -24,8 +25,6 @@ public class ChordMarkTest
 
     // ── helpers ─────────────────────────────────────────────────────────────
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -101,8 +100,8 @@ public class ChordMarkTest
         }
 
         // min(plot.Width, plot.Height) / 2 = 150 for the default 400 x 300 plot.
-        AssertThat(Approx(OuterRadius(0.5f), 150 * 0.5)).IsTrue();
-        AssertThat(Approx(OuterRadius(0.9f), 150 * 0.9)).IsTrue();
+        AssertThat(IsApprox(OuterRadius(0.5f), 150 * 0.5, 0.01)).IsTrue();
+        AssertThat(IsApprox(OuterRadius(0.9f), 150 * 0.9, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -117,8 +116,8 @@ public class ChordMarkTest
             return canvas.Arcs.Min(a => a.Radius);
         }
 
-        AssertThat(Approx(InnerRadius(0.05f), 75 * 0.95)).IsTrue();
-        AssertThat(Approx(InnerRadius(0.25f), 75 * 0.75)).IsTrue();
+        AssertThat(IsApprox(InnerRadius(0.05f), 75 * 0.95, 0.01)).IsTrue();
+        AssertThat(IsApprox(InnerRadius(0.25f), 75 * 0.75, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -133,7 +132,7 @@ public class ChordMarkTest
 
             // Node bands are the only arcs drawn on the outer ring.
             return canvas.Arcs
-                .Where(a => Approx(a.Radius, 75) && a.End > a.Start)
+                .Where(a => IsApprox(a.Radius, 75, 0.01) && a.End > a.Start)
                 .Sum(a => (double)(a.End - a.Start));
         }
 
@@ -142,8 +141,8 @@ public class ChordMarkTest
 
         AssertThat(wide < tight).IsTrue();
         // The gaps are taken out of the circle: 3 nodes => 3 gaps.
-        AssertThat(Approx(tight, MathF.Tau - 0.02f * 3, 0.02)).IsTrue();
-        AssertThat(Approx(wide, MathF.Tau - 0.5f * 3, 0.02)).IsTrue();
+        AssertThat(IsApprox(tight, MathF.Tau - 0.02f * 3, 0.02)).IsTrue();
+        AssertThat(IsApprox(wide, MathF.Tau - 0.5f * 3, 0.02)).IsTrue();
     }
 
     // ── Labels ──────────────────────────────────────────────────────────────
@@ -223,7 +222,7 @@ public class ChordMarkTest
 
         float outer = canvas.Arcs.Max(a => a.Radius);
         float inner = canvas.Arcs.Min(a => a.Radius);
-        var firstBand = canvas.Arcs.First(a => Approx(a.Radius, outer) && a.End > a.Start);
+        var firstBand = canvas.Arcs.First(a => IsApprox(a.Radius, outer, 0.01) && a.End > a.Start);
         float mid = (firstBand.Start + firstBand.End) / 2f;
         float r = (outer + inner) / 2f;
 
@@ -231,9 +230,10 @@ public class ChordMarkTest
 
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.RowIndex).IsEqual(-1);       // node arcs are not backed by a single row
+        AssertThat(hit.Row).IsNull();                // ... so they must not name a row either
         AssertThat(hit.Label).IsEqual("A");
-        AssertThat(Approx(hit.ScreenX, 200)).IsTrue();
-        AssertThat(Approx(hit.ScreenY, 150)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenX, 200, 0.01)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenY, 150, 0.01)).IsTrue();
     }
 
     [TestCase]

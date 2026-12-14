@@ -367,21 +367,8 @@ public class ChartRenderPipelineTest
     {
         var chart = new Chart(new FakeCanvas2D());
 
-        AssertThat(ThrowsInvalidArgument(() => chart.Mark(null!))).IsTrue();
-        AssertThat(ThrowsInvalidArgument(() => chart.Theme(null!))).IsTrue();
-    }
-
-    private static bool ThrowsInvalidArgument(Action action)
-    {
-        try
-        {
-            action();
-            return false;
-        }
-        catch (ArgumentNullException)
-        {
-            return true;
-        }
+        AssertThat(Asserts.Throws<ArgumentNullException>(() => chart.Mark(null!))).IsNotNull();
+        AssertThat(Asserts.Throws<ArgumentNullException>(() => chart.Theme(null!))).IsNotNull();
     }
 
     // ── Version invalidation ────────────────────────────────────────────────

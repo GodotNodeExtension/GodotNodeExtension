@@ -3,7 +3,9 @@ namespace GodotNodeExtension.Tests.GodotChart.Scales;
 using System;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
+using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the internal scale helpers: <see cref="ScaleMath"/> (relative
@@ -14,23 +16,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class ScaleConversionTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
-
-    /// <summary>True when <paramref name="action"/> throws exactly <typeparamref name="T"/>.</summary>
-    private static bool Throws<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-            return false;
-        }
-        catch (T)
-        {
-            return true;
-        }
-    }
 
     // ── ScaleMath: relative degeneracy ─────────────────────────────────────
 
@@ -82,6 +67,6 @@ public class ScaleConversionTest
     [TestCase]
     public void ScaleConvertToDoubleThrowsForNonConvertibleValues()
     {
-        AssertThat(Throws<InvalidCastException>(() => ScaleConvert.ToDouble(new object(), "T"))).IsTrue();
+        AssertThat(Asserts.Throws<InvalidCastException>(() => ScaleConvert.ToDouble(new object(), "T"))).IsNotNull();
     }
 }

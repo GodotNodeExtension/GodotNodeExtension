@@ -7,6 +7,7 @@ using System.Linq;
 using GdUnit4;
 using Godot;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for the field layer: reading a value out of a raster or a set of scattered samples
@@ -18,9 +19,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class GeoFieldTest
 {
-    /// <summary>Assert two doubles are within <paramref name="eps"/> (IsEqual is exact for doubles).</summary>
-    private static void Approx(double actual, double expected, double eps = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
 
     /// <summary>A 2 x 2 raster over the unit square whose value is the horizontal coordinate: f(x, y) = x.</summary>
     private static RasterField PlaneField(double? noData = null)
@@ -78,6 +76,17 @@ public class GeoFieldTest
         Approx(onSample, 1.0, 1e-6);
         AssertThat(between > 0.0).IsTrue();
         AssertThat(between < 0.5).IsTrue();
+    }
+
+    [TestCase]
+    public void AnInterpolatedFieldOutsideEveryReachFallsBackToTheNearestSample()
+    {
+        // A positive radius localises the interpolation only near the samples: outside every circle the
+        // nearest sample stands in, so the field still covers its domain instead of ending at the reach.
+        var field = new ScatterField([(0.0, 0.0, 10.0), (100.0, 0.0, 20.0)], radius: 5.0);
+
+        AssertThat(field.TrySample(40.0, 0.0, out double value)).IsTrue();
+        Approx(value, 10.0);
     }
 
     [TestCase]
@@ -161,6 +170,21 @@ public class GeoFieldTest
         return area / 2.0;
     }
 
+    /// <summary>Whether two segments cross properly (no shared endpoint).</summary>
+    private static bool SegmentsCross((Vector2 A, Vector2 B) first, (Vector2 A, Vector2 B) second)
+    {
+        double d1 = Cross(first.A, first.B, second.A);
+        double d2 = Cross(first.A, first.B, second.B);
+        double d3 = Cross(second.A, second.B, first.A);
+        double d4 = Cross(second.A, second.B, first.B);
+        return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0));
+    }
+
+    /// <summary>The 2D cross product of two vectors hanging off <paramref name="origin"/>.</summary>
+    private static double Cross(Vector2 origin, Vector2 a, Vector2 b)
+        => ((double)a.X - origin.X) * ((double)b.Y - origin.Y)
+           - ((double)a.Y - origin.Y) * ((double)b.X - origin.X);
+
     [TestCase]
     public void TheRegionOfAPlaneIsTheHalfItKeeps()
     {
@@ -212,6 +236,42 @@ public class GeoFieldTest
         AssertThat(ContourExtractor.Regions(Raster((x, _) => x), 2.0, resolution: 17).Count).IsEqual(0);
     }
 
+    [TestCase]
+    public void ASaddleCellConnectsAdjacentEdgesInsteadOfCrossing()
+    {
+        // 2 x 2 checkerboard: the bottom-left and top-right corners are above the level, the other two
+        // below, so the cell is a saddle. The standard pairing cuts off the two above corners with two
+        // adjacent-edge segments; pairing opposite edges (bottom-top and left-right) would cross in the
+        // middle.
+        var field = new RasterField(2, 2, [0.9, 0.0, 0.0, 0.9], new Rect2(0f, 0f, 1f, 1f));
+
+        var segments = ContourExtractor.Lines(field, 0.5, resolution: 2);
+        AssertThat(segments.Count).IsEqual(2);
+        AssertThat(SegmentsCross(segments[0], segments[1])).IsFalse();
+        foreach (var (a, b) in segments)
+        {
+            bool bottomLeft = (Math.Abs(a.Y) < 1e-5 || Math.Abs(b.Y) < 1e-5)
+                              && (Math.Abs(a.X) < 1e-5 || Math.Abs(b.X) < 1e-5);
+            bool topRight = (Math.Abs(a.X - 1f) < 1e-5 || Math.Abs(b.X - 1f) < 1e-5)
+                            && (Math.Abs(a.Y - 1f) < 1e-5 || Math.Abs(b.Y - 1f) < 1e-5);
+            AssertThat(bottomLeft || topRight).IsTrue();
+        }
+
+        // The region above the level is the two diagonal corners, kept apart: two rings, each in its own
+        // corner, with the two small triangle areas.
+        var rings = ContourExtractor.Regions(field, 0.5, resolution: 2);
+        AssertThat(rings.Count).IsEqual(2);
+        double totalArea = 0.0;
+        foreach (var ring in rings)
+        {
+            totalArea += Math.Abs(SignedArea(ring));
+            bool bottomLeft = ring.All(p => p.X <= 0.5f && p.Y <= 0.5f);
+            bool topRight = ring.All(p => p.X >= 0.5f && p.Y >= 0.5f);
+            AssertThat(bottomLeft || topRight).IsTrue();
+        }
+        Approx(totalArea, 2.0 * 0.5 * (4.0 / 9.0) * (4.0 / 9.0), 0.03);
+    }
+
     // ── Contours ───────────────────────────────────────────────────────────
 
     [TestCase]
@@ -238,21 +298,32 @@ public class GeoFieldTest
     [TestCase]
     public void ALineBreaksAtTheEdgeOfAHole()
     {
-        // The plane with its middle column missing: the level 0.5 line runs down the middle, which is the hole.
-        var field = new RasterField(columns: 5, rows: 2,
-                                    values: [0.0, 0.25, double.NaN, 0.75, 1.0,
-                                             0.0, 0.25, double.NaN, 0.75, 1.0],
+        // The plane with its middle column missing: the level 0.5 line would cross it, so the two sides of
+        // the hole each keep a segment. The hole sits one column away from the crossings, so neither crossing
+        // shares a cell with the missing column.
+        var field = new RasterField(columns: 7, rows: 2,
+                                    values: [0.0, 0.75, 0.75, double.NaN, 0.25, 0.25, 1.0,
+                                             0.0, 0.75, 0.75, double.NaN, 0.25, 0.25, 1.0],
                                     domain: new Rect2(0f, 0f, 1f, 1f),
                                     noData: double.NaN);
 
-        var segments = ContourExtractor.Lines(field, 0.5, resolution: 5);
+        var segments = ContourExtractor.Lines(field, 0.5, resolution: 7);
 
+        AssertThat(segments.Count > 0).IsTrue();
+        bool left = false;
+        bool right = false;
         // Nothing is drawn inside the hole: every segment endpoint stays outside the middle fifth.
         foreach (var (a, b) in segments)
         {
             AssertThat(a.X < 0.4 - 1e-6 || a.X > 0.6 + 1e-6).IsTrue();
             AssertThat(b.X < 0.4 - 1e-6 || b.X > 0.6 + 1e-6).IsTrue();
+            if (a.X < 0.4 - 1e-6 && b.X < 0.4 - 1e-6) left = true;
+            if (a.X > 0.6 + 1e-6 && b.X > 0.6 + 1e-6) right = true;
         }
+        AssertThat(left).IsTrue();
+        AssertThat(right).IsTrue();
+        // The last sampling row is exactly at the domain edge; it must still produce a segment.
+        AssertThat(segments.Any(s => Math.Abs(s.B.Y - 1f) < 1e-4)).IsTrue();
     }
 
     [TestCase]

@@ -3,6 +3,7 @@ namespace GodotNodeExtension.Tests.GodotChart;
 using System.Collections.Generic;
 using System.Globalization;
 using GdUnit4;
+using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
@@ -86,5 +87,73 @@ public class AxisTickLadderTest
         AssertThat(labels.Count).IsGreater(2);
         AssertThat(labels[0]).IsEqual("10");
         AssertThat(labels[^1]).IsEqual("90");
+    }
+
+    /// <summary>
+    /// A forced <see cref="AxisConfig.TickStep"/> is the caller's tick set: even when it exceeds the tick budget,
+    /// the coarser automatic ladder must not replace it.
+    /// </summary>
+    [TestCase]
+    public void AForcedTickStepIsNotReplacedByACoarserLadder()
+    {
+        var canvas = new FakeCanvas2D();
+        var chart = new Chart(canvas) { Width = 700f, Height = 900f };
+        chart.YAxis(new AxisConfig { TickCount = 4, TickStep = 5 });
+        chart.Encode(Channel.X, "x");
+        chart.Encode(Channel.Y, "y");
+        chart.Mark(new LineMark());
+        chart.ScaleDomain(Channel.Y, 10, 90);
+
+        var rows = new List<DataRow>();
+        for (int value = 10; value <= 90; value += 5)
+            rows.Add(TestContexts.Row(("x", (double)value), ("y", (double)value)));
+        chart.Data(rows);
+        chart.Render();
+
+        var labels = new List<string>(canvas.YAxisLabels);
+        AssertThat(labels.Count).IsEqual(17);
+        AssertThat(labels).Contains("15");
+        AssertThat(labels[^1]).IsEqual("90");
+    }
+
+    /// <summary>
+    /// An explicit <see cref="AxisConfig.Ticks"/> list is returned in full: the 64-entry internal budget and the
+    /// coarser automatic ladder neither truncate it nor replace it.
+    /// </summary>
+    [TestCase]
+    public void AnExplicitTickListIsNotTruncatedOrReplacedByTheLadder()
+    {
+        var canvas = new FakeCanvas2D();
+        var chart = new Chart(canvas) { Width = 700f, Height = 900f };
+        var ticks = new double[100];
+        for (int i = 0; i < ticks.Length; i++) ticks[i] = 0.5 + i;
+        chart.YAxis(new AxisConfig { Ticks = ticks, TickCount = 4 });
+        chart.Encode(Channel.X, "x");
+        chart.Encode(Channel.Y, "y");
+        chart.Mark(new LineMark());
+        chart.ScaleDomain(Channel.Y, 0, 100);
+        chart.Data([TestContexts.Row(("x", 0.0), ("y", 50.0))]);
+        chart.Render();
+
+        Color gridColor = chart.GridColor;
+        int horizontalGridLines = 0;
+        foreach (var line in canvas.Lines)
+        {
+            if (line.Y0 == line.Y1 && line.Color.ToHtml() == gridColor.ToHtml())
+                horizontalGridLines++;
+        }
+
+        AssertThat(horizontalGridLines).IsEqual(100);
+    }
+
+    /// <summary>The explicit-value window filter is the scale's non-linear windows too, not only a linear one.</summary>
+    [TestCase]
+    public void AnExplicitTickOutsideALogAxesWindowIsDropped()
+    {
+        var scale = new LogScale(1, 1000);
+        var ticks = DefaultRenderers.ComputeTicks(scale,
+            explicitTicks: [0.5, 1, 10, 100, 1000, 2000]);
+
+        AssertThat(ticks.Count).IsEqual(4);
     }
 }

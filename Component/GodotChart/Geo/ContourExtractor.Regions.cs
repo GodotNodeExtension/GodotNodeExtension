@@ -71,7 +71,7 @@ public static partial class ContourExtractor
                 bool tr = above[((y + 1) * width) + x + 1];
                 if (bl == br && br == tl && tl == tr) continue;   // the cell lies wholly on one side
 
-                // The four edges in a fixed order, so a saddle pairs its crossings the same way every time.
+                // The crossings on the four edges, each present only when that edge straddles the level.
                 var crossings = new List<long>(4);
                 if (bl != br) crossings.Add(EdgeOf(y, x, vertical: false));
                 if (tl != tr) crossings.Add(EdgeOf(y + 1, x, vertical: false));
@@ -92,8 +92,11 @@ public static partial class ContourExtractor
                     points[key] = crossing.Clamp(field.Domain.Position, field.Domain.End);
                 }
 
-                for (int i = 1; i < crossings.Count; i += 2)
-                    segments.Add((crossings[i - 1], crossings[i]));
+                double center = (values[(y * width) + x] + values[(y * width) + x + 1]
+                                 + values[((y + 1) * width) + x] + values[((y + 1) * width) + x + 1]) * 0.25;
+                int count = CellConnections(bl, br, tr, tl, center >= level, out var first, out var second);
+                if (count > 0) AddRegionSegment(segments, first, y, x);
+                if (count > 1) AddRegionSegment(segments, second, y, x);
             }
         }
 
@@ -140,17 +143,35 @@ public static partial class ContourExtractor
             rings.Add(ring);
         }
 
-        // The winding is what makes a hole a hole, so every ring is turned until the side a fill keeps - the left
-        // of the walk - is the side at or above the level. A ring whose inside is below the level is a hole, and
-        // winding it the other way is what punches it out of the filled region.
+        // The winding is what makes a hole a hole: the region above the level is wound counter-clockwise
+        // (positive signed area) and a ring whose inside is below the level is wound the other way. The
+        // stitching direction depends on the cell pairing, so orient by the resulting signed area instead of
+        // assuming the walk happened to start in one direction.
         var oriented = new List<IReadOnlyList<Vector2>>(rings.Count);
         foreach (var ring in rings)
         {
-            if (!KeepsAbove(field, level, ring, stepX, stepY)) ring.Reverse();
+            bool insideAbove = KeepsAbove(field, level, ring, stepX, stepY);
+            double area = SignedArea(ring);
+            if (area > 0.0 != insideAbove) ring.Reverse();
             oriented.Add(ring);
         }
         return oriented;
     }
+
+    /// <summary>Add one ring segment between two edges of the cell at (x, y).</summary>
+    private static void AddRegionSegment(List<(long A, long B)> segments,
+                                         (CellEdge A, CellEdge B) pair, int y, int x)
+        => segments.Add((EdgeKey(pair.A, y, x), EdgeKey(pair.B, y, x)));
+
+    /// <summary>The key of one edge of the cell at (x, y).</summary>
+    private static long EdgeKey(CellEdge edge, int y, int x)
+        => edge switch
+        {
+            CellEdge.Bottom => EdgeOf(y, x, vertical: false),
+            CellEdge.Top => EdgeOf(y + 1, x, vertical: false),
+            CellEdge.Left => EdgeOf(y, x, vertical: true),
+            _ => EdgeOf(y, x + 1, vertical: true),
+        };
 
     /// <summary>Key of a grid edge: the horizontal one below the cell at (x, y), or that cell's left edge.</summary>
     private static long EdgeOf(int y, int x, bool vertical) => ((long)y << 32) | ((long)x << 1) | (vertical ? 1L : 0L);
@@ -174,6 +195,15 @@ public static partial class ContourExtractor
         int index = (y * width) + x;
         if (!second) return index;
         return index + (((key & 1L) != 0L) ? width : 1);
+    }
+
+    /// <summary>The signed shoelace area of a ring: positive when its walk is counter-clockwise.</summary>
+    private static double SignedArea(List<Vector2> ring)
+    {
+        double area = 0.0;
+        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+            area += ((double)ring[j].X * ring[i].Y) - ((double)ring[i].X * ring[j].Y);
+        return area / 2.0;
     }
 
     /// <summary>

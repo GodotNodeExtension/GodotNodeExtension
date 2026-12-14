@@ -112,8 +112,8 @@ public sealed class GeoHexbinMark : GeoMark
     private HexLayer Projected(MarkContext ctx)
     {
         int config = HashCode.Combine(
-            HashCode.Combine(Radius, Aggregate, StrokeWidth, FallbackColor),
-            HashCode.Combine(ctx.Scales.TryGet(Channel.Color)?.GetHashCode() ?? 0, ctx.Data.Count));
+            HashCode.Combine(Radius, Aggregate, FallbackColor),
+            HashCode.Combine(GeoColorSignature.Of(ctx), ctx.Data.Count));
         if (config != _configHash)
         {
             _projection = default;

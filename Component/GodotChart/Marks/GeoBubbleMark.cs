@@ -111,7 +111,7 @@ public sealed class GeoBubbleMark : GeoMark
     /// <summary>The projected bubbles, built once per layout and once per change of the mark's own knobs.</summary>
     private BubbleLayer Projected(MarkContext ctx)
     {
-        int config = HashCode.Combine(MinRadius, MaxRadius, StrokeWidth, BubbleColor);
+        int config = HashCode.Combine(MinRadius, MaxRadius, BubbleColor, GeoColorSignature.Of(ctx));
         if (config != _configHash)
         {
             _projection = default;

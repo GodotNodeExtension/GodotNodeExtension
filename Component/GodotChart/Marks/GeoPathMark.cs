@@ -123,7 +123,8 @@ public sealed class GeoPathMark : GeoMark
     {
         int config = HashCode.Combine(
             HashCode.Combine(Features, RowField, FeatureKey, KeyComparer, Missing),
-            HashCode.Combine(MinWidth, MaxWidth, LineColor, HitTolerance));
+            HashCode.Combine(MinWidth, MaxWidth, LineColor),
+            GeoColorSignature.Of(ctx));
         if (config != _configHash)
         {
             _projection = default;

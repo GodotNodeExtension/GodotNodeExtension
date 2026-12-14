@@ -202,7 +202,10 @@ public enum ColorMappingKind
     /// <summary>Continuous: a numeric value is mapped onto the theme's sequential gradient.</summary>
     Sequential,
 
-    /// <summary>Continuous around zero: negative values towards one pole, positive towards the other.</summary>
+    /// <summary>
+    /// Continuous around zero with the built-in diverging scale: negative values towards blue, positive
+    /// towards red, with a neutral midpoint (it does not read <see cref="ChartTheme.SequentialGradient"/>).
+    /// </summary>
     Diverging,
 }
 
@@ -288,7 +291,8 @@ public partial class ChartView : Control
     private ChartZoomMode _zoomMode = ChartZoomMode.None;
     private float _zoomFactor = 1.2f;
     // Left by default: a chart that asks for pan (ZoomMode != None) is dragged with the left button, which is
-    // the gesture a reader tries first. With ZoomMode.None no drag is consumed at all, so nothing else changes.
+    // the gesture a reader tries first. A geographic chart uses the same button for its drag; a press that is
+    // released without moving there stays a click (see HandleGeoInput).
     private MouseButton _panButton = MouseButton.Left;
     private bool _resetZoomOnDoubleClick = true;
     private bool _panning;
@@ -372,9 +376,10 @@ public partial class ChartView : Control
     /// <see cref="Color"/> values or <c>"#rrggbb"</c> strings is used as it is, anything else is a category
     /// and takes a palette colour. The other members force one mapping:
     /// <see cref="ColorMappingKind.Identity"/> for a mixed column whose colours should still win,
-    /// <see cref="ColorMappingKind.Sequential"/> or <see cref="ColorMappingKind.Diverging"/> to colour a
-    /// numeric column continuously (gradient from the theme). For a scale the node cannot express, use
-    /// <see cref="ConfigureChart"/>.
+    /// <see cref="ColorMappingKind.Sequential"/> to colour a numeric column continuously with the theme's
+    /// <see cref="ChartTheme.SequentialGradient"/>, or <see cref="ColorMappingKind.Diverging"/> to map it
+    /// onto the built-in blue-neutral-red diverging scale around the midpoint. For a scale the node cannot
+    /// express, use <see cref="ConfigureChart"/>.
     /// </summary>
     [ExportGroup("Scales")]
     [Export] public ColorMappingKind ColorMapping
@@ -406,9 +411,10 @@ public partial class ChartView : Control
     }
 
     /// <summary>
-    /// Radius range of the <see cref="SizeField"/> channel as <c>(min, max)</c> in pixels.
-    /// <c>(0, 0)</c> - the default - uses the theme's <see cref="ChartTheme.PointSizeMin"/> and
-    /// <see cref="ChartTheme.PointSizeRange"/>, so the smallest value draws the smallest dot.
+    /// Radius range of the <see cref="SizeField"/> channel as <c>(min, max)</c> in pixels, for point marks
+    /// and geographic bubbles. <c>(0, 0)</c> - the default - uses the theme's
+    /// <see cref="ChartTheme.PointSizeMin"/> and <see cref="ChartTheme.PointSizeRange"/>, so the smallest
+    /// value draws the smallest dot.
     /// </summary>
     [Export] public Vector2 SizeRange
     {
@@ -496,7 +502,11 @@ public partial class ChartView : Control
         set { if (_colorField == value) return; _colorField = value; Invalidate(); }
     }
 
-    /// <summary>Field mapped to the size channel (bubble charts). Empty disables it.</summary>
+    /// <summary>
+    /// Field mapped to the size channel (bubble charts). Empty disables it for most kinds; the geographic
+    /// value kinds (field fill, contour, heat map, dot density, hexbins) default to the conventional
+    /// <c>value</c> field, so a table of coordinates plus a value needs no explicit size field.
+    /// </summary>
     [Export] public string SizeField
     {
         get => _sizeField;
@@ -624,9 +634,10 @@ public partial class ChartView : Control
     }
 
     /// <summary>
-    /// Button that drags the view to pan (default <see cref="MouseButton.Middle"/>, so the left button keeps
-    /// selecting). Point it at the left button on a page where selection is not used - that button then no
-    /// longer selects, because a gesture cannot be both.
+    /// Button that drags the view to pan (default <see cref="MouseButton.Left"/>). On a geographic chart a
+    /// press that is released without moving stays a click - the left button keeps selecting, toggling legend
+    /// focus and raising <see cref="Chart.OnClick"/> - while a drag pans the map. On a Cartesian chart with
+    /// <see cref="ZoomMode"/> enabled the pan button owns its presses and does not select.
     /// </summary>
     [Export] public MouseButton PanButton
     {
@@ -1024,9 +1035,10 @@ public partial class ChartView : Control
 
     /// <summary>
     /// Which pointer gestures navigate a geographic chart: Ctrl+wheel zooms around the pointer (a plain wheel
-    /// is left to the page that hosts the chart), the pan button
-    /// drags the map. The Cartesian path (<see cref="ZoomMode"/> / <see cref="PanButton"/>) windows one scale
-    /// per axis, and a geographic mark reads none of those - it projects its own coordinates through the map
+    /// is left to the page that hosts the chart), the pan button drags the map, and a press released without
+    /// moving is forwarded as a click so area selection, legend clicks and <see cref="Chart.OnClick"/> keep
+    /// working. The Cartesian path (<see cref="ZoomMode"/> / <see cref="PanButton"/>) windows one scale per
+    /// axis, and a geographic mark reads none of those - it projects its own coordinates through the map
     /// viewport - so a chart whose marks are geographic is navigated here instead. Double-click keeps its
     /// Cartesian meaning (back to the fitted domain): what a map should show is the page's call, not the node's.
     /// </summary>
@@ -1037,7 +1049,9 @@ public partial class ChartView : Control
     }
 
     private ChartGeoInteraction _geoInteraction = ChartGeoInteraction.PanZoom;
+    private bool _geoPanPressed;
     private bool _geoPanning;
+    private Vector2 _geoPressPosition;
 
     /// <summary>
     /// The size the node asks its container for: the chart's own minimum - what its title, axes, legend and
@@ -1100,14 +1114,15 @@ public partial class ChartView : Control
         if (_canvas is { } surface && surface.CanvasSize != _builtSurfaceSize) Invalidate();
         if (Engine.IsEditorHint()) CheckVariantRows();
 
-        // Tooltip fade / follow needs a frame even when nothing else changed. The theme's
+        // Tooltip fade / follow needs a frame even when nothing else changed, and the fade paints a step of
+        // its own on every frame - not only when the bubble crosses the visible threshold. The theme's
         // EnableTooltip is the master switch: while it is off the renderer is fed no hit, so a bubble
         // that is still fading out cannot follow the pointer or stay up.
         if (_showTooltip)
         {
             bool wasVisible = _tooltip.IsVisible;
             _tooltip.Update((float)delta, TooltipsEnabled ? _lastHit : null);
-            if (wasVisible != _tooltip.IsVisible) Repaint();
+            if (wasVisible != _tooltip.IsVisible || _tooltip.IsAnimating) Repaint();
         }
 
         if (_dirty) Rebuild();
@@ -1261,14 +1276,30 @@ public partial class ChartView : Control
     }
 
     /// <summary>
-    /// Navigate a geographic chart when the pointer asks for it; false when this event is not one of the map
-    /// gestures, so the Cartesian path still sees it.
+    /// Navigate a geographic chart when the pointer asks for it; a press released without moving is forwarded
+    /// as a click, and false is returned when this event is not one of the map gestures so the Cartesian
+    /// path still sees it.
     /// </summary>
     private bool HandleGeoInput(InputEvent @event)
     {
-        if (_geoInteraction == ChartGeoInteraction.None) return false;
-        if (Chart is not { } chart || chart.CurrentPlotArea is not { } plot || plot.Width <= 0f) return false;
-        if (chart.GeoViewport is null) return false;
+        if (_geoInteraction == ChartGeoInteraction.None)
+        {
+            _geoPanPressed = false;
+            _geoPanning = false;
+            return false;
+        }
+        if (Chart is not { } chart || chart.CurrentPlotArea is not { } plot || plot.Width <= 0f)
+        {
+            _geoPanPressed = false;
+            _geoPanning = false;
+            return false;
+        }
+        if (chart.GeoViewport is null)
+        {
+            _geoPanPressed = false;
+            _geoPanning = false;
+            return false;
+        }
 
         switch (@event)
         {
@@ -1287,18 +1318,59 @@ public partial class ChartView : Control
                 Repaint();
                 return true;
 
-            // A map owns its drag: the Cartesian pan flag (which the branch below sets only when a zoom
-            // window is open) has nothing to do with dragging a map, so the press and release are handled here
-            // and the moves in between pan the viewport.
+            // A map owns its drag, but only once the pointer really moves: the press is recorded and
+            // swallowed, and a release with no motion is forwarded as a click so area selection, legend focus
+            // and OnClick keep their Cartesian meaning. A double click is not a pan at all - it is left to the
+            // Cartesian branch, which is what resets the zoom window.
             case InputEventMouseButton button when button.ButtonIndex == PanButton
                 && _geoInteraction.HasFlag(ChartGeoInteraction.Pan):
-                _geoPanning = button.Pressed;
-                return true;
+            {
+                if (button.DoubleClick)
+                {
+                    _geoPanPressed = false;
+                    _geoPanning = false;
+                    return false;
+                }
+                if (button.Pressed)
+                {
+                    _geoPanPressed = true;
+                    _geoPanning = false;
+                    _geoPressPosition = button.Position;
+                    _mousePos = button.Position;
+                    _pointerInside = true;
+                    return true;
+                }
+                if (!_geoPanPressed && !_geoPanning) return false;
 
-            case InputEventMouseMotion motion when _geoPanning && _geoInteraction.HasFlag(ChartGeoInteraction.Pan):
-                chart.PanGeo(motion.Relative);
+                bool wasPanning = _geoPanning;
+                _geoPanPressed = false;
+                _geoPanning = false;
+                _mousePos = button.Position;
+                if (!wasPanning)
+                    chart.HandleClick(button.Position, button.ButtonIndex);
+                UpdateHover();
+                return true;
+            }
+
+            case InputEventMouseMotion motion when _geoInteraction.HasFlag(ChartGeoInteraction.Pan)
+                && (_geoPanPressed || _geoPanning):
+            {
+                if (!_geoPanning && motion.Relative == Vector2.Zero && motion.Position == _geoPressPosition)
+                    return true;
+
+                // Any movement of the press turns it into a drag. A synthetic event may carry the movement
+                // only in its absolute position, so fall back to the distance from the last press position.
+                Vector2 delta = motion.Relative != Vector2.Zero
+                    ? motion.Relative
+                    : motion.Position - _geoPressPosition;
+                _geoPanning = true;
+                _geoPressPosition = motion.Position;
+                _mousePos = motion.Position;
+                _pointerInside = true;
+                chart.PanGeo(delta);
                 Repaint();
                 return true;
+            }
 
             default:
                 return false;
@@ -1495,9 +1567,10 @@ public partial class ChartView : Control
     }
 
     /// <summary>
-    /// Apply the size / opacity / shape mapping knobs. Size lives on the mark (the only consumer of that
-    /// channel), opacity and shape are installed as scales - and a scale the node installs has to be fitted
-    /// here, because the chart only fits the scales it inferred itself.
+    /// Apply the size / opacity / shape mapping knobs. Size lives on the mark (the point and geographic
+    /// bubble marks are the consumers of that channel), opacity and shape are installed as scales - and a
+    /// scale the node installs has to be fitted here, because the chart only fits the scales it inferred
+    /// itself.
     /// </summary>
     private void ApplyChannelRanges(Chart chart, Mark mark)
     {
@@ -1505,6 +1578,11 @@ public partial class ChartView : Control
         {
             pointMark.MinRadius = _sizeRange.X;
             pointMark.RadiusRange = Math.Max(0f, _sizeRange.Y - _sizeRange.X);
+        }
+        else if (_sizeRange != Vector2.Zero && mark is GeoBubbleMark bubbleMark)
+        {
+            bubbleMark.MinRadius = _sizeRange.X;
+            bubbleMark.MaxRadius = _sizeRange.Y;
         }
         if (_opacityRange != Vector2.Zero && RowsCarryField(_opacityField))
         {
@@ -1663,8 +1741,9 @@ public partial class ChartView : Control
 
     /// <summary>
     /// Copy the theme's mark defaults onto the mark a kind builds: <see cref="ChartTheme.CornerRadius"/>
-    /// for a mark with a corner radius, <see cref="ChartTheme.StrokeWidth"/> for a stroked one. Kinds
-    /// whose mark has neither keep their own values.
+    /// for a mark with a corner radius, <see cref="ChartTheme.StrokeWidth"/> for a stroked one, and
+    /// <see cref="ChartTheme.PointSizeMin"/> / <see cref="ChartTheme.PointSizeRange"/> for a geographic
+    /// bubble mark. Kinds whose mark has none of those keep their own values.
     /// <para>
     /// This runs before <see cref="ConfigureMark"/>, so the precedence is mark-explicit &gt; theme
     /// default: a value the host sets on the mark - through the configure callback or on a hand-built
@@ -1689,6 +1768,10 @@ public partial class ChartView : Control
             case TimelineMark timeline:      timeline.CornerRadius  = _theme.CornerRadius;  break;
             case WaffleMark waffle:          waffle.CornerRadius    = _theme.CornerRadius;  break;
             case TreemapMark treemap:        treemap.CornerRadius   = _theme.CornerRadius;  break;
+            case GeoBubbleMark bubble:
+                bubble.MinRadius = _theme.PointSizeMin;
+                bubble.MaxRadius = _theme.PointSizeMin + _theme.PointSizeRange;
+                break;
             case LineMark line:
                 line.StrokeWidth = _theme.StrokeWidth;
                 line.Stack = _stack;        // the stacked-area form
@@ -1972,36 +2055,43 @@ public partial class ChartView : Control
         case ChartKind.Timeline:
             chart.Encode(Channel.Y, XFieldName());
             chart.Encode(Channel.X, FieldOr(_yField, "value"));
+            EncodeColor(chart, kind);
             break;
         case ChartKind.Sankey:
         case ChartKind.Chord:
             chart.Encode(Channel.Y, FieldOr(_yField, "value"));
+            EncodeColor(chart, kind);
             break;
         case ChartKind.Milestone:
         {
             chart.Encode(Channel.X, FieldOr(_xField, "time"));
             chart.Encode(Channel.Y, FieldOr(_yField, "lane"));
-            if (ResolveColorField(kind) is { } eventColor)
-                chart.Encode(Channel.Color, eventColor);
+            EncodeColor(chart, kind);
             break;
         }
         case ChartKind.Box:
         case ChartKind.Candlestick:
             chart.Encode(Channel.X, XFieldName());
+            EncodeColor(chart, kind);
             break;
         default:
         {
             chart.Encode(Channel.X, XFieldName());
             chart.Encode(Channel.Y, YFieldName());
-            string? text = ResolveColorField(kind);
-            if (text is not null)
-            {
-                chart.Encode(Channel.Color, text);
-            }
+            EncodeColor(chart, kind);
             break;
         }
         }
-        if (!string.IsNullOrEmpty(_sizeField) && IsBound(_sizeField))
+        bool defaultsSize = string.IsNullOrEmpty(_sizeField)
+            && kind is (ChartKind.GeoFieldFill or ChartKind.GeoContour or ChartKind.GeoHeatmap
+                        or ChartKind.GeoDotDensity or ChartKind.GeoHexbin);
+        if (defaultsSize)
+        {
+            // The Y field is the latitude of these kinds, not their value: the magnitude comes from the
+            // conventional value column, the same name the marks describe.
+            chart.Encode(Channel.Size, "value");
+        }
+        else if (!string.IsNullOrEmpty(_sizeField) && IsBound(_sizeField))
         {
             chart.Encode(Channel.Size, _sizeField);
         }
@@ -2013,6 +2103,13 @@ public partial class ChartView : Control
         {
             chart.Encode(Channel.Shape, _shapeField);
         }
+    }
+
+    /// <summary>Bind the resolved colour field, when the kind or the rows name one.</summary>
+    private void EncodeColor(Chart chart, ChartKind kind)
+    {
+        if (ResolveColorField(kind) is { } field)
+            chart.Encode(Channel.Color, field);
     }
 
     /// <summary>
@@ -2359,7 +2456,6 @@ public partial class ChartView : Control
         {
             return "series";
         }
-        // A geographic area chart shades each region by the value it carries: the colour *is* the data.
         // A geographic area chart shades each region by the value it carries, and a flow layer colours its
         // curves with the same value that sets their width: the colour *is* the data for both.
         if (kind is ChartKind.GeoArea or ChartKind.GeoFlow)
@@ -2530,10 +2626,13 @@ public enum ChartGeoInteraction
     /// <summary>No map gesture: the chart is navigated from code only.</summary>
     None = 0,
 
-    /// <summary>The pan button drags the map.</summary>
+    /// <summary>
+    /// The pan button drags the map; a press released without moving is still a click, so selection and
+    /// legend clicks keep their Cartesian meaning.
+    /// </summary>
     Pan = 1,
 
-    /// <summary>The wheel zooms around the pointer.</summary>
+    /// <summary>Ctrl+wheel zooms around the pointer; a plain wheel is left to the page that hosts the chart.</summary>
     Zoom = 2,
 
     /// <summary>Both (the default).</summary>

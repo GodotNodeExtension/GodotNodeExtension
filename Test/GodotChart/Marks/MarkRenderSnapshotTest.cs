@@ -5,13 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
 using Godot;
+using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
 
 /// <summary>
-/// Characterisation snapshots of the 20 mark types: the recorded draw operations of one frame must
-/// stay byte-for-byte identical. They protect refactors that are meant to be output-neutral (reusing
-/// path/paint objects, reusing contexts) from silently changing what is drawn.
+/// Characterisation snapshots of every concrete mark type (32 of them): the recorded draw operations of one
+/// frame must stay byte-for-byte identical. They protect refactors that are meant to be output-neutral
+/// (reusing path/paint objects, reusing contexts) from silently changing what is drawn.
 /// </summary>
 [TestSuite]
 [RequireGodotRuntime]
@@ -95,6 +96,15 @@ public class MarkRenderSnapshotTest
         ["GeoBubbleMark"] = "68ADCACF21223029",
         ["GeoFlowMark"] = "1F1779FF3DA17E70",
         ["GeoAreaMark"] = "7026907D9F6A1B43",
+        // The eight geographic cases added by GC-T37, recorded from a real device run.
+        ["GeoContourMark"] = "27B8973D679E6ACB",
+        ["GeoDotDensityMark"] = "46B61054FC94E763",
+        ["GeoFieldBandMark"] = "F9109092E782C4CC",
+        ["GeoFieldFillMark"] = "07B9EF6AEDB03C02",
+        ["GeoGraphMark"] = "DB5880B35FBE9EB0",
+        ["GeoHeatmapMark"] = "07B9EF6AEDB03C02",
+        ["GeoHexbinMark"] = "5D440E9E3489C3D9",
+        ["GeoPathMark"] = "FF815F5456ABAD42",
     };
 
     [TestCase]
@@ -103,7 +113,7 @@ public class MarkRenderSnapshotTest
         var actual = new List<string>();
         foreach (var c in MarkCases.All)
         {
-            var canvas = new FakeCanvas2D();
+            var canvas = new FakeCanvas2D { AcceptImages = true };
             MarkCases.Build(canvas, c).Render();
             actual.Add($"{c.Name}={canvas.SnapshotHash()}");
             GD.Print($"SNAPSHOT {c.Name}={canvas.SnapshotHash()}");
@@ -128,6 +138,47 @@ public class MarkRenderSnapshotTest
 
         AssertThat(string.Join("\n", problems)).IsEqual("");
 
+    }
+
+    /// <summary>
+    /// The case table has to cover every concrete shipped <see cref="Mark"/> type and every case has to be
+    /// named after the type it creates. The reflection walks the component namespace only: the Example
+    /// assembly part declares private demo marks of its own (custom geometry drawn on top of the library),
+    /// which are not part of the shipped mark set the table is meant to cover. The snapshot table above can
+    /// only check that the two lists agree with each other; without this reflection check a mark that never
+    /// got a case would silently stay out of the smoke, data-safety and snapshot coverage (GC-T37).
+    /// </summary>
+    [TestCase]
+    public void EveryConcreteMarkTypeIsCoveredByMarkCases()
+    {
+        var concrete = typeof(Mark).Assembly.GetTypes()
+            .Where(t => typeof(Mark).IsAssignableFrom(t) && t.IsClass && !t.IsAbstract
+                        && t.Namespace is { } ns
+                        && ns.StartsWith("GodotNodeExtension.Component.GodotChart", StringComparison.Ordinal))
+            .Select(t => t.Name)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+        var covered = MarkCases.All
+            .Select(c => c.Create().GetType().Name)
+            .Distinct()
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+
+        var problems = new List<string>();
+        if (!concrete.SequenceEqual(covered))
+            problems.Add($"MarkCases.All covers {covered.Count} of {concrete.Count} concrete Mark types - missing: " +
+                         string.Join(",", concrete.Except(covered)) + "; unexpected: " +
+                         string.Join(",", covered.Except(concrete)));
+        foreach (var c in MarkCases.All)
+        {
+            var type = c.Create().GetType();
+            if (c.Name != type.Name)
+                problems.Add($"{c.Name}: case name differs from its mark type {type.Name}");
+        }
+        if (MarkCases.All.Select(c => c.Name).Distinct().Count() != MarkCases.All.Length)
+            problems.Add("MarkCases.All has duplicate case names");
+
+        AssertThat(string.Join("\n", problems)).IsEqual("");
     }
 
     /// <summary>

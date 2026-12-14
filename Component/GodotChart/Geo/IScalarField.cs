@@ -43,8 +43,12 @@ public sealed class ScatterField : IScalarField
     /// <param name="domain">Rectangle to cover; null (the default) uses the samples' own bounding box, padded by the radius.</param>
     /// <param name="interpolator">How a value between the samples is read; null uses inverse distance weighting.</param>
     /// <param name="radius">
-    /// Reach of one sample, in frame units. 0 (the default) reaches everywhere; a positive radius makes the
-    /// field local, which is what a density map wants.
+    /// Reach of one sample, in frame units. 0 (the default) reaches everywhere. In density mode
+    /// (<paramref name="accumulate"/>) a positive radius makes the field local: a point outside every
+    /// sample's reach has no value. In the interpolating mode a point within reach reads only the samples
+    /// that reach it, while a point outside every reach falls back to the nearest sample over the whole
+    /// data set - so the field still covers its domain everywhere, and the radius only makes the values
+    /// near the samples local.
     /// </param>
     /// <param name="accumulate">
     /// True sums the samples that reach a point instead of interpolating them: the density mode. The value is
@@ -70,7 +74,11 @@ public sealed class ScatterField : IScalarField
             : bounds);
     }
 
-    /// <summary>Reach of one sample in frame units; 0 means the whole domain.</summary>
+    /// <summary>
+    /// Reach of one sample in frame units; 0 means everywhere. In density mode it bounds which samples reach
+    /// a point; when interpolating, a point outside every reach falls back to the nearest sample, so the
+    /// field still covers its whole domain (see <see cref="TrySample"/>).
+    /// </summary>
     public double Radius { get; }
 
     /// <summary>Whether the samples are summed (density) instead of interpolated.</summary>
