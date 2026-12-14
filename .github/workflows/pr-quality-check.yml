@@ -350,3 +350,39 @@ jobs:
           echo "the gdUnit4 run did not pass (see $LOG)"
           exit 1
         fi
+
+    - name: Annotate gdUnit failures
+      if: failure()
+      run: |
+        python3 - <<'PY'
+        import re
+        from pathlib import Path
+
+        log_path = Path('/tmp/gdunit.log')
+        if not log_path.exists():
+            raise SystemExit(0)
+
+        text = log_path.read_text(errors='replace')
+        text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
+        lines = text.splitlines()
+        failures = []
+
+        for index, line in enumerate(lines):
+            header = re.match(r'\s*res://.*?\s>\s+(.*?)\s+FAILED\s+\d+ms\s*$', line)
+            if not header:
+                continue
+            name = header.group(1)
+            detail = []
+            for following in range(index + 1, min(len(lines), index + 25)):
+                if re.match(r'\s*res://.*?\s>\s+', lines[following]):
+                    break
+                detail.append(lines[following])
+            report = '\n'.join(detail).strip()[:600]
+            failures.append(name + '\n' + report)
+
+        if failures:
+            message = '\n\n'.join(failures)
+            message = ''.join(ch if ch in '\n\t' or ord(ch) >= 32 else '' for ch in message)
+            message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+            print(f'::error title=gdUnit4 failure details::{message}')
+        PY
