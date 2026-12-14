@@ -391,4 +391,22 @@ jobs:
             message = ''.join(ch if ch in '\n\t' or ord(ch) >= 32 else '' for ch in message)
             message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
             print(f'::error title=gdUnit4 failure details::{message}')
+
+            markdown = ['## gdUnit test failures', '', f'{len(failures)} failure(s):', '']
+            for entry in failures:
+                name, _, report = entry.partition('\n')
+                markdown += [f'### {name}', '']
+                if report:
+                    markdown += ['    ' + line for line in report.splitlines()]
+                    markdown += ['']
+            Path('/tmp/gdunit-failures.md').write_text('\n'.join(markdown), encoding='utf-8')
         PY
+
+    - name: Post gdUnit failure details
+      if: failure()
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        if [ -s /tmp/gdunit-failures.md ]; then
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file /tmp/gdunit-failures.md
+        fi
