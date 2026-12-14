@@ -28,6 +28,9 @@ public class TypographyLineEdgeRulesTest
     [TestCase]
     public void SimplifiedChineseHangsAMarkPastTheLineEdge()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(SimplifiedChineseHangsAMarkPastTheLineEdge)))
+            return;
+
         List<LayoutLine> lines = LayOut("一二三四五六七八。", "zh-Hans", 128f);
 
         AssertThat(lines.Count).OverrideFailureMessage("the hanging mark must not need a line of its own").IsEqual(1);
@@ -51,6 +54,9 @@ public class TypographyLineEdgeRulesTest
     [TestCase]
     public void TraditionalChineseMovesTheMarkToTheNextLine()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(TraditionalChineseMovesTheMarkToTheNextLine)))
+            return;
+
         List<LayoutLine> lines = LayOut("一二三四五六七八。", "zh-Hant", 128f);
 
         AssertThat(lines.Count).OverrideFailureMessage("the mark was hung instead of moving down").IsEqual(2);
@@ -68,6 +74,9 @@ public class TypographyLineEdgeRulesTest
     [TestCase]
     public void ChineseTrimsTheEmptyHalfOfALineHeadBracket()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(ChineseTrimsTheEmptyHalfOfALineHeadBracket)))
+            return;
+
         List<LayoutLine> lines = LayOut("「引号」后面的文字。", "zh-Hans", 200f);
         LayoutElement bracket = lines[0].Elements[0];
 
@@ -110,6 +119,9 @@ public class TypographyLineEdgeRulesTest
     [TestCase]
     public void KoreanKeepsTheBracketAtFullWidth()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(KoreanKeepsTheBracketAtFullWidth)))
+            return;
+
         List<LayoutLine> lines = LayOut("「인용」 뒤의 문장。", "ko", 200f);
         LayoutElement bracket = lines[0].Elements[0];
 

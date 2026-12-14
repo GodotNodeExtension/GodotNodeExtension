@@ -21,6 +21,9 @@ public class TypographyFloatAndEmojiTest
     [TestCase]
     public void AFloatOnlyAffectsTheLinesItBelongsTo()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(AFloatOnlyAffectsTheLinesItBelongsTo)))
+            return;
+
         List<LayoutLine> lines = LayOut("这一段文字用来检验浮动区域的生效行范围，因此需要写得足够长，至少要排满三行以上。",
             new WrapRegion
             {

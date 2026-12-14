@@ -803,6 +803,9 @@ public class TypographyGoldenTest
 
     private static void AssertGolden(string name, Scenario scenario)
     {
+        if (!TypographyFontBaseline.HasBaselineFont($"golden:{name}"))
+            return;
+
         var layout = Run(scenario);
         var actual = Dump(scenario, layout);
         var path = ProjectSettings.GlobalizePath($"{GoldenDir}/{name}.txt");

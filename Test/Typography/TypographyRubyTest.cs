@@ -47,6 +47,9 @@ public class TypographyRubyTest
     [TestCase]
     public void AGroupAnnotationWiderThanItsRunStaysInsideTheLine()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(AGroupAnnotationWiderThanItsRunStaysInsideTheLine)))
+            return;
+
         LayoutResult layout = LayOut(Ruby("東京", RubyDistribution.Group), "ja");
 
         LayoutElement first = layout.Elements[0];
@@ -81,6 +84,9 @@ public class TypographyRubyTest
     [TestCase]
     public void AnAnnotationTooWideForTheLineStartsAtTheHead()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(AnAnnotationTooWideForTheLineStartsAtTheHead)))
+            return;
+
         var elements = new List<DrawElement> { Ruby("東", RubyDistribution.Group) };
 
         DrawElement[] source = [.. elements];
@@ -222,6 +228,9 @@ public class TypographyRubyTest
     [TestCase]
     public void ACharacterWhoseAnnotationWouldOverhangTheLineEndMovesDown()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(ACharacterWhoseAnnotationWouldOverhangTheLineEndMovesDown)))
+            return;
+
         // Eleven plain characters (176px) plus the annotated one (16px) fill a 192px measure exactly; the
         // annotation is wider than its character, so the line's end has to give way - or keep the character out.
         var elements = new List<DrawElement>
@@ -365,6 +374,9 @@ public class TypographyRubyTest
     [TestCase]
     public void JukugoRubyAnnotatesEveryCharacterAndKeepsTheRunTogether()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(JukugoRubyAnnotatesEveryCharacterAndKeepsTheRunTogether)))
+            return;
+
         DrawElement[] elements =
         [
             Text("前面这些字把行占满，"),

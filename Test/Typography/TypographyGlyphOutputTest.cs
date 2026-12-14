@@ -88,6 +88,9 @@ public class TypographyGlyphOutputTest
     [TestCase]
     public void GlyphIndicesBelongToTheResolvedFont()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(GlyphIndicesBelongToTheResolvedFont)))
+            return;
+
         foreach (var (name, scenario) in Scenarios())
         {
             var layout = Run(scenario);

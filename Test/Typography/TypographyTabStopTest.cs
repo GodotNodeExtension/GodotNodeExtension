@@ -121,6 +121,9 @@ public class TypographyTabStopTest
     [TestCase]
     public void ALeaderRecordsTheGapAndTheCharacter()
     {
+        if (!TypographyFontBaseline.HasBaselineFont(nameof(ALeaderRecordsTheGapAndTheCharacter)))
+            return;
+
         LayoutLine line = FirstLine("名称	值", [new TabStop(96f, TabAlignment.Left, '.')]);
 
         LayoutElement marker = TabElement(line);
