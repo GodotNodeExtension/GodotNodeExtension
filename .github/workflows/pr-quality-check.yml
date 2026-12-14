@@ -358,7 +358,9 @@ jobs:
         import re
         from pathlib import Path
 
-        log_path = Path('/tmp/gdunit.log')
+        log_path = Path('tmp/logs/run-all.log')
+        if not log_path.exists():
+            log_path = Path('/tmp/gdunit.log')
         if not log_path.exists():
             raise SystemExit(0)
 
@@ -366,12 +368,16 @@ jobs:
         text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
         lines = text.splitlines()
         failures = []
+        seen = set()
 
         for index, line in enumerate(lines):
             header = re.match(r'\s*res://.*?\s>\s+(.*?)\s+FAILED\s+\d+ms\s*$', line)
             if not header:
                 continue
             name = header.group(1)
+            if name in seen:
+                continue
+            seen.add(name)
             detail = []
             for following in range(index + 1, min(len(lines), index + 25)):
                 if re.match(r'\s*res://.*?\s>\s+', lines[following]):
