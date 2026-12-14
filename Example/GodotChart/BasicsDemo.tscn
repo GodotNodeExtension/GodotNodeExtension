@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://bw0jrruwfri1x"]
 
 [ext_resource type="Script" uid="uid://b0dp6p6n4upf0" path="res://Component/GodotChart/ChartView.cs" id="1_chart"]
+[ext_resource type="Script" path="res://Example/GodotChart/ResponsiveGrid.cs" id="9_grid"]
 
 [node name="BasicsDemo" type="MarginContainer" unique_id=1423917538]
 anchors_preset = 15
@@ -15,7 +16,7 @@ theme_override_constants/margin_bottom = 8
 layout_mode = 2
 anchor_right = 1.0
 anchor_bottom = 1.0
-horizontal_scroll_mode = 0
+horizontal_scroll_mode = 1
 [node name="Layout" type="VBoxContainer" parent="Scroll" unique_id=1717165472]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -33,6 +34,9 @@ size_flags_vertical = 3
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 12
 columns = 3
+script = ExtResource("9_grid")
+MaxColumns = 3
+MinCellWidth = 260.0
 
 [node name="Bar" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=1190451910]
 layout_mode = 2

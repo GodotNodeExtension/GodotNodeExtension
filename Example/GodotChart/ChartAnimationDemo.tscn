@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" uid="uid://ixl02tcjqt1" path="res://Example/GodotChart/ChartAnimationDemo.cs" id="1_demo"]
 [ext_resource type="Script" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
+[ext_resource type="Script" path="res://Example/GodotChart/ResponsiveGrid.cs" id="9_grid"]
 
 [node name="ChartAnimationDemo" type="MarginContainer" node_paths=PackedStringArray("EntryChart", "EaseChart", "ThemeChart", "ReplayButton", "HoverButton", "TransitionButton", "ExitButton", "EntrySlider", "StaggerSlider", "ThemeSwitch", "Status")]
 anchor_right = 1.0
@@ -27,7 +28,7 @@ Status = NodePath("Scroll/Layout/Status")
 layout_mode = 2
 anchor_right = 1.0
 anchor_bottom = 1.0
-horizontal_scroll_mode = 0
+horizontal_scroll_mode = 1
 [node name="Layout" type="VBoxContainer" parent="Scroll"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -98,6 +99,9 @@ layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 16
 columns = 2
+script = ExtResource("9_grid")
+MaxColumns = 2
+MinCellWidth = 300.0
 
 [node name="Entry" type="VBoxContainer" parent="Scroll/Layout/Grid"]
 layout_mode = 2

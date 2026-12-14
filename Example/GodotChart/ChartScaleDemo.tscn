@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://Example/GodotChart/ChartScaleDemo.cs" id="1_demo"]
 [ext_resource type="Script" path="res://Component/GodotChart/Canvas/Canvas2DControl.cs" id="2_canvas"]
+[ext_resource type="Script" path="res://Example/GodotChart/ResponsiveGrid.cs" id="9_grid"]
 
 [node name="ChartScaleDemo" type="Control" node_paths=PackedStringArray("TimeView", "OrdinalView", "IdentityView", "DivergingView", "BandView", "RadialView", "NoCanvasNote")]
 anchor_right = 1.0
@@ -23,7 +24,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-horizontal_scroll_mode = 0
+horizontal_scroll_mode = 1
 [node name="Layout" type="MarginContainer" parent="Scroll"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -54,6 +55,9 @@ size_flags_vertical = 3
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 16
 columns = 2
+script = ExtResource("9_grid")
+MaxColumns = 2
+MinCellWidth = 300.0
 
 [node name="Time" type="VBoxContainer" parent="Scroll/Layout/Column/Grid"]
 custom_minimum_size = Vector2(360, 0)

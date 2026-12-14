@@ -34,7 +34,7 @@ namespace GodotNodeExtension.Example.GodotChart;
 /// </summary>
 public partial class ChartRendererDemo : Control
 {
-    private const float ApiChartHeight = 132f;   // cell 2: the chart keeps this band, the API tour follows
+    private const float ApiChartHeight = 160f;   // above the chart's content minimum, with the API tour below
     private const string TitleBadge = "title renderer + badge";
 
     // The page's own accents, so a role is not hand-tuned once per method (the readout golds used to differ in

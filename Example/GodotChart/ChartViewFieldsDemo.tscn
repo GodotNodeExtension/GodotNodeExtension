@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://Example/GodotChart/ChartViewFieldsDemo.cs" id="1_demo"]
 [ext_resource type="Script" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
+[ext_resource type="Script" path="res://Example/GodotChart/ResponsiveGrid.cs" id="9_grid"]
 
 [node name="ChartViewFieldsDemo" type="MarginContainer" node_paths=PackedStringArray("ChannelsChart", "SequentialChart", "DivergingChart", "IdentityChart", "DomainsChart", "LightChart", "ResourceThemeChart", "AxesChart", "CsvChart", "SetValuesButton", "CsvButton", "AddRowButton", "ClearButton", "RefreshButton", "RepaintButton", "Status")]
 anchor_right = 1.0
@@ -32,7 +33,7 @@ Status = NodePath("Scroll/Layout/Status")
 layout_mode = 2
 anchor_right = 1.0
 anchor_bottom = 1.0
-horizontal_scroll_mode = 0
+horizontal_scroll_mode = 1
 [node name="Layout" type="VBoxContainer" parent="Scroll"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -89,6 +90,9 @@ layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 16
 columns = 2
+script = ExtResource("9_grid")
+MaxColumns = 2
+MinCellWidth = 300.0
 
 [node name="Channels" type="VBoxContainer" parent="Scroll/Layout/Grid"]
 layout_mode = 2

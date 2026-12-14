@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://Example/GodotChart/ChartRendererDemo.cs" id="1_demo"]
 [ext_resource type="Script" path="res://Component/GodotChart/Canvas/Canvas2DControl.cs" id="2_canvas"]
+[ext_resource type="Script" path="res://Example/GodotChart/ResponsiveGrid.cs" id="9_grid"]
 
 [node name="ChartRendererDemo" type="MarginContainer" node_paths=PackedStringArray("SlotsChart", "CanvasApiChart", "HitTestChart", "CustomSlotButton", "DefaultSlotButton", "Status")]
 anchor_right = 1.0
@@ -22,7 +23,7 @@ Status = NodePath("Scroll/Layout/Status")
 layout_mode = 2
 anchor_right = 1.0
 anchor_bottom = 1.0
-horizontal_scroll_mode = 0
+horizontal_scroll_mode = 1
 [node name="Layout" type="VBoxContainer" parent="Scroll"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -63,6 +64,9 @@ layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 16
 columns = 2
+script = ExtResource("9_grid")
+MaxColumns = 2
+MinCellWidth = 360.0
 
 [node name="Slots" type="VBoxContainer" parent="Scroll/Layout/Grid"]
 layout_mode = 2
@@ -100,7 +104,7 @@ scroll_active = false
 text = "[b]CanvasDraw[/b] · IPath2D + IPaint2D: dashes/gradients, transforms + ClipRect, MeasureText, DrawImage, Capabilities"
 
 [node name="CanvasApiChart" type="Control" parent="Scroll/Layout/Grid/CanvasApi"]
-custom_minimum_size = Vector2(360, 280)
+custom_minimum_size = Vector2(360, 320)
 size_flags_horizontal = 3
 size_flags_vertical = 3
 layout_mode = 2

@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://fa0ug50jt8jf" path="res://Example/GodotChart/ChartThemeDemo.cs" id="1_demo"]
 [ext_resource type="Script" uid="uid://b0dp6p6n4upf0" path="res://Component/GodotChart/ChartView.cs" id="2_chart"]
+[ext_resource type="Script" path="res://Example/GodotChart/ResponsiveGrid.cs" id="9_grid"]
 
 [node name="ChartThemeDemo" type="MarginContainer" unique_id=1298266612 node_paths=PackedStringArray("DarkChart", "LightChart", "CloneChart", "FrameChart", "TypographyChart", "MetricsChart", "HoverChart", "InteractionChart", "LiveThemeChart", "OverrideChart", "LayoutChart", "MarkGroupsChart", "MutateButton", "ResetButton", "Status")]
 anchors_preset = 15
@@ -32,7 +33,7 @@ Status = NodePath("Scroll/Layout/Status")
 layout_mode = 2
 anchor_right = 1.0
 anchor_bottom = 1.0
-horizontal_scroll_mode = 0
+horizontal_scroll_mode = 1
 [node name="Layout" type="VBoxContainer" parent="Scroll" unique_id=1025375345]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -73,6 +74,9 @@ layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 16
 columns = 2
+script = ExtResource("9_grid")
+MaxColumns = 2
+MinCellWidth = 300.0
 
 [node name="Dark" type="VBoxContainer" parent="Scroll/Layout/Grid" unique_id=728181890]
 layout_mode = 2
