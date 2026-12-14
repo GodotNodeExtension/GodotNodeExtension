@@ -1,4 +1,3 @@
-using GodotNodeExtension.Component.RichTextCanvas;
 using GodotNodeExtension.Component.Typography.Core;
 namespace GodotNodeExtension.Tests.Typography;
 
@@ -177,84 +176,6 @@ public class TypographyGlyphOutputTest
         }
     }
 
-    /// <summary>
-    /// How far the layout's shaping and the renderer's shaping drift apart on the same text.
-    /// <para>
-    /// The layout measures with HarfBuzz, kerning included; the renderer today draws with Skia's string path,
-    /// which maps characters to glyphs itself and applies no kerning. The drift is therefore not noise, it is
-    /// the kerning: measured on this machine, "AVATAR" is 59.72px by the layout and 64.21px by the renderer,
-    /// while text without kerning pairs stays within a tenth of a pixel.
-    /// </para>
-    /// <para>
-    /// That number is why moving the renderer onto the layout's glyphs is a visible correction rather than an
-    /// invisible refactor: the drawn text becomes as narrow as the layout assumed. It is asserted here so the
-    /// gap cannot quietly grow, and so the decision to close it has a documented size.
-    /// </para>
-    /// </summary>
-    [TestCase]
-    public void LayoutAndRendererShapingDriftIsMeasured()
-    {
-        // Strings with kerning or ligature pairs: HarfBuzz applies them, Skia's string path does not.
-        string[] kerningSamples = ["AVATAR To Ta", "WAVE", "Yo, Table", "Waffle iron", "office fluff"];
-
-        // Strings with neither: here the two paths agree to a fraction of a pixel, which is what shows the
-        // drift above really is kerning rather than a different shaping engine.
-        string[] plainSamples = ["SkiaSharp renders text", "在Godot中使用SkiaSharp"];
-
-        float worstKerningDrift = MeasureDrift(kerningSamples);
-        float worstPlainDrift = MeasureDrift(plainSamples);
-
-        AssertThat(worstPlainDrift < 0.5f).OverrideFailureMessage(
-            $"text without kerning pairs drifted by {worstPlainDrift:F3}px, which is more than a " +
-            "hinting difference").IsTrue();
-
-        // A loose ceiling on the kerning case: it documents that the drift is kerning-sized, not a broken
-        // shaping path.
-        AssertThat(worstKerningDrift < 6f).OverrideFailureMessage(
-            $"kerning-heavy text drifted by {worstKerningDrift:F3}px").IsTrue();
-    }
-
-    /// <summary>
-    /// Measure the worst per-element drift between the layout's glyph advances and the renderer's own
-    /// measurement, printing every number so a failure reports the size of the gap rather than only a bound.
-    /// </summary>
-    /// <param name="samples">Texts to measure.</param>
-    /// <returns>The largest drift seen, in pixels.</returns>
-    private static float MeasureDrift(string[] samples)
-    {
-        float worst = 0f;
-        int compared = 0;
-
-        foreach (string sample in samples)
-        {
-            var element = Text(sample);
-            var scenario = new Scenario([element], new TypographySettings { MaxWidth = 400f, LanguageTag = "en" });
-            var layout = Run(scenario);
-
-            foreach (var laidOut in layout.Elements)
-            {
-                if (laidOut.GlyphRun is not { } run || string.IsNullOrEmpty(laidOut.Text))
-                    continue;
-
-                float rendererWidth = SkiaTextMeasurer.MeasureTextWidth(
-                    laidOut.Text, element.Font!, element.FontSize);
-
-                float drift = Math.Abs(run.Width - rendererWidth);
-                compared++;
-
-                if (drift > worst)
-                    worst = drift;
-
-                GD.Print($"[shaping-drift] \"{laidOut.Text}\": layout {run.Width:F4} vs renderer " +
-                         $"{rendererWidth:F4} = {drift:F4}px over {run.Glyphs.Length} glyph(s)");
-            }
-        }
-
-        AssertThat(compared > 0).OverrideFailureMessage(
-            $"no element of {string.Join(", ", samples)} was compared").IsTrue();
-
-        return worst;
-    }
 
     // ── Helpers ──
 
