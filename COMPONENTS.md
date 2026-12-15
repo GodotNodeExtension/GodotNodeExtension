@@ -64,4 +64,4 @@ suite) and refreshes this file. Doing it by hand works too:
 This file is automatically updated when component_info.json files are modified.
 
 ---
-*Last updated: 2026-12-15 08:59:00 UTC*
+*Last updated: 2026-12-15 08:59:29 UTC*
