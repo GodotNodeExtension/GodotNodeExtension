@@ -9,6 +9,7 @@ using Godot;
 using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for the animation layer (Animation.cs): the easing functions, the
@@ -31,30 +32,28 @@ public class AnimationTest
         return row;
     }
 
-    private static void Approx(float actual, float expected, float tolerance = 1e-4f)
-        => AssertThat(MathF.Abs(actual - expected) <= tolerance).IsTrue();
 
     // ── Easing functions ────────────────────────────────────────────────────
 
     [TestCase]
     public void EaseLinearMidpoint()
-        => Approx(Ease.Apply(0.5f, EaseType.Linear), 0.5f);
+        => Approx(Ease.Apply(0.5f, EaseType.Linear), 0.5f, 1e-4f);
 
     [TestCase]
     public void EaseInQuadMidpoint()
-        => Approx(Ease.Apply(0.5f, EaseType.EaseInQuad), 0.25f);
+        => Approx(Ease.Apply(0.5f, EaseType.EaseInQuad), 0.25f, 1e-4f);
 
     [TestCase]
     public void EaseOutQuadMidpoint()
-        => Approx(Ease.Apply(0.5f, EaseType.EaseOutQuad), 0.75f);
+        => Approx(Ease.Apply(0.5f, EaseType.EaseOutQuad), 0.75f, 1e-4f);
 
     [TestCase]
     public void EaseOutCubicMidpoint()
-        => Approx(Ease.Apply(0.5f, EaseType.EaseOutCubic), 0.875f);
+        => Approx(Ease.Apply(0.5f, EaseType.EaseOutCubic), 0.875f, 1e-4f);
 
     [TestCase]
     public void EaseInOutCubicMidpoint()
-        => Approx(Ease.Apply(0.5f, EaseType.EaseInOutCubic), 0.5f);
+        => Approx(Ease.Apply(0.5f, EaseType.EaseInOutCubic), 0.5f, 1e-4f);
 
     [TestCase]
     public void EaseOutBackMidpointOvershoots()

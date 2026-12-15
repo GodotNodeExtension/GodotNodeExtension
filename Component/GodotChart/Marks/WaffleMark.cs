@@ -298,7 +298,9 @@ public class WaffleMark : Mark
             if (IsSeriesHidden(ctx, row)) continue;
             var yRaw = ctx.Encodes.Resolve(YChannel, row);
             double val = yRaw != null ? ToDouble(yRaw, "Y") : 0;
-            if (val <= 0) continue;
+            // Only a finite positive value owns cells: NaN, infinities and non-numeric text used to slip
+            // past "val <= 0", turn the total into NaN and wipe out every valid row's allocation too.
+            if (!(double.IsFinite(val) && val > 0)) continue;
             // Cache the plain channel colour (no hover): hover is applied per frame in Render through
             // ResolveFill, because the cell layout is cached across hover changes.
             var color = ResolveColor(ctx, row, GetDefaultColor(ctx));

@@ -15,6 +15,12 @@ public class LollipopMark : Mark
     /// <summary>Radius of the lollipop dot in pixels.</summary>
     public float DotRadius { get; set; } = 5f;
 
+    /// <summary>
+    /// The dot's radius is the whole of this mark's drawn width: the stem runs from the baseline to the dot,
+    /// which is inside the row, so only the head reaches out of the data position.
+    /// </summary>
+    protected override float PlotExtentPixels => DotRadius;
+
     /// <summary>Width of the stem line in pixels.</summary>
     public float StemWidth { get; set; } = 2f;
 

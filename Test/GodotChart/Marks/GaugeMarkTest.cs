@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="GaugeMark"/>.
@@ -28,8 +29,6 @@ public class GaugeMarkTest
 
     // ── shared helpers ──
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -70,15 +69,15 @@ public class GaugeMarkTest
 
         float startRad = -210f * MathF.PI / 180f;
         float totalSweep = 240f * MathF.PI / 180f;
-        AssertThat(Approx(canvas.Arcs[0].Start, startRad)).IsTrue();
-        AssertThat(Approx(canvas.Arcs[0].End, startRad + totalSweep)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs[0].Start, startRad, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs[0].End, startRad + totalSweep, 0.01)).IsTrue();
 
         var (mark2, canvas2, ctx2) = GaugeCtx(rows);
         mark2.StartAngleDeg = 0f;
         mark2.EndAngleDeg = 180f;
         mark2.Render(ctx2);
-        AssertThat(Approx(canvas2.Arcs[0].Start, 0)).IsTrue();
-        AssertThat(Approx(canvas2.Arcs[0].End, MathF.PI)).IsTrue();
+        AssertThat(IsApprox(canvas2.Arcs[0].Start, 0, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas2.Arcs[0].End, MathF.PI, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -90,7 +89,7 @@ public class GaugeMarkTest
 
         // Arcs[0..1] are the track, Arcs[2..3] the value band.
         float total = 240f * MathF.PI / 180f;
-        AssertThat(Approx(canvas.Arcs[2].End - canvas.Arcs[2].Start, total * 0.5f)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs[2].End - canvas.Arcs[2].Start, total * 0.5f, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -107,7 +106,7 @@ public class GaugeMarkTest
         AssertThat(canvas.FillCount).IsEqual(2);   // track + a single value band
         // ...and the band is row 0's: half the arc, where row 1's value (100) would have swept all of it.
         float total = 240f * MathF.PI / 180f;
-        AssertThat(Approx(canvas.Arcs[2].End - canvas.Arcs[2].Start, total * 0.5f)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs[2].End - canvas.Arcs[2].Start, total * 0.5f, 0.01)).IsTrue();
 
         var (empty, emptyCanvas, emptyCtx) = GaugeCtx([]);
         empty.Render(emptyCtx);
@@ -125,15 +124,15 @@ public class GaugeMarkTest
         var (mark, canvas, ctx) = GaugeCtx(rows);
         mark.ArcWidth = 0.25f;
         mark.Render(ctx);
-        AssertThat(Approx(canvas.Arcs.Max(a => a.Radius), outer)).IsTrue();
-        AssertThat(Approx(canvas.Arcs.Min(a => a.Radius), outer * 0.75f)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs.Max(a => a.Radius), outer, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Arcs.Min(a => a.Radius), outer * 0.75f, 0.01)).IsTrue();
 
         // A positive InnerRadiusRatio overrides the width derived from ArcWidth.
         var (mark2, canvas2, ctx2) = GaugeCtx(rows);
         mark2.ArcWidth = 0.25f;
         mark2.InnerRadiusRatio = 0.6f;
         mark2.Render(ctx2);
-        AssertThat(Approx(canvas2.Arcs.Min(a => a.Radius), outer * 0.6f)).IsTrue();
+        AssertThat(IsApprox(canvas2.Arcs.Min(a => a.Radius), outer * 0.6f, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -146,7 +145,7 @@ public class GaugeMarkTest
             var (mark, canvas, ctx) = GaugeCtx(rows);
             mark.RadiusFactor = factor;
             mark.Render(ctx);
-            AssertThat(Approx(canvas.Arcs.Max(a => a.Radius), 150f * factor)).IsTrue();
+            AssertThat(IsApprox(canvas.Arcs.Max(a => a.Radius), 150f * factor, 0.01)).IsTrue();
         }
     }
 
@@ -243,8 +242,8 @@ public class GaugeMarkTest
         var hit = mark.HitTest(ctx, new Vector2(200f + r * MathF.Cos(mid), 150f + r * MathF.Sin(mid)));
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.RowIndex).IsEqual(0);
-        AssertThat(Approx(hit.ScreenX, 200)).IsTrue();
-        AssertThat(Approx(hit.ScreenY, 150)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenX, 200, 0.01)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenY, 150, 0.01)).IsTrue();
     }
 
     // ── Degenerate data ──

@@ -82,20 +82,7 @@ public class ChartOwnershipTest
     [TestCase]
     public void NullCanvasIsRejected()
     {
-        AssertThat(ThrowsArgumentNull(() => _ = new Chart(null!))).IsTrue();
-    }
-
-    private static bool ThrowsArgumentNull(Action action)
-    {
-        try
-        {
-            action();
-            return false;
-        }
-        catch (ArgumentNullException)
-        {
-            return true;
-        }
+        AssertThat(Asserts.Throws<ArgumentNullException>(() => _ = new Chart(null!))).IsNotNull();
     }
 
     // ── Disposal safety of the canvas backend ───────────────────────────────

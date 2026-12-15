@@ -10,6 +10,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for the default renderers in <c>DefaultRenderers.cs</c> driven through a
@@ -38,8 +39,6 @@ public class RenderersTest
         return chart;
     }
 
-    private static void Approx(float actual, float expected, float tolerance = 1e-3f)
-        => AssertThat(MathF.Abs(actual - expected) <= tolerance).IsTrue();
 
     // ── RenderContext factory ───────────────────────────────────────────────
 
@@ -89,9 +88,9 @@ public class RenderersTest
 
         AssertThat(canvas.RoundRects.Count).IsEqual(1);
         var rect = canvas.RoundRects[0];
-        Approx(rect.X, 0f); Approx(rect.Y, 0f);
-        Approx(rect.W, 400f); Approx(rect.H, 300f);
-        Approx(rect.Radius, 12f);
+        Approx(rect.X, 0f, 1e-3f); Approx(rect.Y, 0f, 1e-3f);
+        Approx(rect.W, 400f, 1e-3f); Approx(rect.H, 300f, 1e-3f);
+        Approx(rect.Radius, 12f, 1e-3f);
         AssertThat(canvas.FillColors.Contains(theme.BackgroundColor)).IsTrue();
     }
 
@@ -108,8 +107,8 @@ public class RenderersTest
         AssertThat(canvas.TextDraws.Count).IsEqual(1);
         var draw = canvas.TextDraws[0];
         AssertThat(draw.Text).IsEqual("Hello");
-        Approx(draw.X, 50f);
-        Approx(draw.Y, 19f);
+        Approx(draw.X, 50f, 1e-3f);
+        Approx(draw.Y, 19f, 1e-3f);
         AssertThat(draw.Font.Size).IsEqual(theme.TitleFontSize);
         AssertThat(draw.Color).IsEqual(new Color(0.1f, 0.2f, 0.3f));
     }
@@ -271,7 +270,7 @@ public class RenderersTest
         // A degenerate domain collapses to a single middle tick.
         var degenerate = DefaultRenderers.ComputeTicks(new LinearScale(5, 5));
         AssertThat(degenerate.Count).IsEqual(1);
-        Approx((float)degenerate[0].Norm, 0.5f);
+        Approx((float)degenerate[0].Norm, 0.5f, 1e-3f);
 
         // maxTicks caps the result.
         AssertThat(DefaultRenderers.ComputeTicks(new LinearScale(0, 1000), maxTicks: 2).Count).IsEqual(2);
@@ -312,8 +311,8 @@ public class RenderersTest
 
         // The first and the last tick sit exactly on the domain bounds.
         var ticks = DefaultRenderers.ComputeTicks(time, fallbackTickCount: 2);
-        Approx((float)ticks[0].Norm, 0f);
-        Approx((float)ticks[^1].Norm, 1f);
+        Approx((float)ticks[0].Norm, 0f, 1e-3f);
+        Approx((float)ticks[^1].Norm, 1f, 1e-3f);
     }
 
     [TestCase]
@@ -330,7 +329,7 @@ public class RenderersTest
         {
             var ticks = DefaultRenderers.ComputeTicks(time);
             AssertThat(ticks.Count).IsEqual(1);
-            Approx((float)ticks[0].Norm, 0.5f);
+            Approx((float)ticks[0].Norm, 0.5f, 1e-3f);
             AssertThat(ticks[0].Text.Length > 0).IsTrue();
         }
     }

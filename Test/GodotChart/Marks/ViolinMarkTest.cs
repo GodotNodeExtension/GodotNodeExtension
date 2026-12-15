@@ -8,6 +8,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="ViolinMark"/>.
@@ -27,8 +28,6 @@ public class ViolinMarkTest
 
     // ── shared helpers ──
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -57,7 +56,7 @@ public class ViolinMarkTest
 
         double peak = 0;
         foreach (double d in curve.Density) peak = Math.Max(peak, d);
-        AssertThat(Approx(peak, 1.0, 1e-9)).IsTrue();
+        AssertThat(IsApprox(peak, 1.0, 1e-9)).IsTrue();
 
         // Every sample sits inside a positive band of the silhouette ...
         foreach (double v in values)
@@ -86,8 +85,8 @@ public class ViolinMarkTest
         var curve = ViolinMark.BuildDensityCurve(values, 41);
 
         // 5.0 is the middle sample: the silhouette mirrors around it.
-        AssertThat(Approx(curve.At(5.0 - 1.5), curve.At(5.0 + 1.5), 1e-6)).IsTrue();
-        AssertThat(Approx(curve.At(5.0 - 3.0), curve.At(5.0 + 3.0), 1e-6)).IsTrue();
+        AssertThat(IsApprox(curve.At(5.0 - 1.5), curve.At(5.0 + 1.5), 1e-6)).IsTrue();
+        AssertThat(IsApprox(curve.At(5.0 - 3.0), curve.At(5.0 + 3.0), 1e-6)).IsTrue();
         AssertThat(curve.At(5.0) > curve.At(5.0 + 3.0)).IsTrue();
     }
 
@@ -122,9 +121,9 @@ public class ViolinMarkTest
 
         // Values 3,5,7,9,11 -> interpolated median 7 -> yScale(0..10) -> MapY(0.7) = 90.
         AssertThat(canvas.Circles.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Circles[0].Cx, 100)).IsTrue();
-        AssertThat(Approx(canvas.Circles[0].Cy, 90)).IsTrue();
-        AssertThat(Approx(canvas.Circles[0].Radius, 3)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Cx, 100, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Cy, 90, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 3, 0.01)).IsTrue();
     }
 
     // ── Options ──
@@ -142,8 +141,8 @@ public class ViolinMarkTest
         }
 
         // slot width = 400 / 2 categories = 200; box width = slot * WidthRatio * ViolinBoxWidthRatio(0.15)
-        AssertThat(Approx(BoxWidth(0.7f), 200 * 0.7 * 0.15, 0.05)).IsTrue();
-        AssertThat(Approx(BoxWidth(0.5f), 200 * 0.5 * 0.15, 0.05)).IsTrue();
+        AssertThat(IsApprox(BoxWidth(0.7f), 200 * 0.7 * 0.15, 0.05)).IsTrue();
+        AssertThat(IsApprox(BoxWidth(0.5f), 200 * 0.5 * 0.15, 0.05)).IsTrue();
     }
 
     [TestCase]
@@ -251,7 +250,7 @@ public class ViolinMarkTest
         AssertThat(inside is not null).IsTrue();
         AssertThat(inside!.RowIndex).IsEqual(2);
         AssertThat(inside.Label).IsEqual("A");
-        AssertThat(Approx(inside.ScreenX, 100)).IsTrue();
+        AssertThat(IsApprox(inside.ScreenX, 100, 0.01)).IsTrue();
 
         // Same height, but in the empty gap between the two violins: no hit.
         AssertThat(mark.HitTest(ctx, new Vector2(200f, 90f)) is null).IsTrue();
@@ -339,7 +338,7 @@ public class ViolinMarkTest
             TestContexts.CategoryScales(SingleCategory, 0, 10));
         mark.Render(firstCtx);
         // Median 3 maps to y = 300 - 0.3 * 300 = 210.
-        AssertThat(Approx(first.Circles[0].Cy, 210)).IsTrue();
+        AssertThat(IsApprox(first.Circles[0].Cy, 210, 0.01)).IsTrue();
 
         // Same versions, different data list instance: the group must be rebuilt.
         var second = new FakeCanvas2D();
@@ -350,7 +349,7 @@ public class ViolinMarkTest
         mark.Render(secondCtx);
 
         // Median 8 maps to y = 300 - 0.8 * 300 = 60; a stale cache would still draw 210.
-        AssertThat(Approx(second.Circles[0].Cy, 60)).IsTrue();
+        AssertThat(IsApprox(second.Circles[0].Cy, 60, 0.01)).IsTrue();
     }
 
     /// <summary>One category holding the given values.</summary>

@@ -1,6 +1,5 @@
 namespace GodotNodeExtension.Tests.GodotChart.Marks;
 
-using System;
 using System.Collections.Generic;
 using GdUnit4;
 using Godot;
@@ -8,6 +7,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="CandlestickMark"/>.
@@ -28,8 +28,6 @@ public class CandlestickMarkTest
 
     // ── shared helpers ──
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -73,7 +71,7 @@ public class CandlestickMarkTest
         mark.Render(ctx);
 
         AssertThat(canvas.Rects.Count).IsEqual(1);
-        AssertThat(Approx(canvas.Rects[0].H, 1, 0.001)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].H, 1, 0.001)).IsTrue();
     }
 
     [TestCase]
@@ -101,7 +99,7 @@ public class CandlestickMarkTest
 
         // slot width = 400 / 2 categories = 200.
         AssertThat(canvas.Rects.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Rects[0].W, 200 * 0.4f, 0.05)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].W, 200 * 0.4f, 0.05)).IsTrue();
     }
 
     [TestCase]
@@ -141,8 +139,8 @@ public class CandlestickMarkTest
         var y = scales.TryGet(Channel.Y) as LinearScale;
         AssertThat(y is not null).IsTrue();
         // The rows span 8 .. 15; the contribution pads that by 5% on both ends (0.35).
-        AssertThat(Approx(y!.Min, 7.65f)).IsTrue();
-        AssertThat(Approx(y.Max, 15.35f)).IsTrue();
+        AssertThat(IsApprox(y!.Min, 7.65f, 0.01)).IsTrue();
+        AssertThat(IsApprox(y.Max, 15.35f, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -196,8 +194,8 @@ public class CandlestickMarkTest
         var alphas = RenderWithOpacityChannel(0.4, 1.0);
 
         AssertThat(alphas.Count).IsEqual(2);
-        AssertThat(Approx(alphas[0], 0.4, 0.001)).IsTrue();
-        AssertThat(Approx(alphas[1], 1.0, 0.001)).IsTrue();
+        AssertThat(IsApprox(alphas[0], 0.4, 0.001)).IsTrue();
+        AssertThat(IsApprox(alphas[1], 1.0, 0.001)).IsTrue();
     }
 
     [TestCase]
@@ -217,7 +215,7 @@ public class CandlestickMarkTest
             TestContexts.CategoryScales(SingleCategory)));
 
         AssertThat(canvas.FillOpacities.Count).IsEqual(1);
-        AssertThat(Approx(canvas.FillOpacities[0], 0.25f, 0.001)).IsTrue();
+        AssertThat(IsApprox(canvas.FillOpacities[0], 0.25f, 0.001)).IsTrue();
     }
 
     [TestCase]
@@ -239,8 +237,8 @@ public class CandlestickMarkTest
             TestContexts.CategoryScales(TwoCategories), focusedSeries: "S2"));
 
         AssertThat(canvas.FillOpacities.Count).IsEqual(2);
-        AssertThat(Approx(canvas.FillOpacities[0], 0.3f, 0.001)).IsTrue();   // S1 is not focused
-        AssertThat(Approx(canvas.FillOpacities[1], 1.0, 0.001)).IsTrue();
+        AssertThat(IsApprox(canvas.FillOpacities[0], 0.3f, 0.001)).IsTrue();   // S1 is not focused
+        AssertThat(IsApprox(canvas.FillOpacities[1], 1.0, 0.001)).IsTrue();
     }
 
     // ── Hit testing ──

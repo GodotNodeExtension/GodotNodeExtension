@@ -74,7 +74,7 @@ jobs:
           ${tableRows}
           
           ### How it was generated
-          `python Tools/components.py registry --write` (the same command you can run locally).
+          \`python Tools/components.py registry --write\` (the same command you can run locally).
           
           The COMPONENTS.md file will be automatically updated when this PR is merged.
           

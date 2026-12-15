@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for the plot geometry <see cref="Chart"/> computes each frame: the title pushing the plot
@@ -43,8 +44,6 @@ public class ChartLayoutTest
         return chart;
     }
 
-    private static void Approx(float actual, float expected, float tolerance = 1e-3f)
-        => AssertThat(MathF.Abs(actual - expected) <= tolerance).IsTrue();
 
     [TestCase]
     public void TitlePushesThePlotDown()
@@ -63,7 +62,7 @@ public class ChartLayoutTest
         float with = PlotYFor("Revenue");
 
         // The theme reserves 24px for the title area.
-        Approx(with - without, ChartTheme.Dark().TitleReservedHeight);
+        Approx(with - without, ChartTheme.Dark().TitleReservedHeight, 1e-3f);
     }
 
     [TestCase]
@@ -86,7 +85,7 @@ public class ChartLayoutTest
         var theme = ChartTheme.Dark();
         float expected = theme.LabelFontSize * FontSettings.Default.LineHeightMultiplier
                        + theme.AxisTitleMargin;
-        Approx(plain - titled, expected);
+        Approx(plain - titled, expected, 1e-3f);
     }
 
     [TestCase]
@@ -104,7 +103,7 @@ public class ChartLayoutTest
         float plain = PlotWidth(false);
         float y2 = PlotWidth(true);
 
-        Approx(plain - y2, ChartTheme.Dark().Y2LabelReservedWidth);
+        Approx(plain - y2, ChartTheme.Dark().Y2LabelReservedWidth, 1e-3f);
     }
 
     /// <summary>
@@ -199,7 +198,7 @@ public class ChartLayoutTest
         float expectedWide = ExpectedLabelWidth(canvas, theme, wide);
         AssertThat(expectedWide > expectedNarrow + 1f).IsTrue(); // the change is observable at all
 
-        Approx(measured, expectedWide);
+        Approx(measured, expectedWide, 1e-3f);
     }
 
     /// <summary>

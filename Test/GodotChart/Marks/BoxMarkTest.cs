@@ -1,6 +1,5 @@
 namespace GodotNodeExtension.Tests.GodotChart.Marks;
 
-using System;
 using System.Collections.Generic;
 using GdUnit4;
 using Godot;
@@ -8,6 +7,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="BoxMark"/>.
@@ -27,8 +27,6 @@ public class BoxMarkTest
 
     // ── shared helpers ──
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -54,7 +52,7 @@ public class BoxMarkTest
 
         // slot width = 400 / 2 categories = 200.
         AssertThat(canvas.Rects.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Rects[0].W, 200 * 0.25f, 0.05)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].W, 200 * 0.25f, 0.05)).IsTrue();
         AssertThat(canvas.FillColors[0].ToHtml()).IsEqual(color.ToHtml());
     }
 
@@ -91,8 +89,8 @@ public class BoxMarkTest
         var y = scales.TryGet(Channel.Y) as LinearScale;
         AssertThat(y is not null).IsTrue();
         // MarkCases.Boxes() spans 1 .. 11 and the contribution pads the domain by 5% of it on both ends.
-        AssertThat(Approx(y!.Min, 0.5f)).IsTrue();
-        AssertThat(Approx(y.Max, 11.5f)).IsTrue();
+        AssertThat(IsApprox(y!.Min, 0.5f, 0.01)).IsTrue();
+        AssertThat(IsApprox(y.Max, 11.5f, 0.01)).IsTrue();
     }
 
     // ── Hit testing ──
@@ -145,7 +143,7 @@ public class BoxMarkTest
         AssertThat(canvas.NegativeSizeRectCount).IsEqual(0);
         AssertThat(canvas.Rects.Count).IsEqual(2);
         // Swapping Q1/Q3 mirrors the box but keeps its height.
-        AssertThat(Approx(canvas.Rects[0].H, canvas.Rects[1].H)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].H, canvas.Rects[1].H, 0.01)).IsTrue();
     }
 
     [TestCase]

@@ -49,7 +49,7 @@ customTheme.CornerRadius = 6f;
 
 ### 主题属性分组
 
-ChartTheme 有 107 个 `[Export]` 属性，分在 25 个 `[ExportGroup]` 里。以下是主要分组：
+ChartTheme 有 108 个 `[Export]` 属性，分在 25 个 `[ExportGroup]` 里。以下是主要分组：
 
 #### Color Palette — 色板
 
@@ -153,6 +153,11 @@ ChartTheme 有 107 个 `[Export]` 属性，分在 25 个 `[ExportGroup]` 里。�
 
 图例文字用主题字体（`ChartTheme.LabelFontSize` / `Family` / `Font`）测量，所以改字号时量宽与行高会一起
 变化，不会互相重叠。
+
+**连续**色阶（`SequentialColorScale` / `DivergingColorScale`，也就是连续场用的那种）没有分类可列，所以它的图例
+画成**色带本身 + 两端标值**，随图例位置摆放；**分级**色阶（`ClassColorScale`，把值域切成几档、每档一个平色）的图例是
+**分级轴**：色条切成一块一档的方格，断点值标在块与块的交接处（温度图常见的那种），两端开口的档不额外标注；
+分类色阶（每个系列一个颜色）照旧画「色块 + 标签」的列表。三者的配置共用同一套。
 
 #### Polar / Segment — 极坐标
 
@@ -340,7 +345,7 @@ chart.Encode(Channel.Color, "color");   // Chart API
 | `Category` | 一律分类色板：每个不同取值一个颜色，并出图例——即使这一列是颜色 |
 | `Identity` | 一律用值本身的颜色——**混合列**想保留其中颜色的办法 |
 | `Sequential` | 数值列映射到 `ChartTheme.SequentialGradient`（热力感） |
-| `Diverging` | 数值列映射到蓝 → 中性 → 红的双向色阶，以 0 为中心 |
+| `Diverging` | 数值列映射到 `DivergingColorScale` 内置的蓝 → 白 → 红双向色阶，以 0 为中心（固定三色，不读 `ChartTheme.SequentialGradient`） |
 
 ```csharp compile
 view.ColorField = "delta";

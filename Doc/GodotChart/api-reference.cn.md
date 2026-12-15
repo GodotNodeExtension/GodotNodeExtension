@@ -29,8 +29,8 @@ public partial class ChartView : Control
 | `WindowSize` | `int` | `0` | 流式追加时保留的最大行数；`AddRow` 超过就丢弃最旧的（0 = 不限） |
 | `XField` | `string` | `""` | 映射到 X 通道（类别）的字段；留空用类型默认值 |
 | `YField` | `string` | `""` | 映射到 Y 通道（数值）的字段 |
-| `ColorField` | `string` | `""` | 映射到颜色通道的字段（同时驱动图例）；留空时用 `series`，饼图 / 环图 / 漏斗 / 华夫饼用类目字段。字段值本身是颜色（`Color` 值或 `"#rrggbb"` 字符串）时按原样使用；`constant:#ff8800` 把整张图画成一个颜色 |
-| `SizeField` | `string` | `""` | 映射到尺寸通道的字段（气泡图）：值按该列数据范围映射到 `PointSizeMin`…`PointSizeMin + PointSizeRange` 像素 |
+| `ColorField` | `string` | `""` | 映射到颜色通道的字段（同时驱动图例）；显式指定始终优先，Timeline、Sankey、Chord、Box 与 Candlestick 同样生效。留空时：行里带 `series` 就用它；否则饼图 / 环图 / 漏斗 / 华夫饼用 X 字段（类目），GeoArea / GeoFlow 用 Y 字段，其它类型不绑颜色通道。字段值本身是颜色（`Color` 值或 `"#rrggbb"` 字符串）时按原样使用；`constant:#ff8800` 把整张图画成一个颜色 |
+| `SizeField` | `string` | `""` | 映射到尺寸通道的字段：气泡图里按该列数据范围映射到 `PointSizeMin`…`PointSizeMin + PointSizeRange` 像素（GeoBubbleMark 用自己的 `MinRadius`…`MaxRadius`，仍须显式设字段）；对地理数值类 mark（GeoFieldFill / GeoContour / GeoHeatmap / GeoDotDensity / GeoHexbin）它就是数值字段，留空时默认取 `value` |
 | `ShapeField` | `string` | `""` | 映射到形状通道的字段（每个类目一个符号） |
 | `OpacityField` | `string` | `""` | 映射到透明度通道的字段：值按该列 `0`…`max` 映射到 `0`…`1`（钳制） |
 | `XAxisTitle` / `XAxisUnit` | `string` | `""` | X 轴标题 / 单位（单位显示在轴区域的悬停提示里） |
@@ -45,7 +45,8 @@ public partial class ChartView : Control
 | `XAxisLabelRotation` | `float` | `0` | X 轴刻度标签旋转角度（度）；`0` 表示水平（长类目名可以完整显示，而不必隔一个画一个） |
 | `ZoomMode` | `ChartZoomMode` | `None` | 滚轮缩放与拖拽平移（`ZoomX` / `PanX` / `X` / `Y` / `Both`）；`None` 时滚轮交给宿主 |
 | `ZoomFactor` | `float` | `1.2` | 每格滚轮的缩放倍率 |
-| `PanButton` | `MouseButton` | `Left` | 用于拖拽平移的鼠标键 |
+| `PanButton` | `MouseButton` | `Left` | 用于拖拽平移的鼠标键（地理图表的地图拖动也用它） |
+| `GeoInteraction` | `ChartGeoInteraction` | `PanZoom` | 含地理 mark 的图表用哪些指针手势导航：`None` / `Pan` / `Zoom` / `PanZoom`。Ctrl+滚轮缩放，`PanButton` 拖动地图，没有拖动的单击仍然选择 |
 | `ResetZoomOnDoubleClick` | `bool` | `true` | 双击复位缩放 |
 | `SectionLevels` | `Array[float]` | 空 | 参考线，见 `SectionMark` |
 | `SectionBandFrom` / `SectionBandTo` | `float` | `0` | 参考带两端；两者相等则不画 |
@@ -57,16 +58,17 @@ public partial class ChartView : Control
 | `DiagramMaxNodes` | `int` | `0` | treemap / sankey 的节点预算（`0` 表示用 mark 自己的默认值）；超出部分不画并给出 warning |
 | `Title` | `string` | `""` | 图表标题 |
 | `ThemeKind` | `ChartThemeKind` | `Dark` | 内置配色（`Dark` / `Light`） |
-| `ColorMapping` | `ColorMappingKind` | `Auto` | 颜色通道的映射方式：`Auto`（值本身是颜色就用它，否则按类目）、`Category`、`Identity`、`Sequential`、`Diverging` |
+| `ColorMapping` | `ColorMappingKind` | `Auto` | 颜色通道的映射方式：`Auto`（值本身是颜色就用它，否则按类目）、`Category`、`Identity`、`Sequential`、`Diverging`。`Sequential` 读 `ChartTheme.SequentialGradient`；`Diverging` 用 `DivergingColorScale` 固定的蓝 / 白 / 红三色，不读主题渐变 |
 | `XAxisRange` / `YAxisRange` | `Vector2` | `(0, 0)` | 锁定该轴的 `(最小值, 最大值)` 范围；`(0, 0)` 表示按数据拟合。只对数值轴生效——类目轴会忽略它 |
 | `YAxisAutoScaleMargin` | `float` | `0` | 自动拟合时保留的域宽边距比例，小幅波动不再重拟合（`0` 表示数据一出域就重拟合） |
 | `YAxisNiceDomain` | `bool` | `false` | 把自动拟合出的域向外扩整到 `{1, 2, 5} x 10^n` 台阶 |
+| `AutoScalePadding` | `bool` | `false` | 让拟合出的轴两端留出余量，**数据**不贴轴线。在数据位置之外还要画出宽度的 mark（气泡、棒棒糖圆点、里程碑标记）无论开关如何都会得到这份余量；没有宽度的折线则只在这个开关打开时才有。与 `YAxisAutoScaleMargin` 不同：那个防的是*刻度*抖动 |
 | `YAxisMinLimit` / `YAxisMaxLimit` | `float` | `NaN` | 只钉住 Y 轴的一端（`NaN` 表示自由），另一端仍跟随数据 |
 | `SizeRange` | `Vector2` | `(0, 0)` | 尺寸通道的 `(最小, 最大)` 半径像素；`(0, 0)` 用 `PointSizeMin`…`PointSizeMin + PointSizeRange` |
 | `OpacityRange` | `Vector2` | `(0, 0)` | 透明度通道的 `(最小, 最大)`；`(0, 0)` 映射到完整 `0…1` |
 | `ShapeSymbols` | `Array<ShapeKind>` | 空 | 形状通道循环使用的符号；空则用默认词汇表 |
 | `GroupedBars` | `bool` | `false` | 柱状类型：同一类目的多个系列并排显示，而不是互相重叠（堆叠时忽略） |
-| `Stack` | `StackMode` | `None` | 柱状与面积类：`None` / `Stack` / `Normalize` |
+| `Stack` | `StackMode` | `None` | 柱状与面积类：`None` / `Stack` / `Normalize`；`Normalize` 把 Y 轴固定在 0–1 并把负值按 0 处理，`Stack` 的负值仍然向下堆叠 |
 | `Decimate` | `DecimateMode` | `Auto` | 折线与面积类的抽稀：`Auto` 每个像素列保留最低与最高点，`On` 即使画得下也缩减，`Off` 逐行绘制 |
 | `CustomTheme` | `ChartTheme?` | null | 主题资源（配色、线宽、尺寸、字体、调色板）；为 null 时用 `ThemeKind` 的内置配色。节点只读该资源，并跟随它的 `changed` 信号 |
 | `LayeredRendering` | `bool` | `false` | 把非交互层存成一张图，移动指针时只重画覆盖层（hover/选中、准星、tooltip）。传给图表的等价物是 `Chart.UseLayerCache` —— 见[分层渲染](#分层渲染) |
@@ -75,6 +77,11 @@ public partial class ChartView : Control
 | `PlotAlignVertical` | `VerticalAlignment` | `Center` | 纵向同理 |
 | `EditorPreview` | `bool` | `true` | 在编辑器里也绘制图表（本节点是 tool 脚本） |
 | `IgnoreContentMinimumSize` | `bool` | `false` | 改为报告绘图区自身的最小尺寸（而不是内容：标题、图例、轴标签），让页面可以把节点压小 |
+
+**地图手势。** 地理图表通过 `GeoInteraction`（默认 `PanZoom`）而不是 `ZoomMode` 导航：Ctrl+滚轮以指针为中心缩放
+（普通滚轮保持未处理，让宿主页面照常滚动），`PanButton`（默认 `Left`）拖动地图，没有拖动的单击仍走正常的点击 / 选择
+路径，所以区域选择、`OnClick` 与图例点击都照常工作。双击不是地图手势：它保持笛卡尔语义（`ZoomMode` 打开且
+`ResetZoomOnDoubleClick` 为 true 时复位笛卡尔缩放）；复位后地图该显示什么由页面决定，节点不替它决定。
 
 ```csharp compile
 // ChartView 的导出：场景里能配，代码里也能设。每一条都在某个示例页上出现过
@@ -102,16 +109,19 @@ view.SectionDashed = false;             // 实线（默认虚线）
 ### 各类默认字段绑定
 
 `Kind` 始终显式指定——节点不会根据数据去推断（见上文 `ChartKind` 列表）。下面是 `ChartView` 为各类型绑定的字段；
-显式设置 `XField` / `YField` / `ColorField` 优先于这些默认名。
+显式设置 `XField` / `YField` / `ColorField` 优先于这些默认名，Timeline、Sankey、Chord、Box 与 Candlestick 也一样。
 
 | 类型 | 绑定 |
 |------|------|
 | Heatmap | `X` ← `x`、`Y` ← `y`、`Color` ← `value` |
-| Timeline | `Y` ← `category`、`X` ← `value`（类目竖直、范围水平） |
+| Timeline | `Y` ← `category`、`X` ← `value`（类目竖直、范围水平）；行里带 `series` 时 `Color` ← `series` |
 | Milestone | `X` ← `time`、`Y` ← `lane`；行里确实带 `series` 字段时 `Color` ← `series`——不绑数值通道 |
-| Sankey、Chord | `Y` ← `value`；`source` / `target` 由 Mark 自行按名读取 |
-| Box、Candlestick | 只绑 `X` ← `category`——值域由 Mark 自身的字段提供（`min`…`max`、`open`…`close`），若再绑 Y 会把坐标轴压到 0 |
-| 饼图、环图、漏斗、华夫饼 | `X` ← `category`、`Y` ← `value`；`Color` ← `category`——一行就是一个扇形 / 阶段 / 方格，类目就是它的身份，于是每块一色并带出类目图例 |
+| Sankey、Chord | `Y` ← `value`；行里带 `series` 时 `Color` ← `series`；`source` / `target` 由 Mark 自行按名读取 |
+| Box、Candlestick | 只绑 `X` ← `category`——值域由 Mark 自身的字段提供（`min`…`max`、`open`…`close`），若再绑 Y 会把坐标轴压到 0；行里带 `series` 时 `Color` ← `series` |
+| 饼图、环图、漏斗、华夫饼 | `X` ← `category`、`Y` ← `value`；行里带 `series` 时 `Color` ← `series`，否则 `Color` ← X 字段（类目）——一行就是一个扇形 / 阶段 / 方格 |
+| GeoArea、GeoFlow | `X` ← `category`、`Y` ← `value`；行里带 `series` 时 `Color` ← `series`，否则 `Color` ← Y 字段 |
+| GeoFieldFill、GeoContour、GeoHeatmap、GeoDotDensity、GeoHexbin | `X` ← `category`、`Y` ← `value`、`Size` ← `value`；行里带 `series` 时 `Color` ← `series` |
+| GeoBubble | `X` ← `category`、`Y` ← `value`；行里带 `series` 时 `Color` ← `series`；不默认绑 `Size`——请显式设 `SizeField` |
 | 其它所有类型 | `X` ← `category`、`Y` ← `value`；当行里确实带 `series` 字段时，`Color` ← `series` |
 
 `SizeField`、`OpacityField` 与 `ShapeField` 只在行里确实含有该字段时才会绑定。第二数值轴（`Channel.Y2`）不属于节点：
@@ -144,7 +154,8 @@ view.SectionDashed = false;             // 实线（默认虚线）
 
 `Bar`、`Line`、`Area`、`Scatter`、`RangeArea`、`Pie`、`Donut`、`Radar`、`Violin`、`Box`、
 `Candlestick`、`Heatmap`、`Treemap`、`Sunburst`、`Sankey`、`Chord`、`Gauge`、`Funnel`、`Waffle`、
-`Timeline`、`Lollipop`、`Milestone`。
+`Timeline`、`Lollipop`、`Milestone`、`GeoArea`、`GeoBubble`、`GeoFlow`、`GeoPath`、`GeoHexbin`、
+`GeoFieldFill`、`GeoContour`、`GeoGraph`、`GeoHeatmap`、`GeoDotDensity`。
 
 ### ChartThemeKind（枚举）
 
@@ -153,7 +164,14 @@ view.SectionDashed = false;             // 实线（默认虚线）
 ### ColorMappingKind（枚举）
 
 `Auto`、`Category`、`Identity`、`Sequential`、`Diverging`——颜色通道如何把取值变成颜色
-（见 `ChartView.ColorMapping`；映射按节点配置，而不是按 mark）。
+（见 `ChartView.ColorMapping`；映射按节点配置，而不是按 mark）。`Sequential` 读主题的 `SequentialGradient`；
+`Diverging` 使用内置 `DivergingColorScale` 的蓝 / 白 / 红三色，不读主题渐变。
+
+### ChartGeoInteraction（枚举）
+
+含地理 mark 的 `ChartView` 的地图手势标志枚举（见 `ChartView.GeoInteraction`）：
+`None`、`Pan`、`Zoom`、`PanZoom`（默认）。Ctrl+滚轮以指针为中心缩放，`PanButton`（默认 `Left`）拖动地图，
+没有拖动的单击仍然选择。
 
 ---
 ### SectionMark（Mark）
@@ -189,6 +207,7 @@ view.SectionDashed = false;             // 实线（默认虚线）
 | `TickLabelSpacing` | `float?` | `null` | 该轴两个刻度标签之间的像素距离；`null` 用自动间距（X 轴取 `ChartTheme.TickLabelSpacing`，Y 轴取标签行高） |
 | `AutoScaleMargin` | `float?` | `null` | 粘性自动缩放的边距；数据在边距内时域不动 |
 | `NiceDomain` | `bool` | `false` | 拟合后把域扩到 {1, 2, 5}×10ⁿ 台阶 |
+| `AutoScalePadding` | `bool` | `false` | 图表级开关的按轴形式：`true` 表示这条轴上的数据不贴轴线（余量由代码算，没有数值可填） |
 | `MinLimit` / `MaxLimit` | `double?` | `null` | 只钉一端、另一端继续自动拟合 |
 
 ## Chart (主入口)
@@ -278,7 +297,7 @@ public partial class Chart : IDisposable
 
 | 属性/方法 | 类型 | 说明 |
 |-----------|------|------|
-| `GetSeriesInfo()` | IReadOnlyList<(string, Color)> | 所有系列及颜色 |
+| `GetSeriesInfo()` | IReadOnlyList<(string, Color)> | 分类色标（`ICategoricalColorScale`）的系列及颜色；颜色标度为连续色标时为空 |
 | `GetRenderDataSnapshot()` | IReadOnlyList\<DataRow\> | 渲染数据快照 |
 | `CurrentFocusedSeries` | string? | 当前聚焦系列 |
 | `CurrentSelectedRowIndex` | int | 选中行索引 |
@@ -426,7 +445,314 @@ public enum MarkCoordinate
     Polar,          // 极坐标
     Hierarchical,   // 层级
     Flow,           // 流向
+    Geographic,     // 坐标参照系：地图、星球、游戏世界
 }
+```
+
+坐标系不同的 Mark 不能放在同一张图表里（见[坐标系兼容性](advanced.cn.md#坐标系兼容性)）。地理 mark 通过
+坐标参照系而不是标度来放置数据，并且不画 X/Y 轴。
+
+---
+
+## 地理坐标
+
+数据并不总是落在两个标度上：它也可以有一个地理上的位置 —— 经纬度、一个虚构行星的地图，或者以自身单位表示的
+游戏世界坐标。承载这件事的是两个对象：**参照系（frame）** 说明一个坐标的含义、以及它如何落到 mark 绘制所在的
+归一化世界；**视口（viewport）** 说明这个世界里的哪一部分被显示、以什么尺度显示。
+
+两者都是公开的，所以同一套投影你自己的代码也能用：把一个坐标换算成屏幕位置、或者把一次点击换算回坐标，各是
+一次调用。内置 mark 读的是标度；一个参照系加一个视口，就是"带地理位置的坐标"的放置方式，自定义 mark 或自定义
+绘制用的是完全相同的这两个对象。
+
+### IGeoFrame
+
+```csharp
+public interface IGeoFrame
+{
+    string  Name       { get; }   // 诊断用
+    double  Aspect     { get; }   // 等尺度下的世界宽 / 高
+    double  WorldWidth { get; }   // 水平范围，用参照系自己的单位
+    bool    WrapsX     { get; }   // 水平轴是否环绕（球面是 360°）
+    double? MaxAbsY    { get; }   // 纵向截断（Web Mercator 为 ±85.05112878°，平面参照系为 null）
+
+    (double U, double V) Normalize(double x, double y);    // 坐标 -> 归一化 [0, 1]²，北在上
+    (double X, double Y) Denormalize(double u, double v);  // 归一化 -> 坐标
+    double WrapX(double x);                                // 把坐标折回参照系自己的范围
+}
+```
+
+| 工厂方法 | 坐标 | 投影 | `WrapsX` |
+|----------|------|------|----------|
+| `GeoFrames.Wgs84()` | 经度、纬度 | Web Mercator | true |
+| `GeoFrames.Wgs84(GeoProjections.Equirectangular)` | 经度、纬度（含两极） | 等距圆柱（plate carrée） | true |
+| `GeoFrames.CustomSphere(minLng, maxLng, minLat, maxLat)` | 给定范围内的度数 | 该范围上的恒等投影 | true |
+| `GeoFrames.CustomPlane(minX, minY, maxX, maxY)` | 世界单位、像素、抽象布局坐标 | 无投影 | false |
+
+归一化坐标自下而上（北在上），参照系的 `Aspect` 保证它的世界不被拉变形：视口两个轴用同一个"每单位多少像素"
+的尺度，所以地图不会因为 plot 变宽或变高而失真。球面参照系的 `Normalize` 把两极交给投影处理（Web Mercator
+会截断），被环绕的经度可能落到 `[0, 1]` 之外 —— 这正是同一条经线可以在左边或右边一个世界宽的位置被画出来的
+原因。
+
+### IGeoProjection
+
+球面参照系通过投影做归一化：进来的是经纬度，出去的是归一化世界坐标。
+
+```csharp
+public interface IGeoProjection
+{
+    string Name        { get; }
+    double MaxLatitude { get; }   // Web Mercator 为 85.05112878，等距圆柱为 90
+    double Aspect      { get; }   // Web Mercator 为 1（正方形世界），等距圆柱为 2
+
+    (double U, double V) Forward(double longitude, double latitude);
+    (double Longitude, double Latitude) Inverse(double u, double v);
+}
+```
+
+| 投影 | 说明 |
+|------|------|
+| `GeoProjections.WebMercator` | 默认值，也是主流地图服务与瓦片切片方案使用的投影：保角，两极截断在 ±85.05112878° |
+| `GeoProjections.Equirectangular` | 把经纬度当作平面坐标（360° × 180° 的世界）：能看到两极，面积与度数网格可比 |
+| `GeoProjections.Identity(minLng, maxLng, minLat, maxLat)` | 给定的范围就是世界，按度等尺度铺开；`CustomSphere` 的默认投影 |
+
+投影是纯函数，因此一个实例可以共享，整套算术也能在图表之外复用。要接入别的方案就实现这个接口，再传给
+`GeoFrames.Wgs84(projection)` 或 `GeoFrames.CustomSphere(..., projection)`。
+
+### GeoViewport
+
+图表看它参照系的窗口：一个中心点（用参照系自己的坐标）加一个缩放级别。一个缩放级别就是两个轴的同一个分辨率，
+地图的形状正是靠这一点保持 —— 每轴一个窗口（`ZoomDomain` / `PanDomain`）做不到。
+
+```csharp
+public sealed class GeoViewport
+{
+    public GeoViewport(IGeoFrame frame);
+
+    public IGeoFrame  Frame     { get; }
+    public double     CenterX   { get; private set; }
+    public double     CenterY   { get; private set; }
+    public double     ZoomLevel { get; private set; }   // 每加一级，世界的像素尺寸翻倍
+    public bool       WrapsX    { get; private set; }
+    public GeoBounds? PanBounds { get; private set; }
+    public event Action? Changed;                       // 视口每次变化都会触发
+
+    public double WorldWidthPixels  { get; }
+    public double WorldHeightPixels { get; }
+    public double PixelsPerUnit     { get; }            // 参照系每个水平单位占多少像素
+}
+```
+
+| 成员 | 说明 |
+|------|------|
+| `Project(double x, double y, in PlotArea plot)` | 参照系坐标 → 屏幕像素 |
+| `Unproject(Vector2 screen, in PlotArea plot)` | 屏幕像素 → 参照系坐标 |
+| `VisibleBounds(in PlotArea plot)` | plot 矩形当前显示的那片参照系坐标 |
+| `SetView(double centerX, double centerY, double zoomLevel)` | 一步设定视口；中心会被 `PanBounds` 收拢、被环绕型参照系折叠 |
+| `SetCenter(double centerX, double centerY)` | 以某个坐标为中心，缩放不变 |
+| `SetZoom(double zoomLevel)` | 设定缩放，中心不变 |
+| `ZoomBy(double factor, Vector2 anchorPixels, in PlotArea plot)` | 以屏幕锚点缩放：锚点下的那个坐标不动 |
+| `PanBy(Vector2 deltaPixels)` | 按屏幕位移平移，画面跟着拖动走 |
+| `Fit(GeoBounds bounds, in PlotArea plot, float paddingRatio = 0.05f)` | 把一个坐标矩形装进 plot，并保持形状 |
+| `FitWorld(in PlotArea plot, float paddingRatio = 0.05f)` | 把参照系自己的整个世界装进 plot |
+| `SetWrapX(bool wrapsX)` | 关掉环绕，用来查看反子午线处的断开 |
+| `SetPanBounds(GeoBounds? bounds)` | 限制中心能移动的范围，或清除限制 |
+| `Changed` | 视口变化时触发；在这里丢掉所有基于投影缓存的东西 |
+
+缩放级别是连续的（`4.5` 是合法的一级），`256 * 2^zoom` 就是整个世界的像素尺寸（见下面的 `GeoMath`）。视口是
+"上报变化"而不是"被轮询"，正因为如此，宿主（或者图表自己）才能在地图移动时丢掉缓存的投影。
+
+### Chart 的地理方法
+
+| 方法 | 返回 | 说明 |
+|------|------|------|
+| `GeoFrame` | IGeoFrame | 地理图层所在的参照系：未修改前是 WGS84 + Web Mercator |
+| `GeoViewport` | GeoViewport? | 视口；在没有任何东西要用它之前是 null |
+| `SetGeoFrame(IGeoFrame frame)` | Chart | 换一个参照系；视口会一起被丢弃，因为它的坐标属于旧参照系 |
+| `SetGeoViewport(double centerX, double centerY, double zoomLevel)` | Chart | 设定视口中心与缩放，需要时会创建视口 |
+| `ZoomGeo(double factor, Vector2 anchorPixels, in PlotArea plot)` | Chart | 以屏幕锚点缩放 |
+| `PanGeo(Vector2 deltaPixels)` | Chart | 按屏幕位移平移 |
+| `FitGeoBounds(double minX, double minY, double maxX, double maxY, in PlotArea plot, float paddingRatio = 0.05f)` | Chart | 把一个坐标矩形装进 plot |
+| `FitGeoWorld(in PlotArea plot, float paddingRatio = 0.05f)` | Chart | 把参照系的世界装进 plot |
+| `SetGeoWrapX(bool wrapsX)` | Chart | 打开 / 关闭水平环绕 |
+| `SetGeoPanBounds(GeoBounds? bounds)` | Chart | 限制中心能移动的范围 |
+
+它们每一个都会让图表的布局失效，因此缓存的投影绝不会在视口变化后存活。
+
+### GeoFeature 与 GeoJsonReader
+
+一个要素（feature）就是"一个被画出来的东西"：一份几何、它的名字，以及数据源关于它说的一切。
+
+```csharp
+public sealed class GeoFeature
+{
+    public string? Id { get; }                     // GeoJSON 的 "id"（字符串或数字）
+    public string? Name { get; }                   // "name" 属性，或你给的名字
+    public GeoGeometry Geometry { get; }
+    public IReadOnlyDictionary<string, object?> Properties { get; }
+}
+
+public sealed class GeoGeometry
+{
+    public GeoShapeKind Kind { get; }               // Point、LineString、Polygon、MultiPolygon
+    public IReadOnlyList<GeoRing> Parts { get; }    // 环 / 线 / 点，按源文件顺序
+    public bool IsEmpty { get; }
+    public GeoBounds? Bounds { get; }               // 用几何自己的坐标
+}
+
+public readonly record struct GeoRing(IReadOnlyList<GeoPoint> Points, bool IsHole);
+public readonly record struct GeoPoint(double X, double Y);
+```
+
+多边形的 parts 是"一个外环 + 它的洞"依次排列（源文件的顺序），由 `IsHole` 标记。
+`GeoJsonReader` 接受 `FeatureCollection`、单个 `Feature`，或一份裸几何：
+
+```csharp
+public static IReadOnlyList<GeoFeature> Parse(string json, ICollection<string>? issues = null);
+public static IReadOnlyList<GeoFeature> Parse(ReadOnlySpan<byte> utf8Json, ICollection<string>? issues = null);
+public static IReadOnlyList<GeoFeature> ParseFile(string path, ICollection<string>? issues = null);
+```
+
+点、线、带洞的多边形以及它们的 multi 形式都会读；GeoJSON 的 `GeometryCollection` 不读。**TopoJSON** 按顶层
+`type: "Topology"` 自动识别：共享弧只存一份、反向索引（`~i`）取反、量化变换在读入时展开，于是 `.topojson`
+与 `.geojson` 用同一个调用。不太合规的数据会被跳过并记一笔
+（传了 `issues` 集合就写进集合，不管传没传都会有一条汇总 warning），而不是让整份文件失败 —— 真实地图数据很少
+完全规范。它不做的事：不知道你的坐标是度还是世界单位（那是参照系决定的）、不修正环的绕向（见
+`GeoMath.RingIsClockwise`）、不保留 TopoJSON 的拓扑（共享弧写进每个要素，不修复也不简化）。`ParseFile` 走
+Godot 的文件访问，所以导出后的游戏里 `res://` 路径也能用。
+
+### GeoGeometryBuilder
+
+给不是从文件来的几何用：关卡、程序生成的地图、在代码里算出来的布局。
+
+```csharp
+var zone = new GeoGeometryBuilder()
+    .Polygon((0, 0), (40, 0), (40, 30), (0, 30))
+    .Hole((10, 10), (10, 20), (20, 20), (20, 10))    // 一个内院
+    .Feature("zone-1", "North zone");
+
+var route = new GeoGeometryBuilder().Line((0, 0), (20, 10), (40, 5)).Feature("route-1");
+
+// 格子地图就是一格一个方形要素，每格都带 id，方便和表格关联。
+IReadOnlyList<GeoFeature> cells = GeoGeometryBuilder.Grid(rows: 8, columns: 12,
+                                                          idOf: (row, column) => $"r{row}c{column}");
+
+// 矢量工具里画的形状：SVG 的路径数据，按填充读（环里的环就是洞），或按描边读。
+var island = new GeoGeometryBuilder().Path("M0 0 L40 0 L40 30 Z M10 10 L10 20 L20 20 Z").Feature("island");
+var coast = new GeoGeometryBuilder().Path("M0 0 C10 20 30 20 40 0", outline: true).Feature("coast");
+```
+
+一份几何只能是多边形、线或点中的一种，不能混用；混用、在外环之前加洞、或者给的顶点太少都会抛异常，而不是产出
+没有任何 mark 读得懂的东西。`Path` 读矢量工具会写的全部命令（移动、直线、水平/垂直、三次与二次曲线及其平滑形式、
+椭圆弧、闭合；绝对或相对，参数可隐式重复），每条曲线按 `CurveSegments` 段展平（默认 16），并把画布的 y-down
+坐标镜像进参照系（`SvgYDown = false` 关掉镜像）。
+
+### GeoGraph
+
+地铁示意图、星图、关系网：这里的几何是"连接"本身，而不是轮廓。
+
+```csharp
+public sealed class GeoGraph
+{
+    public IReadOnlyList<GeoNode> Nodes { get; }
+    public IReadOnlyList<GeoEdge> Edges { get; }    // 两端有一端不存在的边会被丢弃
+    public GeoBounds? Bounds { get; }
+    public bool TryGetNode(string id, out GeoNode? node);
+}
+
+public sealed record GeoNode(string Id, double X, double Y, string? Name = null, ...);
+public sealed record GeoEdge(string SourceId, string TargetId, double? Weight = null, bool Directed = false, ...);
+```
+
+`GeoGraphBuilder` 可以在代码里构建（`Node`、`Edge`、`Build`），也可以从图数据常见的两张表构建：
+
+```csharp
+var graph = GeoGraphBuilder.FromRows(nodeRows, edgeRows,
+                                     idField: "id", xField: "x", yField: "y",
+                                     sourceField: "source", targetField: "target");
+```
+
+引用到不存在节点的边会被丢弃并给一条 warning —— 示意图少一条线，比渲染到一半抛异常好得多。自环、重复边、孤立节点
+都会保留。
+
+### GeoDataJoiner
+
+关联（join）是图表必须回答、而地图库不回答的问题：这一行数据属于哪个区域。
+
+```csharp
+var joiner = new GeoDataJoiner(rowField: "province", featureKey: "name",
+                               missing: GeoJoinMissing.Report,
+                               keyComparer: GeoDataJoiner.LooseKeys);
+
+GeoJoinResult joined = joiner.Join(rows, features);
+// joined.RowOfElement[i]   -> 第 i 个要素对应的行，或 null（按"无数据"样式绘制）
+// joined.UnmatchedRows     -> 没有匹配到任何要素的行
+// joined.MatchedElementCount / MissingElementCount
+```
+
+`featureKey` 可以是 `name`（要素没有 name 时回退到 id，所以只带 id 的地图数据也能关联）、`id`，或数据源里任何
+属性的名字。另有按节点 id、按边两端的重载。两边都不会被静默丢掉：默认策略打一条带计数的 warning，`Silent` 什么
+都不说，`Strict` 直接抛异常。同一个要素出现第二行时，这一行会被报成未匹配，而不是覆盖第一行。
+
+### GeoMark
+
+自己写地理 mark 时的基类：坐标系、几何来源、投影缓存。图表通过 `MarkContext.GeoViewport` 把参照系交给它。
+
+```csharp
+public abstract class GeoMark : Mark
+{
+    public sealed override MarkCoordinate Coordinate => MarkCoordinate.Geographic;
+    public sealed override bool UsesAxes => false;
+    public abstract GeoGeometrySource Source { get; }              // Feature、Graph 或 Points
+    public virtual bool RequiresContinuousSpace => false;
+
+    protected readonly record struct ProjectionCache<T>(LayoutCacheKey Key, T? Value) where T : class;
+    protected static T GetProjection<T>(MarkContext ctx, ref ProjectionCache<T> cache,
+                                        Func<MarkContext, T> build) where T : class;
+}
+```
+
+`GetProjection` 就是投影需要的那个缓存：构建一次，布局不变就一直复用 —— 而视口一动就算布局变了，这正是"拖动
+地图时不会继续画过期投影"的原因。`Source` 与 `RequiresContinuousSpace` 是图表检查 mark 组合的依据：需要连续空间
+的 mark 和拓扑图放在一起会被报出来，因为在节点之间的连接上做标量场插值，画出来是"没有意义"而不是"画错了"。
+
+### GeoBounds 与 GeoMath
+
+```csharp
+public readonly record struct GeoBounds(double MinX, double MinY, double MaxX, double MaxY)
+{
+    public double Width   { get; }
+    public double Height  { get; }
+    public bool   IsEmpty { get; }   // 没有可用来装视口的内部
+    public double CenterX { get; }
+    public double CenterY { get; }
+
+    public static GeoBounds FromCorners(double x0, double y0, double x1, double y1);
+}
+```
+
+`GeoBounds` 用参照系坐标（度，或世界单位）并且是 `double`，而不是 `Rect2` 的单精度：深度缩放下丢掉的精度
+就是一条经线的细节。`GeoMath` 是缩放级别连带的算术 —— `WorldSizeAtZoomZero`（256 px）、
+`MinZoomLevel` / `MaxZoomLevel`（视口收拢到的范围，保证投影始终有限）、`EarthCircumference`、
+`MercatorMetersPerDegree`，以及 `ZoomToResolution` / `ResolutionToZoom`（一个像素覆盖参照系多少单位）。
+
+### 示例
+
+```csharp compile
+// 自己持有一个视口：装进一个矩形、投影一个坐标、把屏幕位置读回坐标。
+var plot = new PlotArea(0, 0, 400, 300);
+var viewport = new GeoViewport(GeoFrames.Wgs84());
+viewport.Fit(new GeoBounds(-10, 35, 30, 60), plot);          // 欧洲的一块区域
+
+Vector2 london = viewport.Project(-0.12, 51.5, plot);        // 经纬度 -> 像素
+viewport.Unproject(london, plot);                            // 像素 -> 经纬度
+
+// 也可以交给图表持有，通过图表导航 —— 要操作的 plot 由调用方给出。
+chart.SetGeoViewport(-0.12, 51.5, 6.0)
+     .ZoomGeo(1.2, mousePos, plot)
+     .PanGeo(new Vector2(10, 0));
+
+chart.SetGeoFrame(GeoFrames.CustomPlane(0, 0, 1000, 500));   // 视口随参照系一起被丢弃
+chart.FitGeoWorld(plot);
 ```
 
 ---
@@ -454,10 +780,10 @@ public abstract class Mark
 | `Encode(Channel, object)` | Mark | Mark 级常量编码（例如只给这个 mark 一个固定颜色） |
 | `HitTest(MarkContext, Vector2)` | HitResult? | 单元素命中测试 |
 | `ContributeScales(...)` | void | 允许 Mark 扩展图表的标度 |
-| `InteractionStateInOverlay` | bool | 该 mark 把交互态视觉画在覆盖层而不是 `Render` 里时为 true（虚属性，默认 false）。回答 true 的有 `LineMark`、`PointMark`、`IntervalMark`（堆叠也算：覆盖层会走同一份累加）、`BoxMark`、`CandlestickMark`、`HeatmapMark`、`LollipopMark`、`MilestoneMark`、`TimelineMark`、`WaffleMark`、`FunnelMark`、`GaugeMark`、`TreemapMark` 与 `SectionMark`（注解 mark：它没有自己的交互态，覆盖层本就该为空）。刻意回答 false 的 —— `RangeAreaMark`、`ViolinMark`、`PieMark`、`RadarMark`、`SankeyMark`、`ChordMark`、`SunburstMark` —— 各自在声明处写明了原因：它们的 hover 视觉就是元素自身的半透明填充，或者是覆盖层无法在不擦掉缓存层内容的前提下复现的几何。图上每个 mark 都回答 true 时，图层缓存（`Chart.UseLayerCache`）才可能启用 |
+| `InteractionStateInOverlay` | bool | 该 mark 把交互态视觉画在覆盖层而不是 `Render` 里时为 true（虚属性，默认 false）。回答 true 的有 `LineMark`、`PointMark`、`IntervalMark`（堆叠也算：覆盖层会走同一份累加）、`BoxMark`、`CandlestickMark`、`HeatmapMark`、`LollipopMark`、`MilestoneMark`、`TimelineMark`、`WaffleMark`、`FunnelMark`、`GaugeMark`、`TreemapMark` 与 `SectionMark`（注解 mark：它没有自己的交互态，覆盖层本就该为空）。回答 false 的内置 mark 有 `RangeAreaMark`、`ViolinMark`、`PieMark`、`RadarMark`、`SankeyMark`、`ChordMark`、`SunburstMark`，以及所有地理 mark：`GeoAreaMark`、`GeoBubbleMark`、`GeoContourMark`、`GeoFieldFillMark`、`GeoFlowMark`、`GeoHexbinMark` 与 `GeoPathMark` 显式回答 false，而 `GeoDotDensityMark`、`GeoGraphMark`、`GeoFieldBandMark` 和 `GeoHeatmapMark`（经由 `GeoFieldFillMark`）继承基类默认值。笛卡尔 mark 各自在声明处写明了原因：它们的 hover 视觉就是元素自身的半透明填充，或者是覆盖层无法在不擦掉缓存层内容的前提下复现的几何；地理 mark 则把 hover 视觉画在数据层里。图上每个 mark 都回答 true 时，图层缓存（`Chart.UseLayerCache`）才可能启用；只要含地理 mark，图表就退回单遍渲染 |
 | `PreferredAspectRatio` | float? | 该 mark 的内容想要的形状（宽 / 高；虚属性，默认 null = 填满绘图区）。极坐标 mark（`PieMark`、`RadarMark`、`GaugeMark`、`ChordMark`、`SunburstMark`）要求方形，图表在图上 mark 意见一致时采纳 —— 见 `Chart.PlotAspectRatio` |
 | `RenderOverlay(MarkContext ctx)` | void | 在"数据层被缓存"的帧里绘制本 mark 的 hover/选中视觉（虚方法，默认什么都不画）。它紧挨着准星、在贴回图层之后、在与数据层相同的绘图区裁剪下运行；`MarkContext.StateInOverlay` 让这两半知道该由谁来画 |
-| `Render(MarkContext ctx)` | void | 唯一的抽象成员：mark 在这里绘制自己的元素。context 带着画布、绘图区、已解析的标度 / 编码 / 数据、逐帧 `Animation` 与交互状态（悬停 / 选中行、`StateInOverlay`） |
+| `Render(MarkContext ctx)` | void | 唯一的抽象成员：mark 在这里绘制自己的元素。context 带着画布、绘图区、把归一化坐标映射到该绘图区的投影（`Mapper`）、图表有地理图层时的地图视口（`GeoViewport`）、已解析的标度 / 编码 / 数据、逐帧 `Animation` 与交互状态（悬停 / 选中行、`StateInOverlay`） |
 
 自定义 mark 用 `CreatePath()` / `CreatePaint()` 以及基类在其之上的 `protected` 助手来绘制：`ShapePath(ctx)` /
 `ShapePaint(ctx)`（池化对象——见画布抽象）、`ShapeGeometry`（共享字形词汇）、`ToDouble` / `ToSingle` /
@@ -515,8 +841,15 @@ new IntervalMark
 
 ## 所有 Mark 子类
 
-承载 `ChartKind` 的 20 个子类。注解 mark `SectionMark`——参考线与区间带，不对应任何类型——记在
-`ChartView` 的 `Section*` 导出那一节。
+非抽象 `Mark` 子类共 32 个。承载类型的 30 个类覆盖 32 个 `ChartKind`：下面的 20 个笛卡尔 / 极坐标 / 层级 / 流向 / 特殊类
+（其中 `Line` 与 `Area` 共用 `LineMark`，`Pie` 与 `Donut` 共用 `PieMark`）加上紧接着的 10 个地理 mark。另外两个不承载类型：
+注解 mark `SectionMark`——参考线与区间带——记在 `ChartView` 的 `Section*` 导出那一节；`GeoFieldBandMark`（分级色块场）
+列在下面的场 mark 之中。
+
+各场 mark 的公共基类 `GeoFieldMark` 声明了 `Field`（`IScalarField?`，null）、`FieldRadius`（`double`，0）、
+`Bandwidth`（`double`，0）、`Accumulate`（`bool`，false）与 `Resolution`（`int`，128），并把
+`RequiresContinuousSpace` 设为 true。每个地理 mark 的 `InteractionStateInOverlay` 都是 false（部分显式覆盖，其余继承默认），
+所以只要图表里含任何地理 mark，就不会启用图层缓存。
 
 ### IntervalMark
 
@@ -546,6 +879,8 @@ new IntervalMark
 | `AreaOpacity` | float | 0.15 |
 | `Stack` | StackMode | None |
 | `Step` | StepMode | None |
+| `Decimate` | DecimateMode | Auto |
+| `DecimatePointsPerPixel` | float | 2 |
 | `YChannel` | Channel | Y |
 
 **数据：** 一行 = 一个折点，同一个 `Color` 分组的多行连成一条线。必需 `X` 与 `Y`（任意刻度），可选 `Color`。
@@ -732,7 +1067,7 @@ new IntervalMark
 | 属性 | 类型 | 默认值 |
 |------|------|--------|
 | `ParentField` | string | "parent" |
-| `RadiusFactor` | float | 0.9 |
+| `RadiusFactor` | float | 0.85 |
 | `InnerRadiusRatio` | float | 0.15 |
 | `RingGap` | float | 2 |
 | `ArcGap` | float | 0.02 |
@@ -851,6 +1186,177 @@ new IntervalMark
 这个 mark 声明自己**不用坐标轴**（`UsesAxes`），所以只含华夫饼的图既不画坐标轴也不画网格；与柱状图等混用时这些装饰才会回来。
 见 [图表类型](chart-types.cn.md#华夫饼图--wafflemark)。
 
+### GeoAreaMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `NoDataColor` | Color | (0.45, 0.47, 0.5, 0.35) |
+| `OutlineColor` | Color | (0.55, 0.58, 0.62) |
+| `Shade` | bool | true |
+| `StrokeWidth` | float | 1 |
+
+**数据：** 一行 = 一个区域：`RowField` 按 `FeatureKey` 把数据行关联到要素，`Shade` 为 true 时该行的 `Y` 值
+（`ChartView` 会把它绑到 `Color`）给区域填色。`Shade = false` 只画轮廓，本身不会隐藏图例——颜色通道仍然绑定着，
+图例就仍在；要隐藏图例请设 `Legend = None` 或不绑 `Color`。关联不到行的区域填 `NoDataColor`，由 `Missing` 决定如何告警。
+`Source` 是 `Feature`；`InteractionStateInOverlay` 为 false。
+
+### GeoBubbleMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `MinRadius` | float | 7 |
+| `MaxRadius` | float | 26 |
+| `StrokeWidth` | float | 1 |
+| `BubbleColor` | Color | (0.29, 0.56, 0.89, 0.85) |
+
+**数据：** 一行 = 一个气泡，位置取该行 `X` / `Y` 字段的坐标；`Size`（来自 `SizeField`，该类型下节点不会自动绑它）
+映射到 `MinRadius` 与 `MaxRadius` 之间的半径，`Color` 决定填充（`BubbleColor` 是回退色）。坐标缺失或不是数字的行
+会被跳过。`Source` 是 `Points`；`InteractionStateInOverlay` 为 false。
+
+### GeoFlowMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `SourceLonField` | string | "start_lon" |
+| `SourceLatField` | string | "start_lat" |
+| `TargetLonField` | string | "end_lon" |
+| `TargetLatField` | string | "end_lat" |
+| `MinWidth` | float | 2 |
+| `MaxWidth` | float | 12 |
+| `Curvature` | float | 0.2 |
+| `FlowColor` | Color | (0.42, 0.55, 0.85, 0.6) |
+| `HitTolerance` | float | 4 |
+| `ShowArrowHead` | bool | true |
+| `ArrowHeadScale` | float | 3 |
+
+**数据：** 一行 = 一条从四个端点字段给出的坐标出发的曲线；`Size` 映射到 `MinWidth` 与 `MaxWidth` 之间的宽度，
+`Color` 给曲线着色（`FlowColor` 是回退色），`Curvature` 让它偏离直线。端点缺失或不是数字的行会被跳过。
+`Source` 是 `Points`；`InteractionStateInOverlay` 为 false。
+
+### GeoPathMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `MinWidth` | float | 1.5 |
+| `MaxWidth` | float | 6 |
+| `LineColor` | Color | (0.55, 0.62, 0.72) |
+| `HitTolerance` | float | 4 |
+
+**数据：** 一行 = `Features` 里 `LineString` 部分的一条线，按 `RowField` / `FeatureKey` 关联；`Color` 给线着色
+（`LineColor` 是回退色），`Size` 在 `MinWidth` 与 `MaxWidth` 之间加宽它；不绑 `Color` 时它是几何层（只画线、不填色）。
+`Source` 是 `Feature`；`InteractionStateInOverlay` 为 false。
+
+### GeoHexbinMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Radius` | float | 0 |
+| `Aggregate` | GeoHexbinAggregate | Count |
+| `StrokeWidth` | float | 1 |
+| `FallbackColor` | Color | (0.35, 0.55, 0.85, 0.75) |
+
+`GeoHexbinAggregate` 取值：`Count`（格子里的行数）、`Sum`（这些行 `Size` 值之和）、`Mean`（这些行 `Size` 值的平均）。
+**数据：** 一行 = 一个点（`X` 经度、`Y` 纬度、`Size` 数值）；`Radius` 为 0 时按视图定格子大小，给世界宽度的比例则固定；
+网格建在投影后的世界里，所以格子保持屏幕上的规则形状。`Source` 是 `Points`；`InteractionStateInOverlay` 为 false。
+
+### GeoFieldFillMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `FillColor` | Color | (0.35, 0.55, 0.85, 0.7) |
+| `Opacity` | float | 1 |
+| `SamplesPerPixel` | double | 0.5 |
+| `ResolutionStep` | int | 128 |
+| `MaxPixels` | int | 1024 |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+| `Rasterizer` | GodotFieldRasterizer? | null |
+
+继承上面的 `GeoFieldMark` 属性，把场画成连续色带：可以交给它一个 `Field`，也可以让它从数据行构建
+（`X` / `Y` 坐标、`Size` 数值；`Accumulate` 决定读成插值场还是求和密度）。`ClipFeatures` 把绘制限制在一个几何内，
+`Rasterizer` 交给 `GodotFieldRasterizer` 来画。**数据：** 一行 = 一个样本。`Source` 是 `Points`；
+`InteractionStateInOverlay` 为 false。
+
+### GeoHeatmapMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Threshold` | double | 0 |
+
+它继承 `GeoFieldFillMark` 的属性，且 `Accumulate` 初始为 true（数据行经核函数求和；默认带宽是样本范围的六分之一）。
+**数据：** 一行 = 一个按 `Size` 加权的点；`Threshold` 是场峰值的比例，低于它的地方不绘制（`0` 画整张场），
+但命中测试仍会报告未绘制处的密度。`Source` 是 `Points`；`InteractionStateInOverlay` 经由 `GeoFieldFillMark` 为 false。
+
+### GeoContourMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Levels` | IReadOnlyList<double> | empty |
+| `LineWidth` | float | 1.5 |
+| `LineColor` | Color | (0.92, 0.94, 0.98, 0.9) |
+| `HitTolerance` | float | 4 |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+
+继承上面的 `GeoFieldMark` 属性。**数据：** 一行 = 场的一个样本；`Levels` 列出要描的值（留空则均匀取五条），
+`ClipFeatures` 限制线的范围，色标能把值映射成颜色时就用色标给该层级着色。`Source` 是 `Points`；
+`InteractionStateInOverlay` 为 false。
+
+### GeoFieldBandMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Breaks` | IReadOnlyList<double> | empty |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+| `FallbackColor` | Color | (0.35, 0.55, 0.85) |
+| `Opacity` | float | 1 |
+
+继承上面的 `GeoFieldMark` 属性。不承载任何 `ChartKind`：它把场按分级画成矢量几何，每个阈值一个色块
+（留空则推导五个阈值，即六档），并用 `ClipFeatures` 裁剪。**数据：** 一行 = 场的一个样本。`Source` 是 `Points`；
+`InteractionStateInOverlay` 继承默认值 false。
+
+### GeoGraphMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Graph` | GeoGraph | empty |
+| `NodeRadius` | float | 3 |
+| `NodeColor` | Color | (0.86, 0.89, 0.95) |
+| `EdgeWidth` | float | 1.2 |
+| `EdgeColor` | Color | (0.55, 0.62, 0.72, 0.6) |
+| `ShowArrowHead` | bool | true |
+| `ArrowHeadScale` | float | 8 |
+
+**数据：** 一个 `GeoGraph`（节点与边），在参照系自己的单位里绘制——它是几何层，不响应指针。`ShowArrowHead` 在有向边的
+终点画箭头。`Source` 是 `Graph`；`InteractionStateInOverlay` 继承默认值 false。
+
+### GeoDotDensityMark
+
+| 属性 | 类型 | 默认值 |
+|------|------|--------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `Unit` | double | 1.0 |
+| `DotRadius` | float | 2.5 |
+| `DotColor` | Color | (0.30, 0.52, 0.90, 0.85) |
+| `Seed` | int | 0 |
+| `MaxDots` | int | 20000 |
+
+**数据：** 一行 = 一个通过 `RowField` / `FeatureKey` 关联的区域；该行的 `Size` 值（节点默认把 `Size` 绑到 `value`）
+按 `value / Unit` 撒成区域内的点，`Seed` 让撒点可复现，`MaxDots` 限制总点数。`Source` 是 `Feature`；
+`InteractionStateInOverlay` 继承默认值 false。
+
 ---
 
 ## Scale 接口与实现
@@ -906,8 +1412,10 @@ public class LogScale : IScale
 ### ColorScale
 
 消费方一律只测**接口**，从不测具体类：`IColorScale` 有 `Color MapColor(object value)`（原值 → 颜色），
-`ICategoricalColorScale : IColorScale` 再加上 `IReadOnlyList<string> Domain`——只有实现了分类接口的色阶才能驱动图例，
-因为图例需要有序的类目键。下面每个内置颜色标度都实现了其中之一，自定义颜色标度也只需要实现它们。
+`ICategoricalColorScale : IColorScale` 再加上 `IReadOnlyList<string> Domain`，`IContinuousColorScale : IColorScale`
+再加上定义域两端的 `Min` / `Max`，`IClassedColorScale : IContinuousColorScale` 再加上分档的 `Breaks` 与一档一个的
+`Colours`。实现哪一个，图例就按哪样画 —— 类目列表、色带本身、或分级轴 —— 下面每个内置颜色标度都实现了其中之一，
+自定义颜色标度也只需要实现它们。
 
 ```csharp
 public class ColorScale : OrdinalScaleBase, ICategoricalColorScale
@@ -935,7 +1443,7 @@ public class IdentityColorScale : IColorScale
 ### SequentialColorScale
 
 ```csharp
-public class SequentialColorScale : IColorScale
+public class SequentialColorScale : IContinuousColorScale
 {
     public double Min { get; }
     public double Max { get; }
@@ -950,7 +1458,7 @@ public class SequentialColorScale : IColorScale
 ### DivergingColorScale
 
 ```csharp
-public class DivergingColorScale : IColorScale
+public class DivergingColorScale : IContinuousColorScale
 {
     public DivergingColorScale();
     public DivergingColorScale(double min, double max);
@@ -964,6 +1472,30 @@ public class DivergingColorScale : IColorScale
     public Color MapColor(object value);
 }
 ```
+
+这三种颜色是固定的（蓝 / 近白 / 红），色带与 `ChartTheme.SequentialGradient` 无关；`ColorMapping.Sequential`
+会把那个主题数组放到它构建的 `SequentialColorScale` 上。
+
+### ClassColorScale
+
+```csharp
+public class ClassColorScale : IClassedColorScale
+{
+    public ClassColorScale(double min, double max, IReadOnlyList<double> breaks, IReadOnlyList<Color> colours);
+    public static ClassColorScale FromRamp(IContinuousColorScale ramp, IReadOnlyList<double> breaks);
+    public double Min { get; }
+    public double Max { get; }
+    public IReadOnlyList<double> Breaks { get; }     // 断点，低到高
+    public IReadOnlyList<Color> Colours { get; }     // 一档一个颜色：比断点多一个
+    public int ClassOf(double value);                // 档号；低于第一个断点的是第 0 档
+    public Color MapColor(object value);             // 该档的平色
+}
+```
+
+把值域**切成几档**的色阶：温度、降雨、气压这类「分级读」的地图，一档一个平色，首末两档开口（低于第一个断点、
+高于最后一个断点的全部）。它的图例是**分级轴本身** —— 色条切成一块一档的方格、断点值标在交接处 ——
+`FromRamp` 能把一条连续色带按每档中点读成分级色阶。`ClassOf` 把值落到档上（落在断点上的值属于**上面**那一档），
+非有限值落到中间那档。
 
 ### BandScale
 
@@ -1089,6 +1621,9 @@ public enum StackMode
     Normalize,  // 百分比归一化
 }
 ```
+
+`Stack` 按带符号数值累加，负值仍然向下堆叠。`Normalize` 把 Y 轴固定在 0–1，并把负值 / 非正值按 0 处理；
+可见总量 <= 0 的类目按 0 绘制并告警。
 
 ---
 
@@ -1375,7 +1910,7 @@ public partial class ChartTheme : Resource
     public static Color[] DefaultPalette { get; }
     public static Color[] DefaultSequentialGradient { get; }
 
-    // 107 个 [Export] 属性，分为 25 个分组：
+    // 108 个 [Export] 属性，分为 25 个分组：
     // Color Palette、Chart Frame、Layout、Typography、
     // Mark Defaults、Selection & Hover、Polar / Segment、
     // Tooltip、Crosshair、Legend、Line Mark、Point Mark、
@@ -1426,6 +1961,7 @@ public interface ICanvas2D : IDisposable
     void Scale(float sx, float sy);
     void Rotate(float angle);
     void ClipRect(float x, float y, float w, float h);
+    void ClipPath(IPath2D path);         // 裁剪到任意形状，而不只是矩形
 
     void Tick();
     TextMetrics MeasureText(string text, FontSettings font);

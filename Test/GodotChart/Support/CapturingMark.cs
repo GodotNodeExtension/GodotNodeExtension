@@ -55,6 +55,8 @@ public sealed class CapturingMark : Mark
     public int LastSelectedRowIndex { get; private set; } = -1;
 
     /// <summary><c>ctx.DataVersion</c> of the last render.</summary>
+    public int LastDataVersion { get; private set; } = -1;
+
     /// <summary>True when the last render received a non-null theme.</summary>
     public bool LastThemeIsNull => LastTheme == null;
 
@@ -88,6 +90,7 @@ public sealed class CapturingMark : Mark
         LastFocusedSeries = ctx.FocusedSeries;
         LastHiddenSeries = ctx.HiddenSeries;
         LastSelectedRowIndex = ctx.SelectedRowIndex;
+        LastDataVersion = ctx.DataVersion;
         LastTheme = ctx.Theme;
     }
 

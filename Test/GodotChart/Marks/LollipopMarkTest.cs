@@ -50,7 +50,7 @@ public class LollipopMarkTest
             TestContexts.Mark(canvas, Simple(), TestContexts.XyEncodes("cat", "value"), scales));
 
         AssertThat(canvas.Circles.Count).IsEqual(3);
-        AssertThat(Approx(canvas.Circles[0].Radius, 9f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 9f, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -73,7 +73,7 @@ public class LollipopMarkTest
 
         // Larger value -> further right; different categories -> different Y.
         AssertThat(canvas.Circles[0].Cx < canvas.Circles[1].Cx).IsTrue();
-        AssertThat(Approx(canvas.Circles[0].Cy, canvas.Circles[1].Cy)).IsFalse();
+        AssertThat(IsApprox(canvas.Circles[0].Cy, canvas.Circles[1].Cy, 1e-3f)).IsFalse();
         AssertThat(canvas.StrokeCount).IsEqual(2);   // one stem per point
     }
 
@@ -91,7 +91,7 @@ public class LollipopMarkTest
             canvas, Simple(), TestContexts.XyEncodes("cat", "value"), scales,
             theme: theme, hoveredRowIndex: 0));
 
-        AssertThat(Approx(canvas.Circles[0].Radius, 10f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 10f, 1e-3f)).IsTrue();
     }
 
     // ── Degenerate data ──────────────────────────────────────────────────────
@@ -143,8 +143,8 @@ public class LollipopMarkTest
         var hit = mark.HitTest(ctx, new Vector2(dotX, dotY));
         AssertThat(hit).IsNotNull();
         AssertThat(hit!.RowIndex).IsEqual(0);
-        AssertThat(Approx(hit.ScreenX, dotX)).IsTrue();
-        AssertThat(Approx(hit.ScreenY, dotY)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenX, dotX, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenY, dotY, 1e-3f)).IsTrue();
 
         // Well away from every dot (and outside the plot).
         AssertThat(mark.HitTest(ctx, new Vector2(dotX, dotY - 80f))).IsNull();

@@ -208,6 +208,47 @@ public class ExampleScenesIntegrationTest
     /// Every <see cref="ChartKind"/> appears in at least one example scene: the kinds are the library's feature
     /// set, and a kind that loses its example is a kind nobody notices going wrong.
     /// </summary>
+    /// <summary>
+    /// The scene-file convention a page has to keep: a long prose label must wrap, or it runs off the right edge
+    /// instead of breaking (the engine lays the nodes out; this checks the text of the scene, which is what the
+    /// page author writes). The pages that do not carry their own <c>ScrollContainer</c> yet are printed as a
+    /// note, so the remaining gap stays visible without failing the suite.
+    /// </summary>
+    [TestCase]
+    public void EveryExamplePageWrapsItsLongText()
+    {
+        var problems = new List<string>();
+        var noScroll = new List<string>();
+        foreach (var file in DirAccess.GetFilesAt(Directory))
+        {
+            if (!file.EndsWith(".tscn", StringComparison.Ordinal)) continue;
+            string text = FileAccess.GetFileAsString($"{Directory}/{file}");
+            if (!text.Contains("ScrollContainer", StringComparison.Ordinal)) noScroll.Add(file);
+
+            foreach (string block in text.Split("[node ", StringSplitOptions.None))
+            {
+                if (!block.Contains("RichTextLabel", StringComparison.Ordinal)
+                    && !block.Contains("Label", StringComparison.Ordinal)) continue;
+                if (block.Contains("autowrap_mode", StringComparison.Ordinal)) continue;
+
+                int start = block.IndexOf("text = ", StringComparison.Ordinal);
+                if (start < 0) continue;
+                int stop = block.IndexOf('\n', start);
+                if (stop < 0) stop = block.Length;
+                int length = stop - start;
+                if (length <= 128) continue;
+
+                int nameStart = block.IndexOf("name = ", StringComparison.Ordinal);
+                string name = nameStart < 0 ? "?" : block[(nameStart + 7)..block.IndexOf('"', nameStart + 7)];
+                problems.Add($"{file}: {name} carries {length} characters of prose without autowrap_mode");
+            }
+        }
+
+        GD.Print($"example scenes: {noScroll.Count} page(s) without their own ScrollContainer: " +
+                 string.Join(", ", noScroll));
+        AssertThat(string.Join("; ", problems)).IsEqual("");
+    }
+
     [TestCase]
     public void EveryChartKindIsShownByAnExampleScene()
     {

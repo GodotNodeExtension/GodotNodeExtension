@@ -2,14 +2,15 @@
 
 # GodotChart Documentation
 
-GodotChart is a declarative chart library for Godot built on **Grammar of Graphics** principles, using C# and SkiaSharp. It provides a fluent API for creating rich, interactive charts: 22 `ChartKind` values backed by 20 `Mark` classes (the annotation mark `SectionMark` is the 21st subclass), an animation system, theme customization, and full user interaction support.
+GodotChart is a declarative chart library for Godot built on **Grammar of Graphics** principles, using C# and SkiaSharp. It provides a fluent API for creating rich, interactive charts: 32 `ChartKind` values backed by 30 kind-bearing `Mark` classes (32 non-abstract `Mark` subclasses in total, including the annotation mark `SectionMark` and `GeoFieldBandMark`), an animation system, theme customization, and full user interaction support.
 
 ## Chart gallery
 
 Every picture below is one cell of the component's basics example (`BasicsDemo` in the example
 browser): each cell is a `ChartView` node whose `Kind`, `Rows` and channel fields are set right in the
 scene, so you can copy a cell into your own scene and edit it. Cartesian charts are shown landscape and
-the polar, hierarchical and flow ones square - that is the shape their marks ask for.
+the polar, hierarchical and flow ones square - that is the shape their marks ask for. Geographic charts are
+not pictured here; the Geographic demo page shows all ten geographic kinds.
 
 ### Cartesian
 
@@ -54,7 +55,7 @@ GodotChart employs a four-layer architecture:
 | **Data** | Data modeling & transforms | `DataRow`, `BinTransform` |
 | **Encoding** | Map data fields to visual channels | `Channel`, `FieldEncode`, `ConstantEncode` |
 | **Scale** | Map data values to [0, 1] range | `LinearScale`, `OrdinalScale`, `LogScale`, etc. |
-| **Mark** | Render encodings as graphics | 20 `Mark` classes for the kinds (21 subclasses in total) |
+| **Mark** | Render encodings as graphics | 30 kind-bearing `Mark` classes (32 non-abstract subclasses in total) |
 
 Charts are assembled through a **Fluent API** on the `Chart` class:
 
@@ -76,7 +77,7 @@ new Chart(canvas)
 | Document | Content |
 |----------|---------|
 | [Getting Started](getting-started.md) | Setup, first chart, core concepts |
-| [Chart Types](chart-types.md) | Detailed guide for all 22 chart kinds with examples |
+| [Chart Types](chart-types.md) | Detailed guide for all 32 chart kinds with examples |
 | [Customization & Theming](customization.md) | Theme system, scales, axes, legends, custom renderers |
 | [Advanced Features](advanced.md) | Animation, interaction events, tooltips, real-time streaming, data transforms, composite charts |
 | [API Reference](api-reference.md) | Complete public class, method, and property listing |
@@ -112,6 +113,18 @@ Every entry below says what **one row** means for that chart; the field-by-field
 ### Flow
 - **Sankey** (SankeyMark) — one row per flow (`source` → `target`)
 - **Chord** (ChordMark) — one row per chord (`source` → `target`)
+
+### Geographic
+- **Choropleth / Area** (GeoAreaMark) — one region (or one grid cell); the region key joins each row and its value colours the region
+- **Bubbles** (GeoBubbleMark) — one bubble at the coordinate the row carries; `Size` drives the radius
+- **Flows** (GeoFlowMark) — one curve between two coordinates (`start_lon` / `start_lat` → `end_lon` / `end_lat`)
+- **Paths** (GeoPathMark) — one line of the geometry (roads, rivers, borders) joined to a row
+- **Hexbins** (GeoHexbinMark) — rows aggregated into a hexagonal grid; one cell per bin
+- **Field fill** (GeoFieldFillMark) — a value for every point of the map, painted as a ramp
+- **Contours** (GeoContourMark) — one isoline level through a field
+- **Graph** (GeoGraphMark) — one node or one edge in a geographic frame
+- **Density heat map** (GeoHeatmapMark) — rows summed through a kernel into a density surface
+- **Dot density** (GeoDotDensityMark) — one dot per unit of a region's value, placed inside the region
 
 ### Special
 - **Waffle** (WaffleMark) — one row per category's share of the grid
@@ -205,7 +218,7 @@ orders them and carries the descriptions):
 
 | Scene | Shows |
 |---|---|
-| `BasicsDemo.tscn` | every chart kind the library ships (all 22; the bar and area cells repeat as grouped and stacked variants), plus the `SectionMark` reference lines |
+| `BasicsDemo.tscn` | every chart kind the library ships (all 32; the bar and area cells repeat as grouped and stacked variants), plus the `SectionMark` reference lines |
 | `ChartStreamingDemo.tscn` | two feeds at **different rates**: a 60 Hz oscilloscope over a fixed-size **ring buffer** (axis pinned at 0..N) and a **price feed** appending one 10 s candle every 10 s through **`AddRow` + `WindowSize`**, plus a live gauge |
 | `ChartViewFieldsDemo.tscn` | `ChartView` configured from code: all six channels with their ranges, four of the five `ColorMapping` kinds (the fifth, `Auto`, is the default the page leaves alone), pinned axis domains, `ThemeKind` and a theme resource, axes/units/legend, every data entry point (`SetValues` / `SetData` / `SetCsv` + `ParseCsv` / `AddRow` + `WindowSize` / `Clear`) and `Refresh` versus `Repaint` |
 | `ChartViewHooksDemo.tscn` | `ConfigureMark`, `Tooltip.Options` with both content builders, a `CanvasFactory` that shares one canvas between two views, the `Surface` / `Canvas` / `Texture` trio, and the editor-only `EditorPreview` (`ConfigureChart` itself is on `ChartViewFieldsDemo` and `ChartCallbacksDemo`) |
@@ -222,6 +235,7 @@ orders them and carries the descriptions):
 | `ChartLayoutDemo.tscn` | the layout budget of one `ChartView`: `Chart.MinimumSize` and `Chart.MinimumPlotSize`, the size the layout gave the node, and the insets around `Chart.CurrentPlotArea` - with keys for the title, the legend position, the axis titles, a second Y axis, the theme font size and a node pinned to its minimum (and below it), plus six axis and content **exports** (label rotation, tick density, label formats, content shape and alignment, pinned Y ends) |
 | `ChartMarksPolarDemo.tscn` | per-mark knobs of the polar marks (pie, donut, gauge, radar, funnel) |
 | `ChartMarksHierarchyDemo.tscn` | per-mark knobs of the treemap, sunburst, sankey and chord marks |
+| `ChartGeoDemo.tscn` | thirteen geographic sections from one map file: choropleth, outline base map, bubbles, flows, layered map, field fill, contours, hexbins, paths, network graph, classed field bands, density heat map and dot density, with a left-drag pan / left-click select map gesture (Ctrl+wheel zooms) |
 
 **Two families of demos.** `BasicsDemo` keeps the no-code path: plain `ChartView` nodes (a `Control` with
 the `ChartView` script) whose `Kind`, `Rows` and channel fields are written right in the scene, so you can

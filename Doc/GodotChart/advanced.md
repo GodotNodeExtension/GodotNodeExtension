@@ -287,12 +287,16 @@ it.
 (`CanvasCapabilities.SupportsSurfaceCapture`) **and** every mark of the chart paints its interaction state on the
 overlay (`Mark.InteractionStateInOverlay`). Among the built-in marks those are `LineMark`, `PointMark`,
 `IntervalMark` (stacked included), `BoxMark`, `CandlestickMark`, `HeatmapMark`, `LollipopMark`, `MilestoneMark`,
-`TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark, whose overlay stays empty because it has no state of its own). Seven marks answer false on purpose -
-`RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark`, `SunburstMark` - because their
-hover look is the element's own fill at a **translucent** opacity (repainting it on the overlay would composite it
-twice and darken it), because the highlight moves a label the cached layer already holds (`PieMark`), or because
-the geometry costs a full walk of the table (`RadarMark`, `SunburstMark`). Each of them says so on its own
-declaration, and a chart with any of them renders single-pass and says why once. A custom mark
+`TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark, whose overlay stays empty because it has no state of its own). The built-in marks that answer false are
+`RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark`, `SunburstMark` and **every
+geographic mark**: `GeoAreaMark`, `GeoBubbleMark`, `GeoContourMark`, `GeoFieldFillMark`, `GeoFlowMark`,
+`GeoHexbinMark` and `GeoPathMark` answer false explicitly, while `GeoDotDensityMark`, `GeoGraphMark`,
+`GeoFieldBandMark` and `GeoHeatmapMark` (through `GeoFieldFillMark`) inherit the base default. The first seven
+answer false because their hover look is the element's own fill at a **translucent** opacity (repainting it on the
+overlay would composite it twice and darken it), because the highlight moves a label the cached layer already
+holds (`PieMark`), or because the geometry costs a full walk of the table (`RadarMark`, `SunburstMark`); the
+geographic marks paint their hover look in the data layer. A chart with any of them - including any chart that
+contains a geographic mark - renders single-pass and says why once. A custom mark
 opts in by drawing its hover/selection look in `RenderOverlay` and answering true - `MarkContext.StateInOverlay`
 tells the two halves apart, so a mark may well keep painting its state in `Render` while the chart is not caching,
 which is what keeps a chart that never turns the option on identical to what it always looked like.
@@ -646,6 +650,33 @@ BinTransform output fields:
 
 When neither `BinCount` nor `BinWidth` is specified, Sturges' rule is used automatically.
 
+### GroupAggregateTransform
+
+Reduces a table to one row per group, which is what a chart of "the mean per region" or "one bar per category"
+wants:
+
+```csharp compile
+chart.Data(monthlySales);   // the table this section's example uses
+chart.Transform(new GroupAggregateTransform
+{
+    GroupField = "region",                 // one group per distinct value, in the order the values appear
+    Aggregates =
+    [
+        new GroupAggregate(GroupAggregateKind.Sum),        // writes Sum_value
+        new GroupAggregate(GroupAggregateKind.Mean, "value", OutputField: "average"),
+        new GroupAggregate(GroupAggregateKind.Count),      // writes Count_value: how many rows the group has
+    ],
+});
+chart.Mark(new IntervalMark());
+chart.Encode(Channel.X, "region").Encode(Channel.Y, "Sum_value");
+```
+
+A group's **first** row is the row that survives, so its labels and coordinates travel with the computed fields;
+`Count` counts every row, while the other aggregates read the numbers they can and skip the rest - a row whose
+value is missing or not a number simply does not join the mean, and a group with no readable value leaves the
+field unset (which a mark reads as "no data"). `Min`, `Max` and `First` work the same way as `Sum` and `Mean`,
+and a page that wants only the distinct keys leaves `Aggregates` empty.
+
 ### Custom Transforms
 
 Implement the `IDataTransform` interface for custom transforms:
@@ -672,7 +703,9 @@ Usage:
 chart.Transform(new BinTransform { Field = "value", BinCount = 4 });
 ```
 
-Transforms can be chained and execute in the order they are added.
+Transforms can be chained and execute in the order they are added. Adding one after the chart has
+rendered refits the automatic scales on the next frame; a scale configured with `Scale` or
+`ScaleDomain` is kept.
 
 ---
 
@@ -757,6 +790,7 @@ All Marks in a Chart must use compatible coordinate systems:
 | IntervalMark + LineMark | IntervalMark + PieMark |
 | LineMark + PointMark | LineMark + RadarMark |
 | Any multiple Cartesian Marks | Cartesian + Polar |
+| Geographic + Geographic | Geographic + Cartesian |
 
 Incompatible Marks are **skipped** and a warning is printed to the Godot console
 (`[GodotChart] Incompatible mark combination: ...`) - the coordinate check is internal
@@ -764,12 +798,16 @@ Incompatible Marks are **skipped** and a warning is printed to the Godot console
 The **first added mark** defines the coordinate system of the chart: every later mark with a
 different one is the one that gets skipped, so add the primary mark first.
 
+A mark that declares `MarkCoordinate.Geographic` places its data through a coordinate frame (see
+[Geographic Coordinates](api-reference.md#geographic-coordinates)) rather than through the scales, so a chart
+whose marks are all geographic draws no grid, no axes and no crosshair, and reserves no label column for them.
+
 ---
 
 ## Series Information Query
 
 ```csharp compile
-// Get all series with their colors
+// Categorical series with their colours (continuous scales return an empty list)
 IReadOnlyList<(string Key, Color Color)> series = chart.GetSeriesInfo();
 
 // Get current render data snapshot
@@ -834,7 +872,51 @@ using (canvas.SaveScope())
     canvas.DrawRect(0, 0, 50, 50, paint);
 }
 // transforms auto-restored
+
+// A clip is saved state too, and lasts until the scope ends. `ClipRect` takes a rectangle; `ClipPath` takes any
+// shape, holes included - a field is confined to the land by clipping to the map's own outlines, which keeps its
+// edge a vector edge at every zoom.
+using (canvas.SaveScope())
+{
+    using var clip = canvas.CreatePath().Circle(100, 100, 60);
+    canvas.ClipPath(clip);
+    canvas.DrawRect(0, 0, 200, 200, paint);
+}
 ```
+
+---
+
+### Shader-Rendered Fields
+
+A field mark reads its field per pixel on the CPU, unless a page hands it a `GodotFieldRasterizer`: that node
+renders the field into a texture with the shipped shader (the GPU does the colour ramp and the magnification),
+and the mark draws that texture like any other image - so the per-pixel work leaves the CPU.
+
+```csharp compile
+var ramp = new Gradient();
+ramp.SetColor(0, Colors.Blue);
+ramp.SetColor(1, Colors.Red);
+
+var rasteriser = new GodotFieldRasterizer { Ramp = ramp, Resolution = 256 };
+IScalarField field = null!;                 // a RasterField of a model, or a ScatterField of stations
+rasteriser.SetField(field);
+
+var fill = new GeoFieldFillMark { Field = field, Rasterizer = rasteriser };
+chart.Mark(fill);
+```
+
+The gradient carries the look: `Linear` paints a continuous field, and `Constant` paints the flat bands a
+printed weather map is made of, which a CPU raster could only do by tracing the band outlines as polygons. Put a
+`GeoContourMark` of the same values over the bands and a class boundary and a drawn isoline are the same line.
+
+The picture is read back a tick after the field is handed over, and a chart renders when something invalidates it
+- not because a mark changed its mind. A page that wires the rasteriser after the chart was built therefore draws
+that section once more when `IsAvailable` turns true, or it keeps the picture of that first frame.
+`Resolution` is the field's own detail (the texture is magnified by the GPU, so it does not have to be the size
+it is drawn at); a field that already is a grid (`RasterField`) is published at **its** resolution instead, one
+sample per texel, so the filter reads between them exactly where the field's own bilinear reading would. A sample
+the field has no value for comes out transparent, so the map under the field stays visible in a hole. A device that cannot run shaders leaves `IsAvailable` false and the mark rasters the field
+itself.
 
 ---
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
@@ -7,6 +8,7 @@ using GodotNodeExtension.Component.GodotChart.Marks;
 
 namespace GodotNodeExtension.Component.GodotChart;
 
+using Geo;
 /// <summary>
 /// Chart type a <see cref="ChartView"/> builds: the kind is always explicit, nothing is guessed from the
 /// data.
@@ -80,6 +82,43 @@ public enum ChartKind
 
     /// <summary>Events on a time (or numeric) axis, one marker plus label each.</summary>
     Milestone = 22,
+
+    /// <summary>Geographic areas shaded by a value: one region (or one grid cell) per row.</summary>
+    GeoArea = 23,
+
+    /// <summary>Geographic bubbles at the coordinate each row carries, sized by its value.</summary>
+    GeoBubble = 24,
+
+    /// <summary>Geographic flows: a curve from where each row starts to where it ends, weighted by its value.</summary>
+    GeoFlow = 25,
+
+    /// <summary>Geographic paths: the lines of a map file (roads, rivers, borders) - or, with a table and no
+    /// geometry, the outline of the grid the categories of the X field make.</summary>
+    GeoPath = 26,
+
+    /// <summary>Geographic hexbins: the rows aggregated into a hexagonal grid, one cell shaded by its value.</summary>
+    GeoHexbin = 27,
+
+    /// <summary>A geographic field: a value for every point, interpolated from the rows, painted as a ramp.</summary>
+    GeoFieldFill = 28,
+
+    /// <summary>Geographic isolines: the level lines through a field the rows are interpolated into.</summary>
+    GeoContour = 29,
+
+    /// <summary>A topological graph in a geographic frame: a point at each node's coordinate, a line per edge.</summary>
+    GeoGraph = 30,
+
+    /// <summary>
+    /// A geographic density heat map: the rows summed through a kernel into a field, painted as a ramp - the
+    /// "where is it dense" reading of a table of points.
+    /// </summary>
+    GeoHeatmap = 31,
+
+    /// <summary>
+    /// A geographic dot-density map: one dot per unit of each region's value, placed inside the region - the
+    /// "how much is here, and where in here" reading of a table of regions.
+    /// </summary>
+    GeoDotDensity = 32,
 }
 
 /// <summary>
@@ -163,7 +202,10 @@ public enum ColorMappingKind
     /// <summary>Continuous: a numeric value is mapped onto the theme's sequential gradient.</summary>
     Sequential,
 
-    /// <summary>Continuous around zero: negative values towards one pole, positive towards the other.</summary>
+    /// <summary>
+    /// Continuous around zero with the built-in diverging scale: negative values towards blue, positive
+    /// towards red, with a neutral midpoint (it does not read <see cref="ChartTheme.SequentialGradient"/>).
+    /// </summary>
     Diverging,
 }
 
@@ -249,7 +291,8 @@ public partial class ChartView : Control
     private ChartZoomMode _zoomMode = ChartZoomMode.None;
     private float _zoomFactor = 1.2f;
     // Left by default: a chart that asks for pan (ZoomMode != None) is dragged with the left button, which is
-    // the gesture a reader tries first. With ZoomMode.None no drag is consumed at all, so nothing else changes.
+    // the gesture a reader tries first. A geographic chart uses the same button for its drag; a press that is
+    // released without moving there stays a click (see HandleGeoInput).
     private MouseButton _panButton = MouseButton.Left;
     private bool _resetZoomOnDoubleClick = true;
     private bool _panning;
@@ -333,9 +376,10 @@ public partial class ChartView : Control
     /// <see cref="Color"/> values or <c>"#rrggbb"</c> strings is used as it is, anything else is a category
     /// and takes a palette colour. The other members force one mapping:
     /// <see cref="ColorMappingKind.Identity"/> for a mixed column whose colours should still win,
-    /// <see cref="ColorMappingKind.Sequential"/> or <see cref="ColorMappingKind.Diverging"/> to colour a
-    /// numeric column continuously (gradient from the theme). For a scale the node cannot express, use
-    /// <see cref="ConfigureChart"/>.
+    /// <see cref="ColorMappingKind.Sequential"/> to colour a numeric column continuously with the theme's
+    /// <see cref="ChartTheme.SequentialGradient"/>, or <see cref="ColorMappingKind.Diverging"/> to map it
+    /// onto the built-in blue-neutral-red diverging scale around the midpoint. For a scale the node cannot
+    /// express, use <see cref="ConfigureChart"/>.
     /// </summary>
     [ExportGroup("Scales")]
     [Export] public ColorMappingKind ColorMapping
@@ -367,9 +411,10 @@ public partial class ChartView : Control
     }
 
     /// <summary>
-    /// Radius range of the <see cref="SizeField"/> channel as <c>(min, max)</c> in pixels.
-    /// <c>(0, 0)</c> - the default - uses the theme's <see cref="ChartTheme.PointSizeMin"/> and
-    /// <see cref="ChartTheme.PointSizeRange"/>, so the smallest value draws the smallest dot.
+    /// Radius range of the <see cref="SizeField"/> channel as <c>(min, max)</c> in pixels, for point marks
+    /// and geographic bubbles. <c>(0, 0)</c> - the default - uses the theme's
+    /// <see cref="ChartTheme.PointSizeMin"/> and <see cref="ChartTheme.PointSizeRange"/>, so the smallest
+    /// value draws the smallest dot.
     /// </summary>
     [Export] public Vector2 SizeRange
     {
@@ -457,7 +502,11 @@ public partial class ChartView : Control
         set { if (_colorField == value) return; _colorField = value; Invalidate(); }
     }
 
-    /// <summary>Field mapped to the size channel (bubble charts). Empty disables it.</summary>
+    /// <summary>
+    /// Field mapped to the size channel (bubble charts). Empty disables it for most kinds; the geographic
+    /// value kinds (field fill, contour, heat map, dot density, hexbins) default to the conventional
+    /// <c>value</c> field, so a table of coordinates plus a value needs no explicit size field.
+    /// </summary>
     [Export] public string SizeField
     {
         get => _sizeField;
@@ -585,9 +634,10 @@ public partial class ChartView : Control
     }
 
     /// <summary>
-    /// Button that drags the view to pan (default <see cref="MouseButton.Middle"/>, so the left button keeps
-    /// selecting). Point it at the left button on a page where selection is not used - that button then no
-    /// longer selects, because a gesture cannot be both.
+    /// Button that drags the view to pan (default <see cref="MouseButton.Left"/>). On a geographic chart a
+    /// press that is released without moving stays a click - the left button keeps selecting, toggling legend
+    /// focus and raising <see cref="Chart.OnClick"/> - while a drag pans the map. On a Cartesian chart with
+    /// <see cref="ZoomMode"/> enabled the pan button owns its presses and does not select.
     /// </summary>
     [Export] public MouseButton PanButton
     {
@@ -905,8 +955,8 @@ public partial class ChartView : Control
             {
                 var field = i < header.Length ? header[i] : $"column{i}";
                 var text = cells[i].Trim();
-                row.Set(field, double.TryParse(text, System.Globalization.NumberStyles.Float,
-                                               System.Globalization.CultureInfo.InvariantCulture, out var number)
+                row.Set(field, double.TryParse(text, NumberStyles.Float,
+                                               CultureInfo.InvariantCulture, out var number)
                     ? number
                     : text);
             }
@@ -983,7 +1033,31 @@ public partial class ChartView : Control
         return image is not null && image.SavePng(path) == Error.Ok;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Which pointer gestures navigate a geographic chart: Ctrl+wheel zooms around the pointer (a plain wheel
+    /// is left to the page that hosts the chart), the pan button drags the map, and a press released without
+    /// moving is forwarded as a click so area selection, legend clicks and <see cref="Chart.OnClick"/> keep
+    /// working. The Cartesian path (<see cref="ZoomMode"/> / <see cref="PanButton"/>) windows one scale per
+    /// axis, and a geographic mark reads none of those - it projects its own coordinates through the map
+    /// viewport - so a chart whose marks are geographic is navigated here instead. Double-click keeps its
+    /// Cartesian meaning (back to the fitted domain): what a map should show is the page's call, not the node's.
+    /// </summary>
+    [Export] public ChartGeoInteraction GeoInteraction
+    {
+        get => _geoInteraction;
+        set { if (_geoInteraction == value) return; _geoInteraction = value; Invalidate(); }
+    }
+
+    private ChartGeoInteraction _geoInteraction = ChartGeoInteraction.PanZoom;
+    private bool _geoPanPressed;
+    private bool _geoPanning;
+    private Vector2 _geoPressPosition;
+
+    /// <summary>
+    /// The size the node asks its container for: the chart's own minimum - what its title, axes, legend and
+    /// marks need - or, before there is a chart (the editor without a preview, a run without a rendering
+    /// device), the same estimate taken from the exports.
+    /// </summary>
     /// <remarks>
     /// Before a frame has drawn there is no <see cref="Chart"/> yet (it needs a canvas, and the canvas needs a
     /// size), so the estimate is reported instead of zero: a container sizes this node from what it reports
@@ -1040,14 +1114,15 @@ public partial class ChartView : Control
         if (_canvas is { } surface && surface.CanvasSize != _builtSurfaceSize) Invalidate();
         if (Engine.IsEditorHint()) CheckVariantRows();
 
-        // Tooltip fade / follow needs a frame even when nothing else changed. The theme's
+        // Tooltip fade / follow needs a frame even when nothing else changed, and the fade paints a step of
+        // its own on every frame - not only when the bubble crosses the visible threshold. The theme's
         // EnableTooltip is the master switch: while it is off the renderer is fed no hit, so a bubble
         // that is still fading out cannot follow the pointer or stay up.
         if (_showTooltip)
         {
             bool wasVisible = _tooltip.IsVisible;
             _tooltip.Update((float)delta, TooltipsEnabled ? _lastHit : null);
-            if (wasVisible != _tooltip.IsVisible) Repaint();
+            if (wasVisible != _tooltip.IsVisible || _tooltip.IsAnimating) Repaint();
         }
 
         if (_dirty) Rebuild();
@@ -1066,6 +1141,12 @@ public partial class ChartView : Control
     /// <inheritdoc />
     public override void _GuiInput(InputEvent @event)
     {
+        if (HandleGeoInput(@event))
+        {
+            AcceptEvent();
+            return;
+        }
+
         switch (@event)
         {
             case InputEventMouseMotion motion:
@@ -1194,6 +1275,108 @@ public partial class ChartView : Control
             Math.Clamp(1f - (position.Y - plot.Y) / plot.Height, 0f, 1f));
     }
 
+    /// <summary>
+    /// Navigate a geographic chart when the pointer asks for it; a press released without moving is forwarded
+    /// as a click, and false is returned when this event is not one of the map gestures so the Cartesian
+    /// path still sees it.
+    /// </summary>
+    private bool HandleGeoInput(InputEvent @event)
+    {
+        if (_geoInteraction == ChartGeoInteraction.None)
+        {
+            _geoPanPressed = false;
+            _geoPanning = false;
+            return false;
+        }
+        if (Chart is not { } chart || chart.CurrentPlotArea is not { } plot || plot.Width <= 0f)
+        {
+            _geoPanPressed = false;
+            _geoPanning = false;
+            return false;
+        }
+        if (chart.GeoViewport is null)
+        {
+            _geoPanPressed = false;
+            _geoPanning = false;
+            return false;
+        }
+
+        switch (@event)
+        {
+            // Ctrl+wheel zooms, a plain wheel is left to whoever hosts the chart: a map is usually one element
+            // of a scrolling page, and swallowing the wheel there would zoom the map when the reader meant to
+            // scroll past it.
+            case InputEventMouseButton { Pressed: true, CtrlPressed: true, ButtonIndex: MouseButton.WheelUp } up
+                when _geoInteraction.HasFlag(ChartGeoInteraction.Zoom):
+                chart.ZoomGeo(Mathf.Max(1.01f, ZoomFactor), up.Position, plot);
+                Repaint();
+                return true;
+
+            case InputEventMouseButton { Pressed: true, CtrlPressed: true, ButtonIndex: MouseButton.WheelDown } down
+                when _geoInteraction.HasFlag(ChartGeoInteraction.Zoom):
+                chart.ZoomGeo(1f / Mathf.Max(1.01f, ZoomFactor), down.Position, plot);
+                Repaint();
+                return true;
+
+            // A map owns its drag, but only once the pointer really moves: the press is recorded and
+            // swallowed, and a release with no motion is forwarded as a click so area selection, legend focus
+            // and OnClick keep their Cartesian meaning. A double click is not a pan at all - it is left to the
+            // Cartesian branch, which is what resets the zoom window.
+            case InputEventMouseButton button when button.ButtonIndex == PanButton
+                && _geoInteraction.HasFlag(ChartGeoInteraction.Pan):
+            {
+                if (button.DoubleClick)
+                {
+                    _geoPanPressed = false;
+                    _geoPanning = false;
+                    return false;
+                }
+                if (button.Pressed)
+                {
+                    _geoPanPressed = true;
+                    _geoPanning = false;
+                    _geoPressPosition = button.Position;
+                    _mousePos = button.Position;
+                    _pointerInside = true;
+                    return true;
+                }
+                if (!_geoPanPressed && !_geoPanning) return false;
+
+                bool wasPanning = _geoPanning;
+                _geoPanPressed = false;
+                _geoPanning = false;
+                _mousePos = button.Position;
+                if (!wasPanning)
+                    chart.HandleClick(button.Position, button.ButtonIndex);
+                UpdateHover();
+                return true;
+            }
+
+            case InputEventMouseMotion motion when _geoInteraction.HasFlag(ChartGeoInteraction.Pan)
+                && (_geoPanPressed || _geoPanning):
+            {
+                if (!_geoPanning && motion.Relative == Vector2.Zero && motion.Position == _geoPressPosition)
+                    return true;
+
+                // Any movement of the press turns it into a drag. A synthetic event may carry the movement
+                // only in its absolute position, so fall back to the distance from the last press position.
+                Vector2 delta = motion.Relative != Vector2.Zero
+                    ? motion.Relative
+                    : motion.Position - _geoPressPosition;
+                _geoPanning = true;
+                _geoPressPosition = motion.Position;
+                _mousePos = motion.Position;
+                _pointerInside = true;
+                chart.PanGeo(delta);
+                Repaint();
+                return true;
+            }
+
+            default:
+                return false;
+        }
+    }
+
     /// <inheritdoc />
     public override void _Notification(int what)
     {
@@ -1317,10 +1500,14 @@ public partial class ChartView : Control
             Width = Math.Max(1, size.X),
             Height = Math.Max(1, size.Y),
             Title = string.IsNullOrEmpty(_title) ? null : _title,
+            // One switch for every fitted axis (the X axis included), read by the fit itself - not an
+            // AxisConfig member, because the node's switch is deliberately not per axis.
+            AutoScalePadding = _autoScalePadding,
         };
         chart.Theme(_theme);
         chart.Data(_rowsData);
         var mark = BuildMark(kind);
+        ApplyRowGeometry(chart, mark);
         chart.Mark(mark);
         ApplyEncodes(chart, kind);
         ApplyChannelRanges(chart, mark);
@@ -1380,9 +1567,10 @@ public partial class ChartView : Control
     }
 
     /// <summary>
-    /// Apply the size / opacity / shape mapping knobs. Size lives on the mark (the only consumer of that
-    /// channel), opacity and shape are installed as scales - and a scale the node installs has to be fitted
-    /// here, because the chart only fits the scales it inferred itself.
+    /// Apply the size / opacity / shape mapping knobs. Size lives on the mark (the point and geographic
+    /// bubble marks are the consumers of that channel), opacity and shape are installed as scales - and a
+    /// scale the node installs has to be fitted here, because the chart only fits the scales it inferred
+    /// itself.
     /// </summary>
     private void ApplyChannelRanges(Chart chart, Mark mark)
     {
@@ -1390,6 +1578,11 @@ public partial class ChartView : Control
         {
             pointMark.MinRadius = _sizeRange.X;
             pointMark.RadiusRange = Math.Max(0f, _sizeRange.Y - _sizeRange.X);
+        }
+        else if (_sizeRange != Vector2.Zero && mark is GeoBubbleMark bubbleMark)
+        {
+            bubbleMark.MinRadius = _sizeRange.X;
+            bubbleMark.MaxRadius = _sizeRange.Y;
         }
         if (_opacityRange != Vector2.Zero && RowsCarryField(_opacityField))
         {
@@ -1520,6 +1713,16 @@ public partial class ChartView : Control
             ChartKind.Timeline => new TimelineMark(),
             ChartKind.Lollipop => new LollipopMark(),
             ChartKind.Milestone => new MilestoneMark(),
+            ChartKind.GeoArea => new GeoAreaMark(),
+            ChartKind.GeoBubble => new GeoBubbleMark(),
+            ChartKind.GeoFlow => new GeoFlowMark(),
+            ChartKind.GeoPath => new GeoPathMark(),
+            ChartKind.GeoHexbin => new GeoHexbinMark(),
+            ChartKind.GeoFieldFill => new GeoFieldFillMark(),
+            ChartKind.GeoContour => new GeoContourMark(),
+            ChartKind.GeoGraph => new GeoGraphMark(),
+            ChartKind.GeoHeatmap => new GeoHeatmapMark(),
+            ChartKind.GeoDotDensity => new GeoDotDensityMark(),
             _ => new IntervalMark(),
         };
         if (mark is LineMark decimated) decimated.Decimate = _decimate;
@@ -1538,8 +1741,9 @@ public partial class ChartView : Control
 
     /// <summary>
     /// Copy the theme's mark defaults onto the mark a kind builds: <see cref="ChartTheme.CornerRadius"/>
-    /// for a mark with a corner radius, <see cref="ChartTheme.StrokeWidth"/> for a stroked one. Kinds
-    /// whose mark has neither keep their own values.
+    /// for a mark with a corner radius, <see cref="ChartTheme.StrokeWidth"/> for a stroked one, and
+    /// <see cref="ChartTheme.PointSizeMin"/> / <see cref="ChartTheme.PointSizeRange"/> for a geographic
+    /// bubble mark. Kinds whose mark has none of those keep their own values.
     /// <para>
     /// This runs before <see cref="ConfigureMark"/>, so the precedence is mark-explicit &gt; theme
     /// default: a value the host sets on the mark - through the configure callback or on a hand-built
@@ -1564,6 +1768,10 @@ public partial class ChartView : Control
             case TimelineMark timeline:      timeline.CornerRadius  = _theme.CornerRadius;  break;
             case WaffleMark waffle:          waffle.CornerRadius    = _theme.CornerRadius;  break;
             case TreemapMark treemap:        treemap.CornerRadius   = _theme.CornerRadius;  break;
+            case GeoBubbleMark bubble:
+                bubble.MinRadius = _theme.PointSizeMin;
+                bubble.MaxRadius = _theme.PointSizeMin + _theme.PointSizeRange;
+                break;
             case LineMark line:
                 line.StrokeWidth = _theme.StrokeWidth;
                 line.Stack = _stack;        // the stacked-area form
@@ -1575,6 +1783,264 @@ public partial class ChartView : Control
             // there is nothing to copy, and inventing a value would be a knob the renderer never reads.
         }
     }
+
+    /// <summary>
+    /// Give a mark that needs geometry of its own something to draw when the page only has a table.
+    /// </summary>
+    /// <remarks>
+    /// A geographic area chart shades regions. With geometry handed to it, that geometry is what is drawn;
+    /// without any, the rows themselves <i>are</i> the regions: the categories of the X field become the cells
+    /// of a square-ish grid, in the order they first appear, the value column shades them, and the view is
+    /// framed on the grid - in the frame's own units, so a table with no coordinates at all still draws a map.
+    /// Real map data (see <see cref="GeoJsonReader"/>) goes in on the mark itself, through
+    /// <see cref="ConfigureMark"/> or a hand-built <see cref="Chart"/>, which also owns the frame and the view.
+    /// </remarks>
+    private void ApplyRowGeometry(Chart chart, Mark mark)
+    {
+        if (mark is GeoBubbleMark or GeoHexbinMark or GeoFieldFillMark or GeoContourMark)
+        {
+            FrameRowCoordinates(chart);
+            return;
+        }
+
+        if (mark is GeoPathMark path)
+        {
+            FramePathGrid(chart, path);
+            return;
+        }
+
+        if (mark is GeoGraphMark graph)
+        {
+            FrameGraphCoordinates(chart, graph);
+            return;
+        }
+
+        if (mark is GeoFlowMark flow)
+        {
+            FrameFlowCoordinates(chart, flow);
+            return;
+        }
+
+        if (mark is GeoAreaMark area)
+        {
+            if (area.Features.Count > 0) return; // the caller brought geometry: it wins
+            if (!TryCategoryGrid(out var ids, out int columns, out int rows)) return;
+
+            area.Features = CategoryGrid(ids, columns);
+            area.RowField = XFieldName();
+            FrameGrid(chart, columns, rows);
+            return;
+        }
+
+        if (mark is not GeoDotDensityMark dots) return;
+        if (dots.Features.Count > 0) return; // the caller brought geometry: it wins
+        if (!TryCategoryGrid(out var cells, out int gridColumns, out int gridRows)) return;
+
+        dots.Features = CategoryGrid(cells, gridColumns);
+        dots.RowField = XFieldName();
+        FrameGrid(chart, gridColumns, gridRows);
+    }
+
+    /// <summary>
+    /// One square per category, in the order they first appear: the geometry a table with no map file gets, for
+    /// the marks that read regions (an area map, a dot map). The caller has already asked for the grid.
+    /// </summary>
+    /// <param name="ids">Category keys, in the order the rows first carry them.</param>
+    /// <param name="columns">How many cells a row of the grid holds.</param>
+    private static List<GeoFeature> CategoryGrid(List<string> ids, int columns)
+    {
+        var builder = new GeoGeometryBuilder();
+        var features = new List<GeoFeature>(ids.Count);
+        for (int index = 0; index < ids.Count; index++)
+        {
+            double x = index % columns;
+            double y = index / (double)columns;
+            features.Add(builder
+                .Polygon((x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1))
+                .Feature(ids[index], ids[index]));
+        }
+        return features;
+    }
+
+    /// <summary>
+    /// The same rows-only fallback for the line layer: the cells of the grid drawn as closed outlines, so a
+    /// table of categories with no map file still draws something (a road or river network comes in as geometry
+    /// on the mark, and then this does nothing).
+    /// </summary>
+    private void FramePathGrid(Chart chart, GeoPathMark path)
+    {
+        if (path.Features.Count > 0) return; // the caller brought geometry: it wins
+        if (!TryCategoryGrid(out var ids, out int columns, out int rows)) return;
+
+        var builder = new GeoGeometryBuilder();
+        var features = new List<GeoFeature>(ids.Count);
+        for (int index = 0; index < ids.Count; index++)
+        {
+            double x = index % columns;
+            double y = index / (double)columns;
+            features.Add(builder
+                .Line((x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1), (x, y))
+                .Feature(ids[index], ids[index]));
+        }
+
+        path.Features = features;
+        path.RowField = XFieldName();
+        FrameGrid(chart, columns, rows);
+    }
+
+    /// <summary>
+    /// Give a graph mark the graph its rows describe when the page handed it none, and frame it. One table is
+    /// what a page has, and a graph wants two: the rows that carry the position fields are the node table (a node
+    /// is its id, its coordinate and optionally its name), and the rows that carry a <c>source</c> and a
+    /// <c>target</c> are the edge table (an edge is two node ids and optionally the <c>value</c> it measures).
+    /// A row that carries both is both, which is how one table describes a network.
+    /// </summary>
+    private void FrameGraphCoordinates(Chart chart, GeoGraphMark mark)
+    {
+        if (mark.Graph.Nodes.Count == 0)
+        {
+            string xField = XFieldName();
+            string yField = YFieldName();
+            var nodes = new List<DataRow>();
+            var edges = new List<DataRow>();
+            foreach (var row in _rowsData)
+            {
+                if (row.Has(xField) && row.Has(yField)) nodes.Add(row);
+                if (row.Has("source") && row.Has("target")) edges.Add(row);
+            }
+            if (nodes.Count == 0) return;
+
+            mark.Graph = GeoGraphBuilder.FromRows(nodes, edges, idField: "id", xField: xField, yField: yField,
+                                           nameField: "name", weightField: "value");
+        }
+
+        // A page that framed the map itself keeps its view; the graph's own extent is the fallback a table with
+        // no viewport gets.
+        if (chart.GeoViewport is not null) return;
+        if (mark.Graph.Bounds is not { } bounds) return;
+
+        chart.SetGeoFrame(GeoFrames.Wgs84());
+        chart.FitGeoBounds(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY, EstimatedPlot(chart), 0.1f);
+    }
+
+    /// <summary>
+    /// The categories of the X field, in the order they first appear, laid out as a square-ish grid: the geometry
+    /// a mark draws when the page has a table and no map file. False when the table names no category at all.
+    /// </summary>
+    private bool TryCategoryGrid(out List<string> ids, out int columns, out int rows)
+    {
+        string field = XFieldName();
+        ids = [];
+        foreach (var row in _rowsData)
+        {
+            if (!row.Has(field)) continue;
+            string? id = Convert.ToString(row.Get(field), CultureInfo.InvariantCulture);
+            if (!string.IsNullOrEmpty(id) && !ids.Contains(id)) ids.Add(id);
+        }
+
+        columns = (int)Math.Ceiling(Math.Sqrt(ids.Count));
+        rows = columns > 0 ? (int)Math.Ceiling(ids.Count / (double)columns) : 0;
+        return ids.Count > 0;
+    }
+
+    /// <summary>
+    /// Frame a generated grid: a cell is one unit, and the grid fills the surface it is drawn on. The plot is
+    /// approximated by the surface here (this runs while the chart is being built, before a layout exists),
+    /// which is close enough for a default view a page can override.
+    /// </summary>
+    private void FrameGrid(Chart chart, int columns, int rows)
+    {
+        chart.SetGeoFrame(GeoFrames.CustomPlane(0.0, 0.0, columns, rows));
+        double surfaceWidth = Math.Max(1f, Size.X);
+        double worldPixels = surfaceWidth / columns;
+        chart.SetGeoViewport(columns / 2.0, rows / 2.0, Math.Log2(worldPixels / GeoMath.WorldSizeAtZoomZero));
+    }
+
+    /// <summary>
+    /// Frame the coordinates the rows themselves carry, for a kind that places them geographically (bubbles):
+    /// a table of longitudes and latitudes should show its points, not a corner of the world map.
+    /// </summary>
+    /// <remarks>
+    /// Nothing happens when the page already has a view (a viewport it set, or a page that runs later through
+    /// <see cref="ConfigureChart"/> and frames the map itself): the scene wins.
+    /// </remarks>
+    private void FrameRowCoordinates(Chart chart)
+    {
+        if (chart.GeoViewport is not null) return;
+
+        string xField = XFieldName();
+        string yField = YFieldName();
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var row in _rowsData)
+        {
+            if (!TryCoordinate(row, xField, out double x) || !TryCoordinate(row, yField, out double y)) continue;
+            minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
+        }
+        if (minX > maxX) return;
+
+        chart.SetGeoFrame(GeoFrames.Wgs84());
+        chart.FitGeoBounds(minX, minY, maxX, maxY, EstimatedPlot(chart), 0.15f);
+    }
+
+    /// <summary>
+    /// Frame the four ends of the flows the rows carry: a table of routes should show its routes, not a corner
+    /// of the world map. Nothing happens when the page already has a view.
+    /// </summary>
+    private void FrameFlowCoordinates(Chart chart, GeoFlowMark flow)
+    {
+        if (chart.GeoViewport is not null) return;
+
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var row in _rowsData)
+        {
+            Accumulate(row, flow.SourceLonField, flow.SourceLatField);
+            Accumulate(row, flow.TargetLonField, flow.TargetLatField);
+        }
+        if (minX > maxX) return;
+
+        chart.SetGeoFrame(GeoFrames.Wgs84());
+        chart.FitGeoBounds(minX, minY, maxX, maxY, EstimatedPlot(chart), 0.15f);
+
+        void Accumulate(DataRow row, string lonField, string latField)
+        {
+            if (!TryCoordinate(row, lonField, out double x) || !TryCoordinate(row, latField, out double y)) return;
+            minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
+        }
+    }
+
+    /// <summary>A row's field as a finite number, in the units the frame works in.</summary>
+    private static bool TryCoordinate(DataRow row, string field, out double value)
+    {
+        value = 0;
+        if (!row.Has(field)) return false;
+        object? raw = row.Get(field);
+        switch (raw)
+        {
+            case double number:
+                value = number;
+                break;
+            case null:
+                return false;
+            default:
+                if (!double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture),
+                                     NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    return false;
+                break;
+        }
+        return double.IsFinite(value);
+    }
+
+    /// <summary>
+    /// The plot rectangle a chart of this size will lay itself out with, near enough for a default view (this
+    /// runs while the chart is still being built, so there is no layout to read yet).
+    /// </summary>
+    private static PlotArea EstimatedPlot(Chart chart) => new(
+        chart.PaddingLeft,
+        chart.PaddingTop,
+        MathF.Max(1f, chart.Width - chart.PaddingLeft - chart.PaddingRight),
+        MathF.Max(1f, chart.Height - chart.PaddingTop - chart.PaddingBottom));
 
     /// <summary>Wire the channels. Explicit field names win; otherwise the kind's convention is used.</summary>
     private void ApplyEncodes(Chart chart, ChartKind kind)
@@ -1589,36 +2055,43 @@ public partial class ChartView : Control
         case ChartKind.Timeline:
             chart.Encode(Channel.Y, XFieldName());
             chart.Encode(Channel.X, FieldOr(_yField, "value"));
+            EncodeColor(chart, kind);
             break;
         case ChartKind.Sankey:
         case ChartKind.Chord:
             chart.Encode(Channel.Y, FieldOr(_yField, "value"));
+            EncodeColor(chart, kind);
             break;
         case ChartKind.Milestone:
         {
             chart.Encode(Channel.X, FieldOr(_xField, "time"));
             chart.Encode(Channel.Y, FieldOr(_yField, "lane"));
-            if (ResolveColorField(kind) is { } eventColor)
-                chart.Encode(Channel.Color, eventColor);
+            EncodeColor(chart, kind);
             break;
         }
         case ChartKind.Box:
         case ChartKind.Candlestick:
             chart.Encode(Channel.X, XFieldName());
+            EncodeColor(chart, kind);
             break;
         default:
         {
             chart.Encode(Channel.X, XFieldName());
             chart.Encode(Channel.Y, YFieldName());
-            string? text = ResolveColorField(kind);
-            if (text is not null)
-            {
-                chart.Encode(Channel.Color, text);
-            }
+            EncodeColor(chart, kind);
             break;
         }
         }
-        if (!string.IsNullOrEmpty(_sizeField) && IsBound(_sizeField))
+        bool defaultsSize = string.IsNullOrEmpty(_sizeField)
+            && kind is (ChartKind.GeoFieldFill or ChartKind.GeoContour or ChartKind.GeoHeatmap
+                        or ChartKind.GeoDotDensity or ChartKind.GeoHexbin);
+        if (defaultsSize)
+        {
+            // The Y field is the latitude of these kinds, not their value: the magnitude comes from the
+            // conventional value column, the same name the marks describe.
+            chart.Encode(Channel.Size, "value");
+        }
+        else if (!string.IsNullOrEmpty(_sizeField) && IsBound(_sizeField))
         {
             chart.Encode(Channel.Size, _sizeField);
         }
@@ -1630,6 +2103,13 @@ public partial class ChartView : Control
         {
             chart.Encode(Channel.Shape, _shapeField);
         }
+    }
+
+    /// <summary>Bind the resolved colour field, when the kind or the rows name one.</summary>
+    private void EncodeColor(Chart chart, ChartKind kind)
+    {
+        if (ResolveColorField(kind) is { } field)
+            chart.Encode(Channel.Color, field);
     }
 
     /// <summary>
@@ -1735,6 +2215,24 @@ public partial class ChartView : Control
         set { if (_yAxisNiceDomain == value) return; _yAxisNiceDomain = value; Invalidate(); }
     }
 
+    /// <summary>
+    /// Keep the data off the ends of every automatically fitted axis - the X axis included, which
+    /// <see cref="YAxisAutoScaleMargin"/> never reached. Both ends of each fitted numeric axis move by
+    /// <c>max(2% of its span, 4px in data units)</c>, so the outermost element no longer sits on the axis line.
+    /// <para>
+    /// One switch for all the axes (reaching the chart as
+    /// <see cref="Component.GodotChart.Chart.AutoScalePadding"/>), and off by default - which is the exact
+    /// range of the data. A mark that draws a width of its own (a dot, a bubble, a lollipop head, a milestone
+    /// marker) is widened whether this is on or off, because its symbol would otherwise be clipped by the
+    /// plot; a plain line or area, which has no width of its own, is what this switch is for.
+    /// </para>
+    /// </summary>
+    [Export] public bool AutoScalePadding
+    {
+        get => _autoScalePadding;
+        set { if (_autoScalePadding == value) return; _autoScalePadding = value; Invalidate(); }
+    }
+
     /// <summary>Pin the lower Y bound and keep fitting the upper one; <c>NaN</c> (the default) fits both ends.</summary>
     [Export] public float YAxisMinLimit
     {
@@ -1771,6 +2269,7 @@ public partial class ChartView : Control
     private string _yAxisLabelFormat = "";
     private float _yAxisAutoScaleMargin;
     private bool _yAxisNiceDomain;
+    private bool _autoScalePadding;
     private float _yAxisMinLimit = float.NaN;
     private float _yAxisMaxLimit = float.NaN;
     private Godot.Collections.Array<float> _sectionLevels = [];
@@ -1957,6 +2456,12 @@ public partial class ChartView : Control
         {
             return "series";
         }
+        // A geographic area chart shades each region by the value it carries, and a flow layer colours its
+        // curves with the same value that sets their width: the colour *is* the data for both.
+        if (kind is ChartKind.GeoArea or ChartKind.GeoFlow)
+        {
+            return YFieldName();
+        }
         // A pie/donut/funnel/waffle names its own slices by the category field.
         return kind is ChartKind.Pie or ChartKind.Donut or ChartKind.Funnel or ChartKind.Waffle
             ? XFieldName()
@@ -2111,4 +2616,25 @@ public partial class ChartView : Control
         _ => value.ToString(),
     };
 
+}
+
+/// <summary>
+/// Which pointer gestures navigate a geographic chart, as a flags enum like <see cref="ChartZoomMode"/>.
+/// </summary>
+public enum ChartGeoInteraction
+{
+    /// <summary>No map gesture: the chart is navigated from code only.</summary>
+    None = 0,
+
+    /// <summary>
+    /// The pan button drags the map; a press released without moving is still a click, so selection and
+    /// legend clicks keep their Cartesian meaning.
+    /// </summary>
+    Pan = 1,
+
+    /// <summary>Ctrl+wheel zooms around the pointer; a plain wheel is left to the page that hosts the chart.</summary>
+    Zoom = 2,
+
+    /// <summary>Both (the default).</summary>
+    PanZoom = Pan | Zoom,
 }

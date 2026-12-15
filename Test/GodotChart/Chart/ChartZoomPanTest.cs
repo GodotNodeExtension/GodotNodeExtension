@@ -1,11 +1,11 @@
 namespace GodotNodeExtension.Tests.GodotChart;
 
-using System;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// The interactive window of a chart (Chart.Scales.cs): zooming around a point of the current window,
@@ -45,9 +45,6 @@ public class ChartZoomPanTest
         return (min, max);
     }
 
-    private static void Approx(double actual, double expected)
-        => AssertThat(Math.Abs(actual - expected) <= Tolerance || Math.Abs(actual - expected) <= Math.Abs(expected) * 1e-9)
-            .IsTrue();
 
     [TestCase]
     public void ZoomNarrowsTheWindowAroundTheMiddle()
@@ -58,8 +55,8 @@ public class ChartZoomPanTest
         AssertThat(chart.ZoomDomain(Channel.X, 0.5, 0.5)).IsTrue();
 
         var (zoomMin, zoomMax) = Window(chart, Channel.X);
-        Approx(zoomMax - zoomMin, (max - min) * 0.5);
-        Approx(zoomMin + zoomMax, min + max);       // the middle stayed put
+        ApproxRelative(zoomMax - zoomMin, (max - min) * 0.5);
+        ApproxRelative(zoomMin + zoomMax, min + max);       // the middle stayed put
     }
 
     [TestCase]
@@ -73,8 +70,8 @@ public class ChartZoomPanTest
         AssertThat(chart.ZoomDomain(Channel.X, 0.5, 0.0)).IsTrue();
 
         var (zoomMin, zoomMax) = Window(chart, Channel.X);
-        Approx(zoomMin, min);
-        Approx(zoomMax, min + width * 0.5);
+        ApproxRelative(zoomMin, min);
+        ApproxRelative(zoomMax, min + width * 0.5);
     }
 
     [TestCase]
@@ -87,21 +84,21 @@ public class ChartZoomPanTest
         // zoom any more, so the zoom layer stays empty and ResetZoom has nothing to undo.
         AssertThat(chart.ZoomDomain(Channel.X, 4.0, 0.5)).IsTrue();
         var (wideMin, wideMax) = Window(chart, Channel.X);
-        Approx(wideMin, min);
-        Approx(wideMax, max);
+        ApproxRelative(wideMin, min);
+        ApproxRelative(wideMax, max);
 
         // Panning far to the right parks the window against the upper bound instead of losing the data.
         chart.ZoomDomain(Channel.X, 0.25, 0.5);
         AssertThat(chart.PanDomain(Channel.X, 100.0)).IsTrue();
         var (panMin, panMax) = Window(chart, Channel.X);
-        Approx(panMax, max);
-        Approx(panMax - panMin, (max - min) * 0.25);
+        ApproxRelative(panMax, max);
+        ApproxRelative(panMax - panMin, (max - min) * 0.25);
 
         // ... and far to the left against the lower bound.
         AssertThat(chart.PanDomain(Channel.X, -100.0)).IsTrue();
         var (backMin, backMax) = Window(chart, Channel.X);
-        Approx(backMin, min);
-        Approx(backMax - backMin, (max - min) * 0.25);
+        ApproxRelative(backMin, min);
+        ApproxRelative(backMax - backMin, (max - min) * 0.25);
     }
 
     [TestCase]
@@ -115,8 +112,8 @@ public class ChartZoomPanTest
 
         AssertThat(chart.PanDomain(Channel.Y, 0.5)).IsTrue();
         var (panMin, panMax) = Window(chart, Channel.Y);
-        Approx(panMin, zoomMin + (zoomMax - zoomMin) * 0.5);
-        Approx(panMax - panMin, zoomMax - zoomMin);
+        ApproxRelative(panMin, zoomMin + (zoomMax - zoomMin) * 0.5);
+        ApproxRelative(panMax - panMin, zoomMax - zoomMin);
         AssertThat(panMax <= max).IsTrue();
     }
 
@@ -128,18 +125,18 @@ public class ChartZoomPanTest
         chart.Render();
 
         var pinned = Window(chart, Channel.Y);
-        Approx(pinned.Min, 0);
-        Approx(pinned.Max, 4);
+        ApproxRelative(pinned.Min, 0);
+        ApproxRelative(pinned.Max, 4);
 
         AssertThat(chart.ZoomDomain(Channel.Y, 0.5, 0.5)).IsTrue();
         var zoomed = Window(chart, Channel.Y);
-        Approx(zoomed.Max - zoomed.Min, 2);
+        ApproxRelative(zoomed.Max - zoomed.Min, 2);
 
         chart.ResetZoom();
 
         var after = Window(chart, Channel.Y);
-        Approx(after.Min, 0);
-        Approx(after.Max, 4);
+        ApproxRelative(after.Min, 0);
+        ApproxRelative(after.Max, 4);
     }
 
     [TestCase]
@@ -197,19 +194,19 @@ public class ChartZoomPanTest
         AssertThat(chart.ZoomDomain(Channel.X, 0.5, 0.5)).IsTrue();
         chart.Render();     // this fit is what applies the window to the scale
         var (zoomMin, zoomMax) = Window(chart, Channel.X);
-        Approx(zoomMax - zoomMin, dataWidth * 0.5);
+        ApproxRelative(zoomMax - zoomMin, dataWidth * 0.5);
 
         chart.Render();     // a rebuild used to adopt the window as the base domain
         var (afterMin, afterMax) = Window(chart, Channel.X);
-        Approx(afterMin, zoomMin);
-        Approx(afterMax, zoomMax);
+        ApproxRelative(afterMin, zoomMin);
+        ApproxRelative(afterMax, zoomMax);
 
         // Zooming out widens the window back to the data instead of stopping at the window it was on.
         AssertThat(chart.ZoomDomain(Channel.X, 4.0, 0.5)).IsTrue();
         chart.Render();
         var (wideMin, wideMax) = Window(chart, Channel.X);
-        Approx(wideMin, dataMin);
-        Approx(wideMax, dataMax);
+        ApproxRelative(wideMin, dataMin);
+        ApproxRelative(wideMax, dataMax);
     }
 
     /// <summary>Zooming in stops at the smallest window instead of collapsing towards a point.</summary>
@@ -231,7 +228,7 @@ public class ChartZoomPanTest
         AssertThat(width).IsGreater(0.0);
         // The floor has to be reachable and visible: a twentieth of the data (see MinZoomWidthFraction), not
         // the sub-pixel window that made a deep zoom look like it had no end at all.
-        Approx(width, dataWidth / 20.0);
+        ApproxRelative(width, dataWidth / 20.0);
     }
 
     /// <summary>The plot rectangle is the chart's, not the gesture's: zooming must not move it.</summary>

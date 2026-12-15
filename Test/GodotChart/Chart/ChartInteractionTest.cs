@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart.Marks;
 using GodotNodeExtension.Component.GodotSkia;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for the interaction layer of <see cref="Chart"/> (Chart.Interaction.cs) and the shared
@@ -67,8 +68,6 @@ public class ChartInteractionTest
         return chart;
     }
 
-    private static void Approx(float actual, float expected, float tolerance = 1e-3f)
-        => AssertThat(MathF.Abs(actual - expected) <= tolerance).IsTrue();
 
     /// <summary>
     /// Legend geometry of the chart's last frame, read the way a custom legend renderer reads it
@@ -183,13 +182,13 @@ public class ChartInteractionTest
         AssertThat(events[0].Row).IsEqual(row);
         AssertThat(events[0].SeriesKey).IsEqual("S1");
         AssertThat(events[0].MarkType).IsEqual("PointMark");
-        Approx(events[0].ScreenPosition.X, 5f);
-        Approx(events[0].ScreenPosition.Y, 7f);
+        Approx(events[0].ScreenPosition.X, 5f, 1e-3f);
+        Approx(events[0].ScreenPosition.Y, 7f, 1e-3f);
 
         AssertThat(events[1].PreviousRowIndex).IsEqual(0);
         AssertThat(events[1].RowIndex).IsEqual(-1);
         AssertThat(events[1].Row is null).IsTrue();
-        Approx(events[1].ScreenPosition.X, 0f);
+        Approx(events[1].ScreenPosition.X, 0f, 1e-3f);
     }
 
     [TestCase]
@@ -344,7 +343,7 @@ public class ChartInteractionTest
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.MarkType).IsEqual("XAxis");
         AssertThat(hit.Label).IsEqual("Time\n(s)\nelapsed");
-        Approx(hit.ScreenY, plot.Y + plot.Height + chart.PaddingBottom * 0.5f);
+        Approx(hit.ScreenY, plot.Y + plot.Height + chart.PaddingBottom * 0.5f, 1e-3f);
     }
 
     [TestCase]
@@ -361,7 +360,7 @@ public class ChartInteractionTest
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.MarkType).IsEqual("YAxis");
         AssertThat(hit.Label).IsEqual("Revenue");
-        Approx(hit.ScreenX, plot.X - chart.PaddingLeft * 0.5f);
+        Approx(hit.ScreenX, plot.X - chart.PaddingLeft * 0.5f, 1e-3f);
     }
 
     // ── Mark hit tests ──────────────────────────────────────────────────────
@@ -666,25 +665,12 @@ public class ChartInteractionTest
             animation: new AnimationContext { EntryProgress = 0.5f });
         canvas.ThrowOnFill = true;
 
-        AssertThat(ThrowsFillFailure(() => mark.Render(ctx))).IsTrue();
+        AssertThat(Asserts.Throws<InvalidOperationException>(() => mark.Render(ctx))).IsNotNull();
 
         canvas.ThrowOnFill = false;
         // The save/clip pair must not stay on the stack: it used to clip every later frame.
         AssertThat(canvas.SaveCount > 0).IsTrue();
         AssertThat(canvas.SaveRestoreBalanced).IsTrue();
-    }
-
-    private static bool ThrowsFillFailure(Action action)
-    {
-        try
-        {
-            action();
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return true;
-        }
     }
 
     [TestCase]

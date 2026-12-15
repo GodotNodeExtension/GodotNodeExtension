@@ -306,6 +306,14 @@ public class TooltipRenderer
     /// <summary>Whether the tooltip is currently visible (opacity > 0).</summary>
     public bool IsVisible => _opacity > 0.01f;
 
+    /// <summary>
+    /// Whether this frame still has something to animate toward (a fade step or a position step). A host
+    /// that only repaints when <see cref="IsVisible"/> changes would freeze the fade, and one that repaints
+    /// whenever the tooltip is visible would keep the surface changing after it has settled.
+    /// </summary>
+    public bool IsAnimating => MathF.Abs(_opacity - _targetOpacity) > 0.001f
+                               || _currentPos.DistanceTo(_targetPos) > 0.05f;
+
     /// <summary>Tooltip rendering options.</summary>
     public TooltipOptions Options { get; } = new();
 
@@ -316,17 +324,20 @@ public class TooltipRenderer
     public ChartTheme? Theme { get; set; }
 
     /// <summary>
-    /// Update tooltip state each frame.
+    /// Update tooltip state each frame. A null or non-hit result fades the tooltip out while keeping the
+    /// last hit's content, so every fade-out frame still paints the tooltip that was on screen.
     /// </summary>
     public void Update(float delta, HitResult? hit)
     {
         // Clamp delta to avoid jumps after window minimize/restore
         delta = MathF.Min(delta, 0.1f);
 
-        _currentHit = hit;
         if (hit is { Hit: true })
         {
+            bool firstShow = _currentHit is not { Hit: true };
+            _currentHit = hit;
             _targetPos = new Vector2(hit.ScreenX, hit.ScreenY);
+            if (firstShow) _currentPos = _targetPos;   // appear where the element is, not fly in from the old one
             _targetOpacity = 1f;
         }
         else
@@ -339,6 +350,10 @@ public class TooltipRenderer
 
         // Fade in/out
         _opacity = Mathf.MoveToward(_opacity, _targetOpacity, FadeSpeed * delta);
+
+        // Once the bubble is gone there is nothing to keep drawing: drop the retained content so a stale
+        // hit result and its row do not stay referenced until the next hover.
+        if (_targetOpacity <= 0f && _opacity <= 0.01f) _currentHit = null;
     }
 
     /// <summary>

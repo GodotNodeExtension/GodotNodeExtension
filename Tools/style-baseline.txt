@@ -1,0 +1,5 @@
+# Accepted code-style findings (Tools/check_style.py --baseline).
+# One finding per line: Rule<TAB>path<TAB>message - no line numbers, which move with edits above.
+# Recorded with --severity WARNING; regenerate with --write-baseline after paying some down.
+
+CollectionNeverUpdated.Global	Component/Typography/Core/Model/BlockLayout.cs	Content of collection 'MarkerElements' is never updated

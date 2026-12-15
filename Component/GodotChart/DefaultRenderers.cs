@@ -1,4 +1,5 @@
 using System;
+
 using System.Collections.Generic;
 using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
@@ -12,6 +13,12 @@ namespace GodotNodeExtension.Component.GodotChart;
 /// </summary>
 public static class DefaultRenderers
 {
+    /// <summary>
+    /// How many stops a ramp legend's bar is painted with: enough for the gradient to read as the scale it stands
+    /// for, and few enough that the stops are one paint.
+    /// </summary>
+    private const int RampSteps = 12;
+
     private static float AxisTitleMargin(RenderContext ctx) => ctx.Theme.AxisTitleMargin;
 
     /// <summary>
@@ -213,7 +220,8 @@ public static class DefaultRenderers
     /// An empty result means the axis cannot be labelled and is skipped.
     /// </summary>
     /// <param name="scale">Scale to label; null yields no ticks.</param>
-    /// <param name="maxTicks">Upper bound on the returned tick count.</param>
+    /// <param name="maxTicks">Upper bound on the returned tick count for an automatically generated tick set;
+    /// an explicit tick list is returned in full.</param>
     /// <param name="fallbackTickCount">Divisions to use when the scale has no nice step (and the
     /// division count of a time axis).</param>
     /// <param name="minTicks">Fewest ticks the automatic step may end up with (the ladder is refined until
@@ -233,11 +241,11 @@ public static class DefaultRenderers
         if (explicitTicks is { Length: > 0 })
         {
             // A caller who knows the ticks wins: values outside the visible window are dropped rather than
-            // pinned to the edge, and everything else is left alone.
+            // pinned to the edge, and everything else is left alone. maxTicks budgets an automatically
+            // generated tick set, not the list the caller explicitly handed in.
             foreach (double value in explicitTicks)
             {
-                if (scale is LinearScale linearAxis && (value < linearAxis.Min || value > linearAxis.Max)) continue;
-                if (ticks.Count >= maxTicks) break;
+                if (!IsInVisibleWindow(scale, value)) continue;
                 ticks.Add((scale.Map(value), scale.Format(value)));
             }
             return ticks;
@@ -438,12 +446,7 @@ public static class DefaultRenderers
     /// </summary>
     private static List<(double Norm, string Text)> BuildTicks(RenderContext ctx, Channel channel)
     {
-        var config = channel switch
-        {
-            Channel.X => ctx.XAxisConfig,
-            Channel.Y => ctx.YAxisConfig,
-            _ => ctx.Y2AxisConfig,
-        };
+        var config = ChannelRoles.AxisConfigOf(channel, ctx.XAxisConfig, ctx.YAxisConfig, ctx.Y2AxisConfig);
 
         float length = channel == Channel.X ? ctx.Plot.Width : ctx.Plot.Height;
         var theme = ctx.Theme;
@@ -474,13 +477,48 @@ public static class DefaultRenderers
         // When the ladder is finer than the budget, pick a coarser one instead of thinning this one: dropping
         // entries from an even ladder leaves one pair adjacent and one gap, which reads as a missing label
         // (10/20/40/50 with 30 gone). A coarser step covers the domain evenly with every end in place.
-        if (ticks.Count > maxTicks && ticks.Count >= 2 && ctx.Scales.TryGet(channel) is LinearScale axis)
+        // An explicit tick list or a forced step is the caller's own answer and is never replaced by the ladder.
+        bool callerChoseTicks = config?.Ticks is { Length: > 0 } || config?.TickStep is not null;
+        if (!callerChoseTicks && ticks.Count > maxTicks && ticks.Count >= 2
+            && ctx.Scales.TryGet(channel) is LinearScale axis)
         {
             var coarser = LadderTicks(axis, maxTicks, config);
             if (coarser.Count >= 2) return coarser;
         }
 
         return ticks;
+    }
+
+    /// <summary>
+    /// Whether an explicit tick value lies inside the scale's visible window. Linear, log and time scales all
+    /// have a window to filter against; a scale with no numeric window (an ordinal, colour or shape scale) keeps
+    /// every value the caller listed.
+    /// </summary>
+    /// <param name="scale">Scale the tick value is mapped through.</param>
+    /// <param name="value">Explicit tick value.</param>
+    /// <returns>True when the value is inside the scale's visible range.</returns>
+    private static bool IsInVisibleWindow(IScale scale, double value)
+    {
+        switch (scale)
+        {
+            case LinearScale linear:
+                return value >= linear.Min && value <= linear.Max;
+            case LogScale log:
+                return value >= log.Min && value <= log.Max;
+            case TimeScale time:
+                if (!double.IsFinite(value)) return false;
+                try
+                {
+                    var date = DateTimeOffset.FromUnixTimeMilliseconds((long)value).DateTime;
+                    return date >= time.Min && date <= time.Max;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return false;
+                }
+            default:
+                return true;
+        }
     }
 
     /// <summary>
@@ -686,11 +724,18 @@ public static class DefaultRenderers
     /// <summary>Draw the legend (swatch + label items).</summary>
     public static void DrawLegend(RenderContext ctx)
     {
-        var colorScale = ctx.ColorScale;
-        if (colorScale == null || colorScale.Domain.Count == 0) return;
 
         var cfg = ctx.LegendConfig;
         if (cfg is not { Position: not LegendPosition.None }) return;
+
+        if (ctx.ColorRamp is { } ramp)
+        {
+            DrawRampLegend(ctx, ramp, cfg);
+            return;
+        }
+
+        var colorScale = ctx.ColorScale;
+        if (colorScale == null || colorScale.Domain.Count == 0) return;
 
         var layout = ctx.LegendLayout ?? LegendLayoutHelper.Compute(ctx.Plot, cfg, colorScale, ctx.OffsetX, ctx.Canvas, ctx.Theme);
         if (layout == null) return;
@@ -729,6 +774,144 @@ public static class DefaultRenderers
                                 item.Y + swatchSize * ctx.Theme.LegendTextBaselineRatio, font, paint);
         }
     }
+
+    /// <summary>
+    /// A field's legend: the ramp itself, drawn as a bar with its two ends labelled. A continuous scale has no
+    /// keys to list - what it can say is which colour stands for the low end of the range and which for the high
+    /// one - so the key to a colour field is the ramp.
+    /// </summary>
+    private static void DrawRampLegend(RenderContext ctx, IContinuousColorScale ramp, LegendConfig cfg)
+    {
+        // The bar's rectangle comes from the layout, like every item of a categorical legend: the layout is what
+        // sits outside the axis labels, so computing the position here would draw over them.
+        if (ctx.LegendLayout?.RampBar is not { } barRect)
+        {
+            // A custom layout that does not place a bar (a host that kept its own legend): nothing to draw here.
+            return;
+        }
+
+        float gap = MathF.Max(2f, ctx.Theme.LegendBottomGap * 0.5f);
+
+        // A classed scale is the same bar read in steps: one flat cell per class, the boundaries named where the
+        // cells meet - the key a temperature or rainfall map is read with.
+        if (ramp is IClassedColorScale classes)
+        {
+            DrawClassedBar(ctx, classes, cfg, barRect, gap);
+            return;
+        }
+
+        float thickness = MathF.Max(6f, cfg.SwatchSize * 0.7f);
+        bool horizontal = cfg.Position is LegendPosition.Top or LegendPosition.Bottom;
+        float barX = barRect.Position.X;
+        float barY = barRect.Position.Y;
+        float barWidth = barRect.Size.X;
+        float barHeight = barRect.Size.Y;
+
+        // The ramp is sampled from the scale rather than taken from a stored gradient: the scale is what colours
+        // the marks, so the key and the picture cannot drift apart, whatever scale a page installed.
+        var stops = new GradientStop[RampSteps + 1];
+        for (int i = 0; i <= RampSteps; i++)
+        {
+            double t = i / (double)RampSteps;
+            stops[i] = new GradientStop((float)t, ramp.MapColor(ramp.Min + (t * (ramp.Max - ramp.Min))));
+        }
+
+        using var barPaint = ctx.Canvas.CreatePaint();
+        barPaint.SetLinearGradient(barX, barY,
+                                   horizontal ? barX + barWidth : barX,
+                                   horizontal ? barY : barY + barHeight, stops);
+        using var bar = ctx.Canvas.CreatePath().Rect(barX, barY, barWidth, barHeight);
+        ctx.Canvas.Fill(bar, barPaint);
+
+        // The two ends, named. A vertical legend puts the high end at the top, where the value grows upwards.
+        string low = FormatRampValue(ramp.Min);
+        string high = FormatRampValue(ramp.Max);
+        var font = ThemedFont(ctx, TextAlign.Left);
+        using var textPaint = ctx.Canvas.CreatePaint();
+        textPaint.SetColor(ctx.AxisColor).SetAntiAlias(true);
+        if (horizontal)
+        {
+            float baseline = barY + ((thickness + font.Size) / 2f);
+            ctx.Canvas.DrawText(low, barX - ctx.Canvas.MeasureText(low, font).Width - gap, baseline, font, textPaint);
+            ctx.Canvas.DrawText(high, barX + barWidth + gap, baseline, font, textPaint);
+        }
+        else
+        {
+            // A side legend stacks its labels over and under the bar: centred on it, and no wider than the
+            // strip the layout reserved for them.
+            float highX = barX + (thickness / 2f) - (ctx.Canvas.MeasureText(high, font).Width / 2f);
+            float lowX = barX + (thickness / 2f) - (ctx.Canvas.MeasureText(low, font).Width / 2f);
+            ctx.Canvas.DrawText(high, highX, barY - gap, font, textPaint);
+            ctx.Canvas.DrawText(low, lowX, barY + barHeight + font.Size + gap, font, textPaint);
+        }
+    }
+
+    /// <summary>
+    /// A classed scale's bar: one flat cell per class - equal widths, neighbours sharing their edges - with the
+    /// boundaries named at the joins. The cells are the colours the picture itself is painted with, so the key says
+    /// which values each colour stands between, instead of showing a sample of a ramp nobody paints.
+    /// </summary>
+    /// <param name="ctx">Frame context the bar is drawn in.</param>
+    /// <param name="classes">The classed scale whose cells and boundaries are drawn.</param>
+    /// <param name="cfg">Legend configuration (its position says which side of the plot the labels go).</param>
+    /// <param name="bar">Rectangle the layout reserved for the bar.</param>
+    /// <param name="gap">Gap between the bar and the text, as the layout and the ramp legend use it.</param>
+    private static void DrawClassedBar(RenderContext ctx, IClassedColorScale classes, LegendConfig cfg,
+                                       Rect2 bar, float gap)
+    {
+        int count = classes.Colours.Count;
+        bool horizontal = cfg.Position is LegendPosition.Top or LegendPosition.Bottom;
+        var font = ThemedFont(ctx, TextAlign.Left);
+
+        // The bar is measured from its low end: the left for a horizontal legend, the bottom for a vertical one
+        // (the value grows upwards there, as the ramp's own legend has it). Every edge comes from this one
+        // expression, so neighbouring cells meet exactly - with the anti-aliasing off they tile the bar with
+        // neither a seam nor a double-painted line between two classes.
+        float Edge(int index) => horizontal
+            ? bar.Position.X + (bar.Size.X * index / count)
+            : bar.Position.Y + bar.Size.Y - (bar.Size.Y * index / count);
+
+        using var paint = ctx.Canvas.CreatePaint();
+        using var cell = ctx.Canvas.CreatePath();
+        for (int i = 0; i < count; i++)
+        {
+            cell.Reset();
+            if (horizontal)
+                cell.Rect(Edge(i), bar.Position.Y, Edge(i + 1) - Edge(i), bar.Size.Y);
+            else
+                cell.Rect(bar.Position.X, Edge(i + 1), bar.Size.X, Edge(i) - Edge(i + 1));
+            paint.SetColor(classes.Colours[i]).SetAntiAlias(false);
+            ctx.Canvas.Fill(cell, paint);
+        }
+
+        using var textPaint = ctx.Canvas.CreatePaint();
+        textPaint.SetColor(ctx.AxisColor).SetAntiAlias(true);
+        for (int i = 0; i < classes.Breaks.Count; i++)
+        {
+            // The join between the class below the boundary and the class above it, named on the side of the bar
+            // that faces away from the plot: that row (or column) is what the layout reserved.
+            string label = FormatRampValue(classes.Breaks[i]);
+            float width = ctx.Canvas.MeasureText(label, font).Width;
+            if (horizontal)
+            {
+                float x = Edge(i + 1) - (width / 2f);
+                float y = cfg.Position == LegendPosition.Bottom
+                    ? bar.Position.Y + bar.Size.Y + gap + font.Size
+                    : bar.Position.Y - gap;
+                ctx.Canvas.DrawText(label, x, y, font, textPaint);
+                continue;
+            }
+
+            float baseline = Edge(i + 1) + (font.Size * 0.35f);
+            float left = cfg.Position == LegendPosition.Left
+                ? bar.Position.X - gap - width
+                : bar.Position.X + bar.Size.X + gap;
+            ctx.Canvas.DrawText(label, left, baseline, font, textPaint);
+        }
+    }
+
+    /// <summary>A ramp label: short and invariant, without a unit - the axis titles carry those.</summary>
+    private static string FormatRampValue(double value) => LegendLayoutHelper.RampLabel(value);
 
     /// <summary>
     /// Symbol the legend should show for a series key, or null when the Shape channel does not cover it

@@ -156,12 +156,15 @@ def run_inspect(jb: str, solution: pathlib.Path, report: pathlib.Path, includes:
 
     command.append("--build" if build else "--no-build")
 
-    print(f"==> {' '.join(command)}")
+    # stdout is the machine-readable channel for --format github; progress and jb's own diagnostics
+    # belong on stderr so a redirected `>> "$GITHUB_OUTPUT"` only ever receives key=value lines.
+    print(f"==> {' '.join(command)}", file=sys.stderr)
 
     started = time.monotonic()
 
     try:
-        result = subprocess.run(command, timeout=timeout, check=False)
+        result = subprocess.run(command, timeout=timeout, check=False,
+                                stdout=sys.stderr, stderr=sys.stderr)
     except subprocess.TimeoutExpired as expired:
         raise ToolError(f"jb did not finish within {expired.timeout:.0f}s") from expired
     except OSError as error:
@@ -175,7 +178,8 @@ def run_inspect(jb: str, solution: pathlib.Path, report: pathlib.Path, includes:
     if not report.is_file():
         raise ToolError(f"jb wrote no report to {report}")
 
-    print(f"    inspection finished in {elapsed:.0f}s, report {report.stat().st_size:,} B (SARIF)")
+    print(f"    inspection finished in {elapsed:.0f}s, report {report.stat().st_size:,} B (SARIF)",
+          file=sys.stderr)
 
     return command
 

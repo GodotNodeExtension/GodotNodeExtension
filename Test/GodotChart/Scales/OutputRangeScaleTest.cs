@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// <see cref="OutputRangeScale"/>: the decorator that remaps another scale's normalized output onto a
@@ -15,8 +16,6 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class OutputRangeScaleTest
 {
-    private static void Approx(double actual, double expected, double tolerance = 1e-9)
-        => AssertThat(Math.Abs(actual - expected) <= tolerance).IsTrue();
 
     private static LinearScale Fitted(params double[] values)
     {
@@ -96,12 +95,7 @@ public class OutputRangeScaleTest
     [TestCase]
     public void AMissingInnerScaleIsRejected()
     {
-        AssertThat(CaptureException(() => _ = new OutputRangeScale(null!, 0, 1)) is ArgumentNullException).IsTrue();
+        AssertThat(Throws<Exception>(() => _ = new OutputRangeScale(null!, 0, 1)) is ArgumentNullException).IsTrue();
     }
 
-    private static Exception? CaptureException(Action action)
-    {
-        try { action(); return null; }
-        catch (Exception ex) { return ex; }
-    }
 }

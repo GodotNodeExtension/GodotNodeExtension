@@ -255,11 +255,14 @@ chart.Render();
 **什么时候不会启用。** 只有当画布后端能读回自己的表面（`CanvasCapabilities.SupportsSurfaceCapture`）**并且**图上每个
 mark 都把交互态画在覆盖层（`Mark.InteractionStateInOverlay`）时，图层才会被保留。内置 mark 里回答 true 的是 `LineMark`、
 `PointMark`、`IntervalMark`（含堆叠）、`BoxMark`、`CandlestickMark`、`HeatmapMark`、`LollipopMark`、`MilestoneMark`、
-`TimelineMark`、`WaffleMark`、`FunnelMark`、`GaugeMark`、`TreemapMark` 与 `SectionMark`（注解 mark，没有自己的交互态，覆盖层保持为空）。有七个 mark 是**刻意**回答 false 的 ——
-`RangeAreaMark`、`ViolinMark`、`PieMark`、`RadarMark`、`SankeyMark`、`ChordMark`、`SunburstMark` —— 原因是它们的 hover
+`TimelineMark`、`WaffleMark`、`FunnelMark`、`GaugeMark`、`TreemapMark` 与 `SectionMark`（注解 mark，没有自己的交互态，覆盖层保持为空）。回答 false 的内置 mark 有
+`RangeAreaMark`、`ViolinMark`、`PieMark`、`RadarMark`、`SankeyMark`、`ChordMark`、`SunburstMark`，以及**所有地理
+mark**：`GeoAreaMark`、`GeoBubbleMark`、`GeoContourMark`、`GeoFieldFillMark`、`GeoFlowMark`、`GeoHexbinMark`
+与 `GeoPathMark` 显式回答 false，而 `GeoDotDensityMark`、`GeoGraphMark`、`GeoFieldBandMark` 和
+`GeoHeatmapMark`（经由 `GeoFieldFillMark`）继承基类默认值。前七个回答 false 的原因是它们的 hover
 视觉就是元素自身**半透明**的填充（在覆盖层重画会合成两次、越描越深）、或者高亮要搬动缓存图里已经有的标签（`PieMark`）、
-或者几何本身要重走整表（`RadarMark`、`SunburstMark`）；这些原因都写在各自声明的注释里。图上只要有这类 mark，就退回单遍
-渲染并只提示一次原因。自定义 mark 只要把
+或者几何本身要重走整表（`RadarMark`、`SunburstMark`）；地理 mark 则把 hover 视觉画在数据层里。图上只要有这类 mark ——
+包括任何含地理 mark 的图表 —— 就退回单遍渲染并只提示一次原因。自定义 mark 只要把
 hover/选中的画法写进 `RenderOverlay` 并回答 true 就加入了这一侧 —— `MarkContext.StateInOverlay` 用来区分两半，所以
 一个 mark 完全可以在图表没开缓存时继续在 `Render` 里画交互态，这也正是"从不开这个开关的图表与它一贯的样子完全一致"的
 原因。
@@ -601,6 +604,30 @@ BinTransform 输出字段：
 
 当 `BinCount` 和 `BinWidth` 均未指定时，使用 Sturges 规则自动计算。
 
+### GroupAggregateTransform — 分组聚合变换
+
+把一张表压成「每组一行」，这正是「每个区域的平均值」「每个分类一根柱子」要的：
+
+```csharp compile
+chart.Data(monthlySales);   // 用本节示例里的那张表
+chart.Transform(new GroupAggregateTransform
+{
+    GroupField = "region",                 // 每个不同取值一组，按取值第一次出现的顺序
+    Aggregates =
+    [
+        new GroupAggregate(GroupAggregateKind.Sum),        // 写入 Sum_value
+        new GroupAggregate(GroupAggregateKind.Mean, "value", OutputField: "average"),
+        new GroupAggregate(GroupAggregateKind.Count),      // 写入 Count_value：该组有多少行
+    ],
+});
+chart.Mark(new IntervalMark());
+chart.Encode(Channel.X, "region").Encode(Channel.Y, "Sum_value");
+```
+
+每组**第一行**是留下的那一行，所以它的标签与坐标会跟着算出来的字段一起走；`Count` 数的是全部行，其余聚合只读能读到的数字、
+跳过其余的 —— 值缺失或不是数字的行只是不参与平均，而一组里一个可读值都没有时字段就留空（mark 会读成「无数据」）。`Min`、
+`Max`、`First` 与 `Sum`/`Mean` 同理；只想要去重的键时把 `Aggregates` 留空即可。
+
 ### 自定义变换
 
 实现 `IDataTransform` 接口创建自定义变换：
@@ -627,7 +654,8 @@ public class MovingAverageTransform : IDataTransform
 chart.Transform(new BinTransform { Field = "value", BinCount = 4 });
 ```
 
-变换可以链式组合，按添加顺序依次执行。
+变换可以链式组合，按添加顺序依次执行。在图表已经渲染后追加变换，会在下一帧重新拟合自动比例尺；
+用 `Scale` 或 `ScaleDomain` 显式配置的比例尺/域保持不变。
 
 ---
 
@@ -710,16 +738,20 @@ new Chart(canvas)
 | IntervalMark + LineMark | IntervalMark + PieMark |
 | LineMark + PointMark | LineMark + RadarMark |
 | 任意多个笛卡尔 Mark | 笛卡尔 + 极坐标 |
+| Geographic + Geographic | Geographic + 笛卡尔 |
 
 不兼容的 Mark 会在渲染时自动跳过并输出警告。
 **首个添加的 Mark** 决定了整张图表的坐标系：后续坐标系不同的 Mark 会被跳过，因此请先添加主要 Mark。
+
+声明 `MarkCoordinate.Geographic` 的 mark 通过坐标参照系放置数据（见[地理坐标](api-reference.cn.md#地理坐标)），
+而不是通过标度，因此当一张图表的 mark 全是地理坐标时，它不画网格、不画轴、不画十字线，也不为轴标签留出空间。
 
 ---
 
 ## 系列信息查询
 
 ```csharp compile
-// Get all series with their colors
+// Categorical series with their colours (continuous scales return an empty list)
 IReadOnlyList<(string Key, Color Color)> series = chart.GetSeriesInfo();
 
 // Get current render data snapshot
@@ -784,7 +816,44 @@ using (canvas.SaveScope())
     canvas.DrawRect(0, 0, 50, 50, paint);
 }
 // transforms auto-restored
+
+// 裁剪同样是「已保存的状态」，随作用域结束而消失。ClipRect 取矩形，ClipPath 取任意形状（含洞）——
+// 场被限制在陆地内就是靠裁剪到地图自身的轮廓，这让它的边缘在任何缩放下都是矢量边。
+using (canvas.SaveScope())
+{
+    using var clip = canvas.CreatePath().Circle(100, 100, 60);
+    canvas.ClipPath(clip);
+    canvas.DrawRect(0, 0, 200, 200, paint);
+}
 ```
+
+---
+
+### 着色器渲染的场
+
+场的 mark 默认在 CPU 上逐像素读场；把一个 `GodotFieldRasterizer` 交给它，这个节点就用随组件发布的着色器把场渲染成纹理
+（色带与放大都由 GPU 做），mark 再像画普通图片一样把这张纹理画出来 —— 逐像素的活就此离开 CPU。
+
+```csharp compile
+var ramp = new Gradient();
+ramp.SetColor(0, Colors.Blue);
+ramp.SetColor(1, Colors.Red);
+
+var rasteriser = new GodotFieldRasterizer { Ramp = ramp, Resolution = 256 };
+IScalarField field = null!;                 // 模式数据用 RasterField，站点数据用 ScatterField
+rasteriser.SetField(field);
+
+var fill = new GeoFieldFillMark { Field = field, Rasterizer = rasteriser };
+chart.Mark(fill);
+```
+
+观感由这条渐变决定：`Linear` 画连续色带，`Constant` 画印刷气象图那种**分级色块** —— 后者若在 CPU 上做，只能把色块边界
+当多边形逐条追出来。把同一批数值的 `GeoContourMark` 叠在这种色块上，一个分类边界和一条画出来的等值线就是同一条线。
+
+场的图是**交给节点之后隔一个 tick** 才读回来的，而图表只在「有事让它失效」时才重渲染 —— 不是 mark 改了主意就重画。所以当页面是在
+图表建好之后才接上 rasterizer 时，看到 `IsAvailable` 变 true 就要把该段再画一次，否则它停在第一帧的那张图上。`Resolution` 是场自身的细节（纹理由 GPU 放大，不必等于它被画出来的尺寸）；本来就是网格的场（`RasterField`）改成按
+**它自己的**分辨率上传，一个采样一个 texel，于是滤波器在它们之间读出来的值与场自身的双线性读数一致。场没有值的采样点
+输出为透明，所以洞下面的地图仍然可见。不能跑着色器的设备会让 `IsAvailable` 为 false，mark 就退回自己光栅化。
 
 ---
 

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for <see cref="DataRow"/> (ChartCore.cs): a bag of named fields that distinguishes a
@@ -16,26 +17,17 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class DataRowTest
 {
-    /// <summary>Approximate comparison for computed floating point values.</summary>
-    private static void Approx(double actual, double expected, double tolerance = 1e-6)
-        => AssertThat(Math.Abs(actual - expected) <= tolerance).IsTrue();
 
-    /// <summary>Run <paramref name="action"/> and return the exception it threw (null when it did not throw).</summary>
-    private static Exception? CaptureException(Action action)
-    {
-        try { action(); return null; }
-        catch (Exception ex) { return ex; }
-    }
 
     [TestCase]
     public void DataRowGetThrowsKeyNotFoundForMissingFields()
     {
         var row = new DataRow().Set("v", 1.0);
 
-        AssertThat(CaptureException(() => row.Get<double>("ghost")) is KeyNotFoundException).IsTrue();
-        AssertThat(CaptureException(() => row.Get("ghost")) is KeyNotFoundException).IsTrue();
+        AssertThat(Throws<Exception>(() => row.Get<double>("ghost")) is KeyNotFoundException).IsTrue();
+        AssertThat(Throws<Exception>(() => row.Get("ghost")) is KeyNotFoundException).IsTrue();
         AssertThat(row.Has("ghost")).IsFalse();
-        Approx(row.Get<double>("v"), 1.0);
+        Approx(row.Get<double>("v"), 1.0, 1e-6);
     }
 
     [TestCase]
@@ -43,7 +35,7 @@ public class DataRowTest
     {
         var row = new DataRow().Set("v", "abc");
 
-        var ex = CaptureException(() => row.Get<double>("v"));
+        var ex = Throws<Exception>(() => row.Get<double>("v"));
 
         AssertThat(ex is InvalidCastException).IsTrue();
         AssertThat(ex!.Message.Contains('v')).IsTrue();
@@ -57,12 +49,12 @@ public class DataRowTest
 
         AssertThat(row.Has("v")).IsTrue();   // the field exists ...
         AssertThat(row.Get("v")).IsNull();
-        AssertThat(CaptureException(() => row.Get<double>("v")) is not KeyNotFoundException).IsTrue();
+        AssertThat(Throws<Exception>(() => row.Get<double>("v")) is not KeyNotFoundException).IsTrue();
         AssertThat(row.TryGet<double>("v", out _)).IsFalse();   // ... but cannot be read as a number
 
         // A present-but-null field cannot be converted to a value type, so the typed getter reports
         // InvalidCastException (and names the field in the message) instead of dereferencing null.
-        var ex = CaptureException(() => row.Get<double>("v"));
+        var ex = Throws<Exception>(() => row.Get<double>("v"));
         AssertThat(ex is InvalidCastException).IsTrue();
         AssertThat(ex!.Message.Contains('v')).IsTrue();
         AssertThat(ex.Message.Contains("Double")).IsTrue();
@@ -96,7 +88,7 @@ public class DataRowTest
     {
         var row = new DataRow().Set("v", "42");
 
-        Approx(row.Get<double>("v"), 42);
+        Approx(row.Get<double>("v"), 42, 1e-6);
         AssertThat(row.Get<int>("v")).IsEqual(42);
         AssertThat(row.Get<string>("v")).IsEqual("42");
     }
@@ -133,7 +125,7 @@ public class DataRowTest
 
         var ok = new DataRow().Set("n", 5.0);
         AssertThat(ok.TryGet<double>("n", out var value)).IsTrue();
-        Approx(value, 5);
+        Approx(value, 5, 1e-6);
         AssertThat(ok.TryGet<DateTime>("n", out _)).IsFalse();   // no coercion between unrelated types
     }
 }

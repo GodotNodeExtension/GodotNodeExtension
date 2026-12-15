@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using GodotNodeExtension.Component.GodotChart.Canvas;
+using GodotNodeExtension.Component.GodotChart.Geo;
 
 namespace GodotNodeExtension.Component.GodotChart;
 
@@ -18,6 +19,20 @@ public class MarkContext
 
     /// <summary>The computed plot area rectangle with coordinate mapping.</summary>
     public PlotArea      Plot              { get; internal set; }
+
+    /// <summary>
+    /// The projection of this frame's coordinate system. The value a Cartesian chart hands out is a
+    /// <see cref="PlanarMapper"/> over <see cref="Plot"/>; a mark that brings a coordinate system of
+    /// its own (a map viewport, a camera) reads it from here.
+    /// </summary>
+    public ICoordinateMapper Mapper        { get; internal set; } = null!;
+
+    /// <summary>
+    /// The chart's map viewport, or null when the chart has no geographic layer. A geographic mark reads it
+    /// here: it is what turns a coordinate of the frame into pixels of <see cref="Plot"/>, and its frame is
+    /// what the mark's own geometry is expressed in.
+    /// </summary>
+    public GeoViewport? GeoViewport        { get; internal set; }
 
     /// <summary>All resolved scales (X, Y, Color, etc.).</summary>
     public ScaleSet      Scales            { get; internal set; } = null!;
@@ -109,6 +124,8 @@ public class MarkContext
         {
             Canvas            = Canvas,
             Plot              = Plot,
+            Mapper            = Mapper,
+            GeoViewport       = GeoViewport,
             Scales            = Scales,
             Encodes           = Encodes,
             Data              = data,
@@ -440,6 +457,7 @@ public abstract class Mark
     public Mark Encode(Channel channel, string fieldName)
     {
         _localEncodes[channel] = new FieldEncode(fieldName);
+        _bindEncodes = null;
         return this;
     }
 
@@ -454,10 +472,13 @@ public abstract class Mark
     {
         ArgumentNullException.ThrowIfNull(constant);
         _localEncodes[channel] = new ConstantEncode(constant);
+        _bindEncodes = null;
         return this;
     }
 
-    // Cached merged encodes, rebuilt when the chart's encode set or the layout version changes.
+    // Cached merged encodes, rebuilt when the chart's encode set or the layout version changes, and
+    // invalidated directly by the Encode overloads because editing a mark-level binding does not bump
+    // the chart's layout version.
     private EncodeSet? _bindEncodes;
     private EncodeSet? _bindEncodesFrom;
     private int _bindEncodesVersion = -1;
@@ -485,8 +506,13 @@ public abstract class Mark
                 overlay ??= new EncodeSet();
                 overlay.Set(channel, encode);
 
+                // A geographic mark is exempt: it reads the position channels as *coordinates* it projects
+                // through the frame, never through the position scale, so a chart whose regions are bound to
+                // one field and whose bubble layer carries lon/lat in another is not two values sharing one
+                // scale - it is two layers that do not use the scale at all.
                 if (chartEncodes.Has(channel) && chartEncodes.FieldOf(channel) is { } chartField
                     && encode is FieldEncode localField && localField.FieldName != chartField
+                    && Coordinate != MarkCoordinate.Geographic
                     && _warnedScaleConflicts.Add(channel))
                 {
                     GD.PushWarning(
@@ -569,6 +595,46 @@ public abstract class Mark
     /// </summary>
     public virtual float? PreferredAspectRatio => null;
 
+    /// <summary>The channels <see cref="PlotExtentChannels"/> covers for a mark that spreads both ways.</summary>
+    private static readonly Channel[] BothPositionChannels = [Channel.X, Channel.Y];
+
+    /// <summary>
+    /// How far this mark's drawing reaches <b>out of</b> its data position, in pixels: a dot's radius, half a
+    /// symbol's width, 0 for a mark that stays inside its slot (a bar, a cell, a band).
+    /// <para>
+    /// The chart reads it while it fits its axes (see <c>Chart.ApplyMarkExtents</c>): an axis whose marks
+    /// reach 6px sideways grows both of its ends by that much, so the outermost symbol is not cut off by the
+    /// plot rectangle - which is what a dot at the smallest or largest value of the data used to be, centred
+    /// on the edge with its outline clipped away.
+    /// </para>
+    /// <para>
+    /// It is a <i>maximum</i>, not the size of any one element: a radius that follows a channel (a bubble)
+    /// declares the largest radius it can draw, because the fit runs before the rows are mapped and the
+    /// domain must be safe for whichever row ends up at the edge. A mark whose symbol can grow on hover
+    /// declares its resting size - the highlight is transient, the domain is not.
+    /// </para>
+    /// </summary>
+    protected virtual float PlotExtentPixels => 0f;
+
+    /// <summary>
+    /// The channels <see cref="PlotExtentPixels"/> reaches out along: both position channels by default,
+    /// because a symbol grows in every direction. A mark that only spreads sideways - a milestone marker on a
+    /// lane axis - declares X alone, so the lane axis is not widened for a height the marker never takes.
+    /// </summary>
+    protected virtual Channel[] PlotExtentChannels => BothPositionChannels;
+
+    /// <summary>
+    /// The extent this mark declares along one channel, for the chart's fitting pass: 0 when the mark draws
+    /// nothing along it. <see cref="PlotExtentPixels"/> is protected - the declaration belongs to the mark -
+    /// so this is the bridge the chart reads it through.
+    /// </summary>
+    /// <param name="channel">Channel an axis is being fitted for.</param>
+    internal float PlotExtentOn(Channel channel)
+    {
+        foreach (var covered in PlotExtentChannels)
+            if (covered == channel) return PlotExtentPixels;
+        return 0f;
+    }
 
     /// <summary>
     /// Override to contribute custom scale ranges.
@@ -726,17 +792,18 @@ public abstract class Mark
     }
 
     /// <summary>
-    /// Warn once when a normalized stack meets a category whose visible total is not positive: such a
+    /// Warn once when a normalized stack meets a category with no visible positive total: such a
     /// category has no share to draw, so its segments collapse to zero instead of being drawn with
-    /// their raw value against the fixed [0, 1] axis of normalize mode. A hidden series and a
-    /// negative-only category are the two usual causes.
+    /// their raw value against the fixed [0, 1] axis of normalize mode. Negative and zero values are
+    /// ignored by <see cref="StackMode.Normalize"/>; a hidden series and an all-negative category are
+    /// the two usual causes.
     /// </summary>
     protected void WarnNormalizeZeroTotal()
     {
         if (_warnedNormalizeZeroTotal) return;
         _warnedNormalizeZeroTotal = true;
         GD.PushWarning(
-            $"{GetType().Name}: StackMode.Normalize found a category whose visible total is not positive; "
+            $"{GetType().Name}: StackMode.Normalize found a category with no visible positive total; "
             + "its segments are drawn as zero.");
     }
 
@@ -1104,20 +1171,27 @@ public abstract class Mark
 
     // Instance-level GroupByChannel cache to avoid per-frame allocation
     private Dictionary<object, List<DataRow>>? _cachedGroups;
+    private LayoutCacheKey? _cachedGroupsKey;
     private int _cachedGroupsVersion = -1;
     private Channel _cachedGroupsChannel;
 
     /// <summary>
-    /// Cached version of <see cref="GroupByChannel"/>. Rebuilt when <c>DataVersion</c> or the
-    /// channel argument changes.
+    /// Cached version of <see cref="GroupByChannel"/>. Rebuilt when the layout cache key
+    /// (<c>Owner</c>, <c>LayoutVersion</c>, the <c>Data</c> list instance and the hidden series), the
+    /// data version, or the channel argument changes. The grouping itself reads <c>Encodes</c>, so a
+    /// colour re-encode after the first render must invalidate it; the chart's layout version key does
+    /// that, and the explicit data version keeps direct callers covered too.
     /// </summary>
     protected Dictionary<object, List<DataRow>> CachedGroupByChannel(
         MarkContext ctx, Channel ch)
     {
-        if (_cachedGroups == null || _cachedGroupsVersion != ctx.DataVersion
+        var key = CacheKey(ctx);
+        if (_cachedGroups == null || _cachedGroupsKey != key
+            || _cachedGroupsVersion != ctx.DataVersion
             || _cachedGroupsChannel != ch)
         {
             _cachedGroups = GroupByChannel(ctx, ch);
+            _cachedGroupsKey = key;
             _cachedGroupsVersion = ctx.DataVersion;
             _cachedGroupsChannel = ch;
         }
@@ -1406,7 +1480,11 @@ internal static class StackScaleHelper
 {
     /// <summary>
     /// Contribute the scale range a stacked chart needs: the value axis must cover the largest
-    /// per-category total, not the largest single value.
+    /// per-category total, not the largest single value. For non-empty data,
+    /// <see cref="StackMode.Normalize"/> installs the fixed [0, 1] axis: positive values are
+    /// normalised into it and negative or zero values are ignored (drawn as zero), while
+    /// <see cref="StackMode.Stack"/> accumulates negative values downwards and keeps the axis covering
+    /// both directions.
     /// </summary>
     /// <param name="stack">Stacking mode; <see cref="StackMode.None"/> returns without touching the scales.</param>
     /// <param name="scales">Scale set whose value scale is extended.</param>
@@ -1420,6 +1498,14 @@ internal static class StackScaleHelper
     {
         if (stack == StackMode.None || data.Count == 0) return;
 
+        // Normalize always maps to the fixed [0, 1] axis. Negative and zero values have no share in it
+        // (the marks treat them as zero), so the axis never expands below zero or above one.
+        if (stack == StackMode.Normalize)
+        {
+            scales.Set(valueChannel, new LinearScale(0, 1));
+            return;
+        }
+
         var totals = new Dictionary<string, double>();
         var negativeTotals = new Dictionary<string, double>();
         foreach (var row in data)
@@ -1429,12 +1515,6 @@ internal static class StackScaleHelper
             if (valueRaw is null || !ScaleConvert.TryToDouble(valueRaw, out double value)) continue;
             if (value < 0) negativeTotals[key] = negativeTotals.GetValueOrDefault(key, 0) + value;
             else totals[key] = totals.GetValueOrDefault(key, 0) + value;
-        }
-
-        if (stack == StackMode.Normalize)
-        {
-            scales.Set(valueChannel, new LinearScale(0, 1));
-            return;
         }
 
         // A negative value does not shrink the stack, it grows it downwards: the axis has to cover the
@@ -1537,10 +1617,16 @@ public enum StackMode
     /// <summary>No stacking, series overlap or group side-by-side.</summary>
     None,
 
-    /// <summary>Stack values: each series starts from the previous series top.</summary>
+    /// <summary>
+    /// Stack values: each series starts from the previous series top. Negative values still stack
+    /// downwards, separately from the positive stack, and the value axis covers both directions.
+    /// </summary>
     Stack,
 
-    /// <summary>Stack and normalize to 100% (each category sums to 1.0).</summary>
+    /// <summary>
+    /// Stack and normalize to 100%: the positive values of each category sum to 1.0 on the fixed
+    /// [0, 1] axis. Negative and zero values are ignored and drawn as zero.
+    /// </summary>
     Normalize,
 }
 

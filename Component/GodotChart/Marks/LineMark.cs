@@ -26,6 +26,26 @@ public class LineMark : Mark
     /// <summary>Opacity of the area fill [0, 1].</summary>
     public float AreaOpacity { get; set; } = 0.15f;
 
+    /// <summary>
+    /// No drawn width, and therefore no padding a mark can ask for: what a line paints into the plot rectangle
+    /// is a stroke along the data, and the marker it puts on a hovered (or selected) vertex - the only symbol
+    /// it has - exists for the duration of a hover.
+    /// <para>
+    /// A chart that draws its data points and wants them kept off the plot edge says so with a point mark of
+    /// its own (<c>PointMark</c>), which is where that width belongs: Render draws no point markers in the data
+    /// layer, so the dots of a "line with points" are a mark of their own. Declaring the hover ring here
+    /// instead would widen <i>every</i> line and area chart - a feature meant for scatter and bubble charts -
+    /// and would do it for a highlight that is not part of the picture. (The enlargement a hover adds to a point
+    /// mark is left out for the same reason; see <see cref="Mark.PlotExtentPixels"/>.)
+    /// </para>
+    /// <para>
+    /// Breathing space around a line is what the chart's own switch is for: <see cref="Chart.AutoScalePadding"/>
+    /// (or <see cref="AxisConfig.AutoScalePadding"/>) moves both ends of a fitted axis by
+    /// <c>max(2% of its span, 4px)</c>.
+    /// </para>
+    /// </summary>
+    protected override float PlotExtentPixels => 0f;
+
     // Cached row-to-index lookup to avoid per-frame allocation
     private Dictionary<DataRow, int>? _rowIndexMap;
     private int _rowIndexMapVersion = -1;
@@ -212,7 +232,9 @@ public class LineMark : Mark
     public float DecimatePointsPerPixel { get; set; } = 2f;
 
     /// <summary>
-    /// Stacking mode. Default is None.
+    /// Stacking mode. Default is None. <see cref="StackMode.Stack"/> keeps negative values stacking
+    /// downwards; <see cref="StackMode.Normalize"/> stays on the fixed [0, 1] axis, ignores negative
+    /// and zero values, and normalises the positive values of each category.
     /// <para>
     /// Settable, like <see cref="IntervalMark.Stack"/>: a host that configures the mark the chart built
     /// (<c>ChartView.ConfigureMark</c>) has to be able to turn stacking on, and a stacked area is only
@@ -623,6 +645,11 @@ public class LineMark : Mark
                 if (yResolved == null) continue;
                 float y = ToSingle(yResolved, "Y");
                 if (!float.IsFinite(y)) continue;
+                // Normalize keeps the fixed [0, 1] axis: only positive values take a share of the
+                // category total. Negative and zero values are drawn as zero in Normalize mode, so
+                // they must not shrink the total and make the positive bands exceed 1.0. Stack mode
+                // keeps its signed accumulation separately.
+                if (y <= 0) continue;
                 categoryTotals[xKey] = categoryTotals.GetValueOrDefault(xKey) + y;
             }
         }
@@ -665,18 +692,19 @@ public class LineMark : Mark
                 if (!double.IsFinite(yVal)) continue;
                 if (Stack == StackMode.Normalize)
                 {
-                    // A category whose visible total is zero (or negative) has no share to draw: keeping
-                    // the raw value here painted it against the fixed [0, 1] axis of normalize mode, so
-                    // the band ran far outside the plot.
+                    // Normalize ignores non-positive values: they have no share of the fixed [0, 1]
+                    // axis and are drawn as zero. A category with no visible positive total has no
+                    // share to draw at all, so its bands collapse to zero instead of being painted raw
+                    // against that axis.
                     float total = categoryTotals!.GetValueOrDefault(xKey, 0f);
-                    if (total > 0)
-                    {
-                        yVal /= total;
-                    }
-                    else
+                    if (total <= 0)
                     {
                         WarnNormalizeZeroTotal();
                         yVal = 0;
+                    }
+                    else
+                    {
+                        yVal = yVal > 0 ? yVal / total : 0;
                     }
                 }
                 xToY[xKey] = yVal;

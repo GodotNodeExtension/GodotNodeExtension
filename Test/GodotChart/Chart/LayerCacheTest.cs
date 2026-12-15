@@ -268,6 +268,72 @@ public class LayerCacheTest
         AssertThat(canvas.ImageDrawCount).IsGreater(0);
     }
 
+    /// <summary>
+    /// The colours, the renderer slots and <see cref="Chart.AutoScalePadding"/> are inputs of the data layer
+    /// too: with the cache on, changing any one of them has to rebuild the layer instead of presenting the
+    /// picture painted with the old value.
+    /// </summary>
+    [TestCase]
+    public void ColorRendererSlotAndAutoScalePaddingChangesRebuildTheLayer()
+    {
+        var canvas = new FakeCanvas2D();
+        var chart = LineChart(canvas, layeredRendering: true);
+        chart.Render();
+        int rebuilds = canvas.CaptureCount;
+
+        void ExpectRebuild(string what, Action change)
+        {
+            change();
+            chart.Render();
+            AssertThat(canvas.CaptureCount).IsEqual(rebuilds + 1);
+            rebuilds = canvas.CaptureCount;
+        }
+
+        ExpectRebuild("background color", () => chart.BackgroundColor = new Color(0.11f, 0.22f, 0.33f));
+        ExpectRebuild("grid color", () => chart.GridColor = new Color(0.44f, 0.55f, 0.66f));
+        ExpectRebuild("axis color", () => chart.AxisColor = new Color(0.77f, 0.11f, 0.22f));
+        ExpectRebuild("auto scale padding", () => chart.AutoScalePadding = true);
+        ExpectRebuild("background renderer", () => chart.BackgroundRenderer = _ => { });
+        ExpectRebuild("title renderer", () => chart.TitleRenderer = _ => { });
+        ExpectRebuild("grid renderer", () => chart.GridRenderer = _ => { });
+        ExpectRebuild("axis renderer", () => chart.AxisRenderer = _ => { });
+        ExpectRebuild("axis label renderer", () => chart.AxisLabelRenderer = _ => { });
+        ExpectRebuild("legend renderer", () => chart.LegendRenderer = _ => { });
+        ExpectRebuild("crosshair renderer", () => chart.CrosshairRenderer = _ => { });
+
+        // ...and a frame that changes nothing still presents the cached layer.
+        chart.Render();
+        AssertThat(canvas.CaptureCount).IsEqual(rebuilds);
+        AssertThat(canvas.ImageDrawCount).IsGreater(0);
+    }
+
+    /// <summary>
+    /// The backend's capture rectangle is the intersection with the surface: a region starting before the
+    /// surface has to come back with the pixels it really covers, not with the requested size.
+    /// </summary>
+    [TestCase]
+    public void ACaptureStartingBeforeTheSurfaceReturnsTheIntersectedSize()
+    {
+        if (RenderingServer.GetRenderingDevice() is null) return;
+
+        ICanvas2D? canvas = null;
+        try
+        {
+            canvas = Canvas2DFactory.Create(64, 48);
+            canvas.BeginFrame();
+            canvas.Clear(new Color(0.1f, 0.2f, 0.3f));
+
+            using var clipped = canvas.CaptureRegion(-10, -10, 20, 20);
+            AssertThat(clipped.Width).IsEqual(10);
+            AssertThat(clipped.Height).IsEqual(10);
+            canvas.EndFrame();
+        }
+        finally
+        {
+            canvas?.Dispose();
+        }
+    }
+
     // ── Fall-backs ────────────────────────────────────────────
 
     /// <summary>

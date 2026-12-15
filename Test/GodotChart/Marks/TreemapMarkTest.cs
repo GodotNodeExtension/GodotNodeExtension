@@ -10,6 +10,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="TreemapMark"/>: the cell layout and the area it covers,
@@ -26,12 +27,7 @@ public class TreemapMarkTest
 
     // ── helpers ─────────────────────────────────────────────────────────────
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
-    /// <summary>Assert that two numbers are within <paramref name="tol"/> of each other.</summary>
-    private static void AssertApprox(double a, double b, double tol = 0.01)
-        => AssertThat(Approx(a, b, tol)).IsTrue();
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -136,7 +132,7 @@ public class TreemapMarkTest
 
         AssertThat(canvas.Rects.Count).IsEqual(3);
         double area = canvas.Rects.Sum(r => (double)r.W * r.H);
-        AssertThat(Approx(area, 400 * 300, 1.0)).IsTrue();
+        AssertThat(IsApprox(area, 400 * 300, 1.0)).IsTrue();
         AssertThat(canvas.NegativeSizeRectCount).IsEqual(0);
     }
 
@@ -153,9 +149,9 @@ public class TreemapMarkTest
         mark.Render(ctx);
 
         AssertThat(canvas.Rects.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Rects[0].W, canvas.Rects[1].W)).IsTrue();
-        AssertThat(Approx(canvas.Rects[0].H, canvas.Rects[1].H)).IsTrue();
-        AssertThat(Approx(canvas.Rects[0].W, 200)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].W, canvas.Rects[1].W, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].H, canvas.Rects[1].H, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].W, 200, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -222,9 +218,9 @@ public class TreemapMarkTest
         withGap.Render(gapCtx);
 
         AssertThat(noGapCanvas.Rects.Count).IsEqual(1);
-        AssertThat(Approx(noGapCanvas.Rects[0].W, 100)).IsTrue();
-        AssertThat(Approx(gapCanvas.Rects[0].W, 80)).IsTrue();
-        AssertThat(Approx(noGapCanvas.Rects[0].W - gapCanvas.Rects[0].W, 20)).IsTrue();
+        AssertThat(IsApprox(noGapCanvas.Rects[0].W, 100, 0.01)).IsTrue();
+        AssertThat(IsApprox(gapCanvas.Rects[0].W, 80, 0.01)).IsTrue();
+        AssertThat(IsApprox(noGapCanvas.Rects[0].W - gapCanvas.Rects[0].W, 20, 0.01)).IsTrue();
     }
 
     // ── Layout modes ────────────────────────────────────────────────────────
@@ -375,8 +371,8 @@ public class TreemapMarkTest
         var hit = mark.HitTest(ctx, new Vector2(cell.X + cell.W / 2f, cell.Y + cell.H / 2f));
 
         AssertThat(hit is not null).IsTrue();
-        AssertThat(Approx(hit!.ScreenX, cell.X + cell.W / 2f)).IsTrue();
-        AssertThat(Approx(hit.ScreenY, cell.Y + cell.H / 2f)).IsTrue();
+        AssertThat(IsApprox(hit!.ScreenX, cell.X + cell.W / 2f, 0.01)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenY, cell.Y + cell.H / 2f, 0.01)).IsTrue();
         AssertThat(hit.Label).IsEqual("A: 10");
         AssertThat(hit.MarkType).IsEqual(nameof(TreemapMark));
     }
@@ -470,18 +466,18 @@ public class TreemapMarkTest
         var media = canvas.Rects[2];
 
         // The only top level row takes the plot area, inset by half a cell gap.
-        AssertApprox(root.X, ctx.Plot.X + mark.CellGap / 2f, 0.5);
-        AssertApprox(root.Y, ctx.Plot.Y + mark.CellGap / 2f, 0.5);
-        AssertApprox(root.W, ctx.Plot.Width - mark.CellGap, 0.5);
-        AssertApprox(root.H, ctx.Plot.Height - mark.CellGap, 0.5);
+        Approx(root.X, ctx.Plot.X + mark.CellGap / 2f, 0.5);
+        Approx(root.Y, ctx.Plot.Y + mark.CellGap / 2f, 0.5);
+        Approx(root.W, ctx.Plot.Width - mark.CellGap, 0.5);
+        Approx(root.H, ctx.Plot.Height - mark.CellGap, 0.5);
 
         // Nesting instead of tiling: the children stay inside the root, below the header strip, and
         // split its area in proportion to their subtrees (code 70 vs media 50).
-        AssertApprox(code.Y, root.Y + mark.GroupHeaderHeight + mark.CellGap / 2f, 0.5);
-        AssertApprox(code.H, media.H, 0.5);
-        AssertApprox(code.W / media.W, 70f / 50f, 0.02);
-        AssertApprox(media.X - (code.X + code.W), mark.CellGap, 0.5);
-        AssertApprox(media.X + media.W, root.X + root.W - mark.CellGap / 2f, 0.5);
+        Approx(code.Y, root.Y + mark.GroupHeaderHeight + mark.CellGap / 2f, 0.5);
+        Approx(code.H, media.H, 0.5);
+        Approx(code.W / media.W, 70f / 50f, 0.02);
+        Approx(media.X - (code.X + code.W), mark.CellGap, 0.5);
+        Approx(media.X + media.W, root.X + root.W - mark.CellGap / 2f, 0.5);
     }
 
     [TestCase]
@@ -500,8 +496,8 @@ public class TreemapMarkTest
 
         // ...and each of them gets its share of what is left after the header strip.
         double innerArea = (root.W - mark.CellGap) * (root.H - mark.GroupHeaderHeight - mark.CellGap);
-        AssertApprox((double)code.W * code.H / innerArea, 70.0 / 120.0, 0.02);
-        AssertApprox((double)media.W * media.H / innerArea, 50.0 / 120.0, 0.02);
+        Approx((double)code.W * code.H / innerArea, 70.0 / 120.0, 0.02);
+        Approx((double)media.W * media.H / innerArea, 50.0 / 120.0, 0.02);
     }
 
     [TestCase]
@@ -515,11 +511,11 @@ public class TreemapMarkTest
         var music = canvas.Rects[4];
 
         // The leaves start below the strip reserved for the group label...
-        AssertApprox(video.Y, media.Y + mark.GroupHeaderHeight + mark.CellGap / 2f, 0.5);
+        Approx(video.Y, media.Y + mark.GroupHeaderHeight + mark.CellGap / 2f, 0.5);
 
         // ...and share what is left in proportion to their values: video 30 vs music 20.
-        AssertApprox(video.H / music.H, 30f / 20f, 0.02);
-        AssertApprox(video.W, music.W, 0.5);
+        Approx(video.H / music.H, 30f / 20f, 0.02);
+        Approx(video.W, music.W, 0.5);
         AssertThat(video.Y + video.H <= media.Y + media.H + 0.5f).IsTrue();
     }
 
@@ -561,7 +557,7 @@ public class TreemapMarkTest
         AssertThat(canvas.Rects.Count).IsEqual(2);
         var group = canvas.Rects[0];
         var leaf = canvas.Rects[1];
-        AssertApprox(leaf.Y, group.Y + mark.GroupHeaderHeight + mark.CellGap / 2f, 0.5);
+        Approx(leaf.Y, group.Y + mark.GroupHeaderHeight + mark.CellGap / 2f, 0.5);
         AssertThat(leaf.W <= group.W - mark.CellGap + 0.5f).IsTrue();
     }
 
@@ -608,7 +604,7 @@ public class TreemapMarkTest
         {
             var shades = family.Select(c => c.V).Distinct().OrderByDescending(v => v).ToList();
             AssertThat(shades.Count).IsEqual(2);                          // the family shade step really ran
-            AssertApprox(shades[1], shades[0] * 0.8, 1e-4);               // 1 - SiblingShadeStep * 1
+            Approx(shades[1], shades[0] * 0.8, 1e-4);               // 1 - SiblingShadeStep * 1
         }
 
         // ...and one palette colour per branch: the family colours are the first two palette entries.

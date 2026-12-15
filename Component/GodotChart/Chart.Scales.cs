@@ -35,12 +35,9 @@ public partial class Chart
                 _ => numericChannel
                     // A numeric category axis (sample index, timestamp, frequency...) describes where the
                     // data sits, not how far it is from zero: forcing zero would squeeze a rolling window
-                    // into one corner of the plot. The same goes for the size channel, where a bubble's
-                    // radius encodes the magnitude *inside the column* - with zero included every bubble
-                    // would sit near the top of the range and `PointSizeMin` would never be reached. The
-                    // value and opacity axes keep the zero baseline (0 value = baseline, 0 opacity =
-                    // invisible).
-                    ? new LinearScale { IncludeZero = channel is not (Channel.X or Channel.Size) }
+                    // into one corner of the plot. `ChannelRoles.KeepsZeroBaseline` holds the rule; the
+                    // long version of it is in the helper.
+                    ? new LinearScale { IncludeZero = ChannelRoles.KeepsZeroBaseline(channel) }
                     : new OrdinalScale(),
             };
 
@@ -48,6 +45,7 @@ public partial class Chart
             _scales.Set(channel, autoScale);
             _autoFittedChannels.Add(channel);
             RecordBaseDomain(channel, autoScale);
+            RememberFittedDomain(channel, autoScale);
         }
 
         // Auto-fit Y2 scale from marks that use Y2 channel
@@ -76,14 +74,277 @@ public partial class Chart
                 y2Scale.Fit(FittableValues(y2Values, numeric: true));
                 _scales.Set(Channel.Y2, y2Scale);
                 _autoFittedChannels.Add(Channel.Y2);
+                RecordBaseDomain(Channel.Y2, y2Scale);
+                RememberFittedDomain(Channel.Y2, y2Scale);
             }
         }
+    }
 
+    /// <summary>
+    /// The framing pass: applies the automatic decisions that refine a fitted scale to the <i>final</i> scales
+    /// of the frame - after mark contributions may have replaced a scale (a stacked bar contributes its own
+    /// value range, for example). The pass starts by restoring every automatically fitted axis that nothing
+    /// outranks to its fitted range, so a setting that was removed (a padding, a sticky margin) shrinks the
+    /// axis back instead of leaving the previous frame's widening behind.
+    /// </summary>
+    private void FrameScales()
+    {
+        RestoreFittedFraming();
+        ApplyMarkExtents();
+        ApplyAxisPadding();
         ApplyStickyAutoScale();
         ApplyOneSidedLimits();
         ApplyDomainLocks();
         RememberBaseDomains();
         ApplyZoomDomains();
+    }
+
+    /// <summary>
+    /// Put every automatically fitted axis that no lock or gesture outranks back on its fitted range before the
+    /// framing steps widen it again. The widening steps only ever grow a domain, so without this reset a
+    /// removed padding or a removed sticky margin could never shrink an axis that already rendered once.
+    /// </summary>
+    private void RestoreFittedFraming()
+    {
+        foreach (var channel in ChannelRoles.AxisChannels)
+        {
+            if (!_autoFittedChannels.Contains(channel)) continue;
+            if (_domainLocks.ContainsKey(channel) || _zoomDomains.ContainsKey(channel)) continue;
+            if (_scales.TryGet(channel) is not LinearScale scale) continue;
+            if (!_fittedDomains.TryGetValue(channel, out var fitted) || !(fitted.Max > fitted.Min)) continue;
+
+            if (!scale.Min.Equals(fitted.Min) || !scale.Max.Equals(fitted.Max))
+                scale.SetDomain(fitted.Min, fitted.Max);
+            _fittedPadding.Remove(channel);
+        }
+    }
+
+    /// <summary>
+    /// Refresh the fitted range and the base domain of every channel whose scale a mark contribution replaced:
+    /// the final scale's range is what the framing, the zoom window and a later reset have to work on, not the
+    /// range the automatic fit had before the mark installed its own scale.
+    /// </summary>
+    /// <param name="scalesBeforeContributions">Scale instance each domain channel held before the contributions ran.</param>
+    private void RefreshContributedScales(Dictionary<Channel, IScale> scalesBeforeContributions)
+    {
+        foreach (var channel in ChannelRoles.DomainChannels)
+        {
+            var scale = _scales.TryGet(channel);
+            if (scale is null) continue;
+            if (scalesBeforeContributions.TryGetValue(channel, out var previous) && ReferenceEquals(previous, scale))
+                continue;
+
+            RememberFittedDomain(channel, scale);
+            _baseDomains.Remove(channel);
+            RecordBaseDomain(channel, scale);
+        }
+    }
+
+    // ── Axis framing: what the marks draw, and the padding they are given ────
+
+    /// <summary>
+    /// The range each channel's fit produced, before <see cref="ApplyMarkExtents"/> and
+    /// <see cref="ApplyAxisPadding"/> widened it, and how far they widened it.
+    /// <para>
+    /// The passes run on every frame, while the fit itself runs once per data change (a channel whose scale
+    /// still exists is skipped), so they have to measure their widening from the fitted range instead of from
+    /// whatever the scale currently shows: adding a padding to the current domain would grow an axis a little
+    /// every frame, and a chart repainting for a pointer move would slowly drift off its data.
+    /// </para>
+    /// </summary>
+    private readonly Dictionary<Channel, (double Min, double Max)> _fittedDomains = [];
+
+    /// <summary>The widening already applied to a channel's fitted domain; see <see cref="WidenFittedDomain"/>.</summary>
+    private readonly Dictionary<Channel, double> _fittedPadding = [];
+
+    /// <summary>Fraction of an axis' span the option keeps free at each end of a chart without drawn width.</summary>
+    private const double AutoScalePaddingFraction = 0.02;
+
+    /// <summary>Pixels the option keeps free at each end, even where that is more than <see cref="AutoScalePaddingFraction"/>.</summary>
+    private const double AutoScalePaddingPixels = 4.0;
+
+    /// <summary>
+    /// Grow each automatically fitted numeric axis by the width its marks draw <i>outside</i> their data
+    /// position (<see cref="Mark.PlotExtentPixels"/>), so the outermost symbol is drawn inside the plot
+    /// rectangle instead of being clipped by it - a scatter chart used to centre its smallest and largest dot
+    /// on the plot edge and cut half of the outline away.
+    /// <para>
+    /// Pixels are not data units, so the extent is converted with the axis the symbol is drawn along
+    /// (<see cref="ReservedPlotPixels"/>), and both ends of the domain move by that much: a radius reaches out
+    /// of the data on either side. The conversion solves for the symbol instead of dividing by the axis - both
+    /// ends moving compresses the scale, so <c>extent * span / pixels</c> leaves the very symbol it made room
+    /// for a couple of pixels outside (see <see cref="PixelsToData"/>). The largest extent of the marks that
+    /// cover the channel decides: a chart is padded for its widest symbol, not for the sum of them.
+    /// </para>
+    /// <para>
+    /// A mark that declares a width gets this whether or not the chart asks for padding: its symbol would
+    /// otherwise be cut off. A pinned domain or a zoom window outranks it - an explicit decision is never
+    /// widened by an automatic one - and a category axis is skipped: its elements occupy their slot, so
+    /// nothing of theirs sits on an edge.
+    /// </para>
+    /// </summary>
+    private void ApplyMarkExtents()
+    {
+        foreach (var channel in ChannelRoles.AxisChannels)
+        {
+            if (!TryFramedAxis(channel, out var scale, out var fitted, out double span)) continue;
+
+            float extent = MaxPlotExtent(channel);
+            if (extent <= 0f) continue;
+
+            WidenFittedDomain(channel, scale, fitted, PixelsToData(extent, span, ReservedPlotPixels(channel)));
+        }
+    }
+
+    /// <summary>
+    /// Move both ends of each automatically fitted axis the chart asks for a padding on
+    /// (<see cref="Chart.AutoScalePadding"/>, or the axis' own <see cref="AxisConfig.AutoScalePadding"/>) by
+    /// <c>max(2% of the span, 4px in data units)</c>: enough that the outermost element visibly stands off the
+    /// axis line rather than sitting on it.
+    /// <para>
+    /// The fraction and the pixel floor are two answers to the same question, and they are not added up: on a
+    /// wide axis of a long series 2% is the visible one, on a narrow chart 4px is, and a chart that also has a
+    /// symbol to make room for keeps whichever of the two reasons asks for more (see
+    /// <see cref="WidenFittedDomain"/>, which never shrinks a domain it has already widened).
+    /// </para>
+    /// </summary>
+    private void ApplyAxisPadding()
+    {
+        foreach (var channel in ChannelRoles.AxisChannels)
+        {
+            if (!TryFramedAxis(channel, out var scale, out var fitted, out double span)) continue;
+
+            var config = ChannelRoles.AxisConfigOf(channel, _xAxisConfig, _yAxisConfig, _y2AxisConfig);
+            if (!AutoScalePadding && config is not { AutoScalePadding: true }) continue;
+
+            double pad = Math.Max(AutoScalePaddingFraction * span,
+                                  AutoScalePaddingPixels * span / ReservedPlotPixels(channel));
+            WidenFittedDomain(channel, scale, fitted, pad);
+        }
+    }
+
+    /// <summary>
+    /// Whether this channel is an axis the framing passes may widen, with the scale to widen and the range to
+    /// measure the widening against. False for a channel that is not automatically fitted (a scale the host
+    /// installed by hand), has no numeric window (a category axis has no ends to widen), was pinned by the
+    /// host or zoomed by a gesture (both outrank anything automatic), or has a degenerate fitted range.
+    /// </summary>
+    /// <param name="channel">Channel to test.</param>
+    /// <param name="scale">The linear scale to widen.</param>
+    /// <param name="fitted">The range the fit produced (see <see cref="_fittedDomains"/>).</param>
+    /// <param name="span">Width of that range.</param>
+    private bool TryFramedAxis(Channel channel, out LinearScale scale, out (double Min, double Max) fitted,
+                               out double span)
+    {
+        scale = null!;
+        fitted = default;
+        span = 0;
+
+        if (!_autoFittedChannels.Contains(channel)) return false;
+        if (_domainLocks.ContainsKey(channel) || _zoomDomains.ContainsKey(channel)) return false;
+        if (_scales.TryGet(channel) is not LinearScale linear) return false;
+
+        fitted = _fittedDomains.TryGetValue(channel, out var recorded) ? recorded : (linear.Min, linear.Max);
+        span = fitted.Max - fitted.Min;
+        if (!(span > 0)) return false;
+
+        scale = linear;
+        return true;
+    }
+
+    /// <summary>
+    /// Widen a channel's domain by <paramref name="pad"/> at each end, measured from the fitted range, and
+    /// only ever wider than what the passes have already applied to it: the extent of a symbol and the padding
+    /// option are two reasons for the same room, and an axis given room twice would leave a gap the data does
+    /// not need.
+    /// </summary>
+    /// <param name="channel">Channel whose domain is widened.</param>
+    /// <param name="scale">Scale to widen.</param>
+    /// <param name="fitted">Range the fit produced.</param>
+    /// <param name="pad">Room to keep free at each end, in data units.</param>
+    private void WidenFittedDomain(Channel channel, LinearScale scale, (double Min, double Max) fitted, double pad)
+    {
+        if (!(pad > 0) || !double.IsFinite(pad)) return;
+        if (pad <= _fittedPadding.GetValueOrDefault(channel)) return;
+
+        _fittedPadding[channel] = pad;
+        scale.SetDomain(fitted.Min - pad, fitted.Max + pad);
+    }
+
+    /// <summary>
+    /// The largest extent any mark declares along a channel, or 0 when no mark draws a width there.
+    /// </summary>
+    /// <param name="channel">Channel an axis is fitted for.</param>
+    private float MaxPlotExtent(Channel channel)
+    {
+        float extent = 0f;
+        foreach (var mark in _marks)
+        {
+            float declared = mark.PlotExtentOn(channel);
+            if (declared > extent) extent = declared;
+        }
+        return extent;
+    }
+
+    /// <summary>
+    /// The pixels an extent or the 4px floor is measured against: the plot the chart reserves for a channel by
+    /// default, i.e. the chart's own edge minus the space <see cref="Chart.PaddingLeft"/> +
+    /// <see cref="Chart.PaddingRight"/> (across) or <see cref="Chart.PaddingTop"/> +
+    /// <see cref="Chart.PaddingBottom"/> (up and down) keep for the axis labels.
+    /// <para>
+    /// The plot rectangle itself is not known here: it is what the layout derives from the scales this pass has
+    /// just fed, down to the label column that depends on the tick values, so asking for it would mean
+    /// correcting the domain after the layout has run - and the ticks would move within a frame. What the chart
+    /// reserves is the stand-in, and it is the exact plot of a chart whose decorations need no more room than
+    /// that: no title, no legend, no axis title, and labels that fit their padding. Each of those takes a share
+    /// off the plot, and that share of a large symbol can still end up clipped by the plot edge.
+    /// </para>
+    /// </summary>
+    /// <param name="channel">Channel whose axis is being fitted.</param>
+    private float ReservedPlotPixels(Channel channel)
+        => channel == Channel.X
+            ? MathF.Max(1f, Width - PaddingLeft - PaddingRight)
+            : MathF.Max(1f, Height - PaddingTop - PaddingBottom);
+
+    /// <summary>
+    /// The room a symbol that reaches <paramref name="pixels"/> out of its data position needs at each end of
+    /// an axis, in data units.
+    /// <para>
+    /// It is a solve rather than a division: moving both ends by <c>p</c> spreads the data over
+    /// <c>span + 2p</c>, so dividing (<c>pixels * span / axisPixels</c>) leaves the very symbol that asked for
+    /// the room a little outside - a 20px bubble on a 330px axis keeps about 2px of its outline clipped, which
+    /// is the bug this exists to fix. Solving <c>p * axisPixels / (span + 2p) = pixels</c> puts its edge on the
+    /// axis instead. The option's 4px floor does not go through the solve: it asks for 4px of standoff rather
+    /// than for a symbol to fit.
+    /// </para>
+    /// </summary>
+    /// <param name="pixels">Pixels the symbol reaches out of its data position.</param>
+    /// <param name="span">Width of the fitted domain, in data units.</param>
+    /// <param name="axisPixels">Pixels the axis is drawn along.</param>
+    private static double PixelsToData(double pixels, double span, float axisPixels)
+    {
+        double room = axisPixels - 2.0 * pixels;
+        // A symbol half as wide as its axis (or wider) cannot be fitted by widening the domain at all: the two
+        // ends would take the whole length and more. One span of room is as far as a domain can reasonably move
+        // for a single symbol.
+        if (!(room > 0)) return span;
+
+        return pixels * span / room;
+    }
+
+    /// <summary>
+    /// Record what the fit produced for a channel, and forget how far the framing passes had widened the
+    /// previous one: they measure from here (see <see cref="_fittedDomains"/>), so a refit starts clean.
+    /// </summary>
+    /// <param name="channel">Channel that was just fitted.</param>
+    /// <param name="scale">Scale the fit filled in.</param>
+    private void RememberFittedDomain(Channel channel, IScale scale)
+    {
+        _fittedPadding.Remove(channel);
+        if (scale is LinearScale linear && linear.Max > linear.Min)
+            _fittedDomains[channel] = (linear.Min, linear.Max);
+        else
+            _fittedDomains.Remove(channel);
     }
 
     // ── Zoom / pan ──────────────────────────────────────────────
@@ -311,7 +572,7 @@ public partial class Chart
     /// </summary>
     private void RememberBaseDomains()
     {
-        foreach (var channel in new[] { Channel.X, Channel.Y, Channel.Y2, Channel.Size, Channel.Opacity })
+        foreach (var channel in ChannelRoles.DomainChannels)
         {
             if (_baseDomains.ContainsKey(channel)) continue;
             RecordBaseDomain(channel, _scales.TryGet(channel));
@@ -358,14 +619,16 @@ public partial class Chart
     /// the axis, jumping to the next {1, 2, 5} x 10^n step when asked instead of drifting by a pixel.
     /// <para>
     /// A pinned domain or a gesture outranks it: an explicit decision is never overridden by the automatic one.
-    /// Runs after the fit (so the scales hold the data's own range here) and before the locks and the zoom
-    /// windows are applied.
+    /// Runs after the fit and the framing passes (so the scales hold the data's range, plus whatever room the
+    /// marks and the padding asked for) and before the locks and the zoom windows are applied.
     /// </para>
     /// </summary>
     private void ApplyStickyAutoScale()
     {
-        ApplyStickyAutoScale(Channel.Y, _yAxisConfig);
-        ApplyStickyAutoScale(Channel.Y2, _y2AxisConfig);
+        // The value axes and the configuration they read come from one declaration (ChannelRoles): no X
+        // axis is among them, so its configuration is not part of the lookup.
+        foreach (var channel in ChannelRoles.ValueAxisChannels)
+            ApplyStickyAutoScale(channel, ChannelRoles.AxisConfigOf(channel, null, _yAxisConfig, _y2AxisConfig));
     }
 
     /// <summary>Sticky auto-scaling for one value axis; see <see cref="ApplyStickyAutoScale()"/>.</summary>
@@ -442,8 +705,9 @@ public partial class Chart
     /// </summary>
     private void ApplyOneSidedLimits()
     {
-        ApplyOneSidedLimit(Channel.Y, _yAxisConfig);
-        ApplyOneSidedLimit(Channel.Y2, _y2AxisConfig);
+        // Same declaration as the sticky pass: the value axes with the configuration each one reads.
+        foreach (var channel in ChannelRoles.ValueAxisChannels)
+            ApplyOneSidedLimit(channel, ChannelRoles.AxisConfigOf(channel, null, _yAxisConfig, _y2AxisConfig));
     }
 
     /// <summary>One value axis' one-sided pins; see <see cref="ApplyOneSidedLimits()"/>.</summary>

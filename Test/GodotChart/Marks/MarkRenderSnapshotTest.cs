@@ -5,13 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
 using Godot;
+using GodotNodeExtension.Component.GodotChart;
 using Support;
 using static GdUnit4.Assertions;
 
 /// <summary>
-/// Characterisation snapshots of the 20 mark types: the recorded draw operations of one frame must
-/// stay byte-for-byte identical. They protect refactors that are meant to be output-neutral (reusing
-/// path/paint objects, reusing contexts) from silently changing what is drawn.
+/// Characterisation snapshots of every concrete mark type (32 of them): the recorded draw operations of one
+/// frame must stay byte-for-byte identical. They protect refactors that are meant to be output-neutral
+/// (reusing path/paint objects, reusing contexts) from silently changing what is drawn.
 /// </summary>
 [TestSuite]
 [RequireGodotRuntime]
@@ -57,12 +58,22 @@ public class MarkRenderSnapshotTest
     /// does for the interval, box, candlestick, funnel, heatmap, timeline and treemap marks (the theme reached
     /// every square mark except this one). Same cells, only a rounder corner.
     /// </para>
+    /// <para>
+    /// Re-recorded for the three marks that draw a width <i>outside</i> their data position (a point's radius,
+    /// a lollipop's head, a milestone's marker): the fit now keeps room for it
+    /// (<c>Mark.PlotExtentPixels</c> - see <c>AxisPaddingTest</c>), so their value axis is wider than the data
+    /// and the recorded coordinates moved with it - <c>PointMark</c> on both axes, <c>LollipopMark</c> and
+    /// <c>MilestoneMark</c> on the one their axis has. Nothing is drawn differently: the same dot, head and
+    /// marker, at the position the wider domain puts them. Every other case is unchanged, which is the point -
+    /// a mark that stays inside its slot (a bar, a cell, a band) has nothing to make room for, and a line
+    /// stroked along the data has no width of its own (its hover marker is not part of the picture).
+    /// </para>
     /// </summary>
     private static readonly Dictionary<string, string> Expected = new()
 {
         ["IntervalMark"] = "D3E61228336B505F",
         ["LineMark"] = "F662208BCF0D8372",
-        ["PointMark"] = "9B851C59AA6005B4",
+        ["PointMark"] = "1107AF8F21E49983",
         ["PieMark"] = "2FB16388561A788E",
         ["RadarMark"] = "D8969055674A38F2",
         ["ViolinMark"] = "52F370BCF0109A2A",
@@ -74,14 +85,26 @@ public class MarkRenderSnapshotTest
         ["SunburstMark"] = "8CD462FD0B21F0C5",
         ["TreemapMark"] = "ACBEAD55F1CDC170",
         ["TimelineMark"] = "3273D2A642AC4F63",
-        ["LollipopMark"] = "8CE87EF5AA764C7F",
+        ["LollipopMark"] = "50B9E8B8A9DAB1E2",
         ["RangeAreaMark"] = "EBCB1765B10C81D7",
         ["BoxMark"] = "8529B3F7CBBD2D4D",
         ["CandlestickMark"] = "3E7B562D38627F33",
         ["HeatmapMark"] = "FA6F2FC3794C11D1",
-        ["MilestoneMark"] = "5AEF214ED028D18E",
+        ["MilestoneMark"] = "87DA6C25AE189383",
         // An annotation mark: the reference lines and the band it draws from its levels.
         ["SectionMark"] = "C52FFB5630D326B7",
+        ["GeoBubbleMark"] = "68ADCACF21223029",
+        ["GeoFlowMark"] = "1F1779FF3DA17E70",
+        ["GeoAreaMark"] = "7026907D9F6A1B43",
+        // The eight geographic cases added by GC-T37, recorded from a real device run.
+        ["GeoContourMark"] = "27B8973D679E6ACB",
+        ["GeoDotDensityMark"] = "46B61054FC94E763",
+        ["GeoFieldBandMark"] = "F9109092E782C4CC",
+        ["GeoFieldFillMark"] = "07B9EF6AEDB03C02",
+        ["GeoGraphMark"] = "DB5880B35FBE9EB0",
+        ["GeoHeatmapMark"] = "07B9EF6AEDB03C02",
+        ["GeoHexbinMark"] = "5D440E9E3489C3D9",
+        ["GeoPathMark"] = "FF815F5456ABAD42",
     };
 
     [TestCase]
@@ -90,7 +113,7 @@ public class MarkRenderSnapshotTest
         var actual = new List<string>();
         foreach (var c in MarkCases.All)
         {
-            var canvas = new FakeCanvas2D();
+            var canvas = new FakeCanvas2D { AcceptImages = true };
             MarkCases.Build(canvas, c).Render();
             actual.Add($"{c.Name}={canvas.SnapshotHash()}");
             GD.Print($"SNAPSHOT {c.Name}={canvas.SnapshotHash()}");
@@ -115,6 +138,47 @@ public class MarkRenderSnapshotTest
 
         AssertThat(string.Join("\n", problems)).IsEqual("");
 
+    }
+
+    /// <summary>
+    /// The case table has to cover every concrete shipped <see cref="Mark"/> type and every case has to be
+    /// named after the type it creates. The reflection walks the component namespace only: the Example
+    /// assembly part declares private demo marks of its own (custom geometry drawn on top of the library),
+    /// which are not part of the shipped mark set the table is meant to cover. The snapshot table above can
+    /// only check that the two lists agree with each other; without this reflection check a mark that never
+    /// got a case would silently stay out of the smoke, data-safety and snapshot coverage (GC-T37).
+    /// </summary>
+    [TestCase]
+    public void EveryConcreteMarkTypeIsCoveredByMarkCases()
+    {
+        var concrete = typeof(Mark).Assembly.GetTypes()
+            .Where(t => typeof(Mark).IsAssignableFrom(t) && t.IsClass && !t.IsAbstract
+                        && t.Namespace is { } ns
+                        && ns.StartsWith("GodotNodeExtension.Component.GodotChart", StringComparison.Ordinal))
+            .Select(t => t.Name)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+        var covered = MarkCases.All
+            .Select(c => c.Create().GetType().Name)
+            .Distinct()
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+
+        var problems = new List<string>();
+        if (!concrete.SequenceEqual(covered))
+            problems.Add($"MarkCases.All covers {covered.Count} of {concrete.Count} concrete Mark types - missing: " +
+                         string.Join(",", concrete.Except(covered)) + "; unexpected: " +
+                         string.Join(",", covered.Except(concrete)));
+        foreach (var c in MarkCases.All)
+        {
+            var type = c.Create().GetType();
+            if (c.Name != type.Name)
+                problems.Add($"{c.Name}: case name differs from its mark type {type.Name}");
+        }
+        if (MarkCases.All.Select(c => c.Name).Distinct().Count() != MarkCases.All.Length)
+            problems.Add("MarkCases.All has duplicate case names");
+
+        AssertThat(string.Join("\n", problems)).IsEqual("");
     }
 
     /// <summary>

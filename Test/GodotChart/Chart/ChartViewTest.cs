@@ -10,6 +10,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="ChartView"/>, the one-node chart: choosing a
@@ -42,8 +43,6 @@ public partial class ChartViewTest
     private static bool PaintedBackground(FakeCanvas2D fake, Color background)
         => fake.FillColors.Any(c => c.ToHtml() == background.ToHtml());
 
-    /// <summary>Floating point comparison: chart geometry is never bit-exact.</summary>
-    private static bool Approx(float a, float b, float eps = 0.5f) => Math.Abs(a - b) <= eps;
 
     private static void PumpFrame(ChartView view, int frames = 1, float delta = 0.016f)
     {
@@ -224,6 +223,16 @@ public partial class ChartViewTest
         (ChartKind.Timeline, typeof(TimelineMark)),
         (ChartKind.Lollipop, typeof(LollipopMark)),
         (ChartKind.Milestone, typeof(MilestoneMark)),
+        (ChartKind.GeoArea, typeof(GeoAreaMark)),
+        (ChartKind.GeoBubble, typeof(GeoBubbleMark)),
+        (ChartKind.GeoFlow, typeof(GeoFlowMark)),
+        (ChartKind.GeoPath, typeof(GeoPathMark)),
+        (ChartKind.GeoHexbin, typeof(GeoHexbinMark)),
+        (ChartKind.GeoFieldFill, typeof(GeoFieldFillMark)),
+        (ChartKind.GeoContour, typeof(GeoContourMark)),
+        (ChartKind.GeoGraph, typeof(GeoGraphMark)),
+        (ChartKind.GeoHeatmap, typeof(GeoHeatmapMark)),
+        (ChartKind.GeoDotDensity, typeof(GeoDotDensityMark)),
     ];
 
     [TestCase]
@@ -360,7 +369,7 @@ public partial class ChartViewTest
         AssertThat(PaintedBackground(fake, background)).IsTrue();
 
         // The background is the node-sized rect; every other rect is a bar.
-        var bars = fake.Rects.Where(r => !Approx(r.W, 320f) || !Approx(r.H, 200f)).ToList();
+        var bars = fake.Rects.Where(r => !IsApprox(r.W, 320f, 0.5f) || !IsApprox(r.H, 200f, 0.5f)).ToList();
         AssertThat(bars.Count).IsEqual(2);
         AssertThat(bars[0].X).IsNotEqual(bars[1].X);
         AssertThat(bars[1].H > bars[0].H).IsTrue();   // revenue 1800 > 1200
@@ -614,6 +623,97 @@ public partial class ChartViewTest
     }
 
     [TestCase]
+    public void ExplicitColorFieldReachesTimelineSankeyChordBoxAndCandlestick()
+    {
+        Asserts.RequireSceneTree();
+
+        ChartKind[] kinds =
+        [
+            ChartKind.Timeline,
+            ChartKind.Sankey,
+            ChartKind.Chord,
+            ChartKind.Box,
+            ChartKind.Candlestick,
+        ];
+
+        foreach (var kind in kinds)
+        {
+            foreach (bool explicitColor in new[] { true, false })
+            {
+                var fake = new FakeCanvas2D();
+                var view = AddView(fake, new Vector2(260, 180));
+                view.Kind = kind;
+                if (explicitColor) view.ColorField = "group";
+                EncodeProbeMark? probe = null;
+                view.ConfigureChart = chart =>
+                {
+                    probe = new EncodeProbeMark(chart.Marks[0].Coordinate);
+                    chart.Mark(probe);
+                };
+                view.SetData(new[]
+                {
+                    Row(("category", "A"), ("value", 10.0), ("group", "EU"), ("series", "North")),
+                    Row(("category", "B"), ("value", 20.0), ("group", "US"), ("series", "South")),
+                });
+
+                PumpFrame(view);
+
+                // An explicit colour field wins over the conventional series field, while an empty one
+                // still falls back to the series field like the other kinds.
+                AssertThat(probe is not null).IsTrue();
+                AssertThat(probe!.ColorField).IsEqual(explicitColor ? "group" : "series");
+                Release(view);
+            }
+        }
+    }
+
+    [TestCase]
+    public void GeoValueKindsDefaultTheirSizeChannelToTheValueField()
+    {
+        Asserts.RequireSceneTree();
+
+        ChartKind[] kinds =
+        [
+            ChartKind.GeoFieldFill,
+            ChartKind.GeoContour,
+            ChartKind.GeoHeatmap,
+            ChartKind.GeoDotDensity,
+            ChartKind.GeoHexbin,
+        ];
+
+        foreach (var kind in kinds)
+        {
+            var fake = new FakeCanvas2D();
+            var view = AddView(fake, new Vector2(260, 180));
+            view.Kind = kind;
+            view.XField = "lon";
+            view.YField = "lat";
+            EncodeProbeMark? probe = null;
+            view.ConfigureChart = chart =>
+            {
+                probe = new EncodeProbeMark(chart.Marks[0].Coordinate);
+                chart.Mark(probe);
+            };
+            view.SetData(new[]
+            {
+                Row(("lon", 10.0), ("lat", 20.0), ("value", 10.0)),
+                Row(("lon", 11.0), ("lat", 21.0), ("value", 20.0)),
+            });
+
+            PumpFrame(view);
+
+            // Y is the latitude for these kinds; with no SizeField the magnitude still comes from the
+            // conventional value column, so fields and dot densities get a value instead of 1 and hexbin
+            // Sum/Mean read it.
+            AssertThat(probe is not null).IsTrue();
+            AssertThat(probe!.SizeField).IsEqual("value");
+            AssertThat(probe.SizeValue is double).IsTrue();
+            AssertThat((double)probe.SizeValue!).IsEqual(10.0);
+            Release(view);
+        }
+    }
+
+    [TestCase]
     public void YAxisRangePinsTheValueAxis()
     {
         Asserts.RequireSceneTree();
@@ -633,8 +733,8 @@ public partial class ChartViewTest
         var plot = view.Chart!.CurrentPlotArea!.Value;
 
         // Pinned 0…200: 50 sits three quarters down and 100 half way - not the 0…100 fit of the data.
-        AssertThat(Approx(fake.Circles[0].Cy, plot.Y + plot.Height * 0.75f)).IsTrue();
-        AssertThat(Approx(fake.Circles[1].Cy, plot.Y + plot.Height * 0.5f)).IsTrue();
+        AssertThat(IsApprox(fake.Circles[0].Cy, plot.Y + plot.Height * 0.75f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(fake.Circles[1].Cy, plot.Y + plot.Height * 0.5f, 0.5f)).IsTrue();
 
         Release(view);
     }
@@ -685,10 +785,93 @@ public partial class ChartViewTest
         PumpFrame(view, 3);
 
         // The column maps onto the configured pixel range instead of the theme's 3…23.
-        AssertThat(Approx(fake.Circles[0].Radius, 4f)).IsTrue();
-        AssertThat(Approx(fake.Circles[1].Radius, 30f)).IsTrue();
+        AssertThat(IsApprox(fake.Circles[0].Radius, 4f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(fake.Circles[1].Radius, 30f, 0.5f)).IsTrue();
 
         Release(view);
+    }
+
+    /// <summary>
+    /// Render a two-bubble geographic chart and return the two drawn radii in ascending order. The
+    /// configuration knobs are passed only when given, so a case can tell theme defaults, mark-explicit
+    /// values and the view's own range apart by what actually reaches the canvas.
+    /// </summary>
+    private static float[] RenderGeoBubbleRadii(Vector2? sizeRange, ChartTheme? theme,
+                                                Action<GeoBubbleMark>? configure)
+    {
+        var fake = new FakeCanvas2D();
+        var view = AddView(fake, new Vector2(360, 260));
+        view.Kind = ChartKind.GeoBubble;
+        view.XField = "lon";
+        view.YField = "lat";
+        view.SizeField = "weight";
+        if (theme is not null) view.CustomTheme = theme;
+        if (sizeRange is { } range) view.SizeRange = range;
+        if (configure is not null)
+        {
+            view.ConfigureMark(mark =>
+            {
+                if (mark is GeoBubbleMark bubble) configure(bubble);
+            });
+        }
+        view.SetData(new[]
+        {
+            Row(("city", "A"), ("lon", -9.1), ("lat", 38.7), ("weight", 10.0)),
+            Row(("city", "B"), ("lon", 2.35), ("lat", 48.85), ("weight", 30.0)),
+        });
+
+        PumpFrame(view, 3);
+        var radii = fake.Circles.Select(c => c.Radius).OrderBy(r => r).ToArray();
+        Release(view);
+        return radii;
+    }
+
+    [TestCase]
+    public void SizeRangeSetsTheGeoBubbleRadiusBounds()
+    {
+        Asserts.RequireSceneTree();
+
+        var radii = RenderGeoBubbleRadii(new Vector2(4f, 30f), null, null);
+
+        AssertThat(radii.Length).IsEqual(2);
+        AssertThat(IsApprox(radii[0], 4f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(radii[1], 30f, 0.5f)).IsTrue();
+    }
+
+    /// <summary>
+    /// A geographic bubble reads the same point-size theme defaults as a point mark, and the existing
+    /// precedence still holds: <see cref="ChartView.ConfigureMark"/> overrides the theme, while an explicit
+    /// <see cref="ChartView.SizeRange"/> overrides both.
+    /// </summary>
+    [TestCase]
+    public void TheThemePointSizeDefaultsReachTheGeoBubbleMarkAndConfigureMarkWins()
+    {
+        Asserts.RequireSceneTree();
+
+        var theme = ChartTheme.Dark().Clone();
+        theme.PointSizeMin = 5f;
+        theme.PointSizeRange = 15f;
+
+        var themed = RenderGeoBubbleRadii(null, theme, null);
+        AssertThat(themed.Length).IsEqual(2);
+        AssertThat(IsApprox(themed[0], 5f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(themed[1], 20f, 0.5f)).IsTrue();
+
+        var configured = RenderGeoBubbleRadii(null, theme, bubble =>
+        {
+            bubble.MinRadius = 8f;
+            bubble.MaxRadius = 32f;
+        });
+        AssertThat(IsApprox(configured[0], 8f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(configured[1], 32f, 0.5f)).IsTrue();
+
+        var sized = RenderGeoBubbleRadii(new Vector2(6f, 24f), theme, bubble =>
+        {
+            bubble.MinRadius = 8f;
+            bubble.MaxRadius = 32f;
+        });
+        AssertThat(IsApprox(sized[0], 6f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(sized[1], 24f, 0.5f)).IsTrue();
     }
 
     [TestCase]
@@ -739,7 +922,7 @@ public partial class ChartViewTest
         // vocabulary must show up in the geometry itself: no circle symbol anywhere, one square symbol
         // of the point diameter - and still one fill per category, so the triangle is drawn too.
         float diameter = 2f * new PointMark().DefaultRadius;
-        var squares = fake.Rects.Where(r => Approx(r.W, diameter) && Approx(r.H, diameter)).ToList();
+        var squares = fake.Rects.Where(r => IsApprox(r.W, diameter, 0.5f) && IsApprox(r.H, diameter, 0.5f)).ToList();
         var background = ChartTheme.Dark().BackgroundColor;
 
         AssertThat(fake.Circles.Count).IsEqual(0);
@@ -983,6 +1166,44 @@ public partial class ChartViewTest
     }
 
     [TestCase]
+    public void TheTooltipKeepsPaintingItsFadeOutFrames()
+    {
+        Asserts.RequireSceneTree();
+
+        var fake = new FakeCanvas2D();
+        var view = AddView(fake, new Vector2(300, 200));
+        view.SetValues(new[] { ("A", 10.0), ("B", 20.0) });
+        PumpFrame(view);
+
+        var plot = view.Chart!.CurrentPlotArea!.Value;
+        view._GuiInput(new InputEventMouseMotion
+        {
+            // Two bars: aim at the first bar rather than the gap at the plot centre.
+            Position = new Vector2(plot.X + plot.Width * 0.25f, plot.Y + plot.Height - 12f),
+        });
+        PumpFrame(view, 3);
+        AssertThat(view.Tooltip.IsVisible).IsTrue();
+
+        int textsBefore = fake.TextDraws.Count;
+        view._Notification((int)Control.NotificationMouseExit);
+        PumpFrame(view, 1);
+
+        // The first fade-out frame still paints the tooltip with its content, at a reduced opacity, even
+        // though the hovered hit is already gone.
+        AssertThat(view.Tooltip.IsVisible).IsTrue();
+        var fadeTexts = fake.TextDraws.Skip(textsBefore).Select(d => d.Text).ToList();
+        AssertThat(fadeTexts.Any(t => t.Contains(':'))).IsTrue();
+
+        // The following frame has to be redrawn too; IsVisible has not flipped yet, so the surface must not
+        // rely on that transition to ask for a frame.
+        int fillsBefore = fake.FillCount;
+        PumpFrame(view, 1);
+        AssertThat(fake.FillCount > fillsBefore).IsTrue();
+
+        Release(view);
+    }
+
+    [TestCase]
     public void AChartBackgroundOverrideReachesTheSurface()
     {
         Asserts.RequireSceneTree();
@@ -1032,6 +1253,43 @@ public partial class ChartViewTest
         AssertThat(ReferenceEquals(before, view.Chart)).IsFalse();
 
         Release(view);
+    }
+
+    /// <summary>
+    /// A geographic-coordinate mark that only records the channel bindings of the frame it was rendered
+    /// with. The view applies its encodes to the chart, which exposes no encode getter, so a case that has
+    /// to observe them adds this mark through <see cref="ChartView.ConfigureChart"/> and reads them back.
+    /// </summary>
+    private sealed class EncodeProbeMark : Mark
+    {
+        private readonly MarkCoordinate _coordinate;
+
+        /// <summary>Create a probe that joins the chart's primary coordinate system so it is not skipped.</summary>
+        /// <param name="coordinate">Coordinate system of the mark it should render beside.</param>
+        public EncodeProbeMark(MarkCoordinate coordinate) => _coordinate = coordinate;
+
+        /// <inheritdoc />
+        public override MarkCoordinate Coordinate => _coordinate;
+
+        /// <inheritdoc />
+        public override bool UsesAxes => false;
+
+        /// <summary>Field the size channel was bound to in the last render, or null.</summary>
+        public string? SizeField { get; private set; }
+
+        /// <summary>Field the colour channel was bound to in the last render, or null.</summary>
+        public string? ColorField { get; private set; }
+
+        /// <summary>Value the size channel resolved for the first row, or null.</summary>
+        public object? SizeValue { get; private set; }
+
+        /// <inheritdoc />
+        public override void Render(MarkContext ctx)
+        {
+            SizeField = ctx.Encodes.FieldOf(Channel.Size);
+            ColorField = ctx.Encodes.FieldOf(Channel.Color);
+            SizeValue = ctx.Data.Count > 0 ? ctx.Encodes.Resolve(Channel.Size, ctx.Data[0]) : null;
+        }
     }
 
     /// <summary>Records the wheel events that reach it, standing in for the ScrollContainer a host puts around a chart.</summary>
@@ -1769,6 +2027,7 @@ public partial class ChartViewTest
             ("YAxisTickSpacing", () => view.YAxisTickSpacing = 90f),
             ("YAxisAutoScaleMargin", () => view.YAxisAutoScaleMargin = 0.2f),
             ("YAxisNiceDomain", () => view.YAxisNiceDomain = true),
+            ("AutoScalePadding", () => view.AutoScalePadding = true),
             ("YAxisMinLimit", () => view.YAxisMinLimit = 0f),
             ("YAxisMaxLimit", () => view.YAxisMaxLimit = 50f),
             ("SectionLevels", () => view.SectionLevels = [15f]),

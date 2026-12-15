@@ -377,3 +377,8 @@ Tools/doc-examples/
 # for .csv is csv_translation, which derives *.translation files named after the CSV's own comment line
 # (two of those had already been committed by accident); the .import beside it says importer="keep".
 Example/GodotChart/Assets/*.translation
+
+# gdUnit4's command-line runner is source, not a build output. The global [Bb]in/ rule above
+# would otherwise leave it out of a clean checkout and CI could not start the test runner.
+!addons/gdUnit4/bin/
+!addons/gdUnit4/bin/**

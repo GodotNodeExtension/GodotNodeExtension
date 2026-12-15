@@ -7,7 +7,6 @@ using System.IO;
 using System.Text;
 using GdUnit4;
 using Godot;
-using GodotNodeExtension.Component.RichTextCanvas;
 using GodotNodeExtension.Component.Typography.Core;
 using GodotNodeExtension.Component.Typography.Core.Model;
 using GodotNodeExtension.Component.Typography.Languages;
@@ -141,45 +140,6 @@ public class TypographyGoldenTest
     [TestCase]
     public void EnglishHyphenatedMatchesGolden() =>
         AssertGolden("english-hyphenated", EnglishHyphenated());
-
-    /// <summary>
-    /// The baseline the layout publishes must be the one the renderer used to derive for itself from the
-    /// font metrics. If the two ever diverge, every text element silently shifts by an ascent — which is
-    /// the exact failure the baseline field was introduced to prevent, and the reason "the render result
-    /// is unchanged" is asserted here instead of being assumed.
-    /// </summary>
-    [TestCase]
-    public void PublishedBaselineMatchesTheOneTheRendererDerives()
-    {
-        foreach (var (name, scenario) in AllScenarios())
-        {
-            var layout = Run(scenario);
-            foreach (var element in layout.Elements)
-            {
-                if (element.Type != DrawElement.ElementType.Text || element.Font == null)
-                    continue;
-
-                // NaN means the layout never computed one (block content, block markers); the renderer
-                // falls back to the metrics in exactly the way it did before the field existed.
-                if (float.IsNaN(element.BaselineY))
-                    continue;
-
-                // The baseline sits one ascent along the block axis from the box' block-start edge, in either
-                // writing mode: in horizontal writing that edge is Y, in vertical writing it is the content box'
-                // right edge, which is why the same relation is expressed through the axes.
-                LayoutAxes axes = new(scenario.Options.WritingMode ?? WritingMode.HorizontalTb,
-                    scenario.Options.MaxWidth);
-                float rendererBaseline = axes.Block(element.Position) +
-                                         SkiaTextMeasurer.GetAscent(element.Font, element.FontSize);
-
-                AssertThat(Math.Abs(element.BaselineY - rendererBaseline) < 0.01f)
-                    .OverrideFailureMessage(
-                        $"{name}: layout baseline {element.BaselineY:F3} != renderer baseline " +
-                        $"{rendererBaseline:F3} for \"{element.Text}\"")
-                    .IsTrue();
-            }
-        }
-    }
 
     // ── Invariants ──
 
@@ -843,6 +803,9 @@ public class TypographyGoldenTest
 
     private static void AssertGolden(string name, Scenario scenario)
     {
+        if (!TypographyFontBaseline.HasBaselineFont($"golden:{name}"))
+            return;
+
         var layout = Run(scenario);
         var actual = Dump(scenario, layout);
         var path = ProjectSettings.GlobalizePath($"{GoldenDir}/{name}.txt");

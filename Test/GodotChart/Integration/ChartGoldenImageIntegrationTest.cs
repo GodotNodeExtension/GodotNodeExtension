@@ -1,8 +1,11 @@
 namespace GodotNodeExtension.Tests.GodotChart;
 
+using System;
+using System.Collections.Generic;
 using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.GodotChart;
+using GodotNodeExtension.Component.GodotChart.Geo;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using static GdUnit4.Assertions;
 
@@ -170,6 +173,140 @@ public partial class ChartGoldenImageIntegrationTest
         {
             ChartRenderHarness.Release(view);
         }
+    }
+
+    /// <summary>
+    /// A geodata baseline: four region features - the North region carries a hole - shaded by a categorical
+    /// column, with the categorical legend below the plot. It pins the geographic drawing path, the hole fill
+    /// rule and the swatches of a classed legend in one picture; the other geodata checks only count ink.
+    /// The geometry lives on the mark (a plane frame in its own units), so the baseline needs no map file.
+    /// </summary>
+    [TestCase]
+    public void AGeoAreaWithAHoleAndACategoricalLegendMatchesItsBaseline()
+    {
+        if (ChartRenderHarness.NoRenderingDevice(
+                nameof(AGeoAreaWithAHoleAndACategoricalLegendMatchesItsBaseline))) return;
+
+        var view = ChartRenderHarness.AddView(ChartKind.GeoArea, ChartRenderHarness.ResizedViewSize);
+        view.Title = "Regions";
+        view.Legend = LegendPosition.Bottom;
+        SetFields(view, x: "zone", y: "value", color: "group");
+        view.ConfigureMark(mark =>
+        {
+            if (mark is not GeoAreaMark area) return;
+            area.Features = GeoAreaWithHole();
+            area.RowField = "zone";
+        });
+        view.ConfigureChart = chart =>
+        {
+            chart.SetGeoFrame(GeoFrames.CustomPlane(0, 0, 100, 100));
+            chart.SetGeoViewport(50, 50, -0.5);
+        };
+        view.SetCsv(
+            "zone,value,group\n" +
+            "North,42,Core\nEast,18,Partner\nSouth,63,Core\nWest,27,Partner\n");
+
+        CaptureAndCompare(view, "geo-area-hole-classed");
+    }
+
+    /// <summary>
+    /// The clipped field path: a scalar field built from the rows and painted only inside a clip polygon with
+    /// a hole, so the field ends on the vector outline and the hole stays transparent. It pins the clip and
+    /// the field image placement in one picture, which the ink-ratio probes cannot see.
+    /// </summary>
+    [TestCase]
+    public void AClippedFieldFillMatchesItsBaseline()
+    {
+        if (ChartRenderHarness.NoRenderingDevice(nameof(AClippedFieldFillMatchesItsBaseline))) return;
+
+        var view = ChartRenderHarness.AddView(ChartKind.GeoFieldFill, ChartRenderHarness.ResizedViewSize);
+        view.SizeField = "value";
+        SetFields(view, x: "lon", y: "lat", color: "");
+        view.ConfigureMark(mark =>
+        {
+            if (mark is not GeoFieldFillMark field) return;
+            field.ClipFeatures = GeoFieldClipWithHole();
+            field.ResolutionStep = 16;
+        });
+        view.SetCsv(
+            "lon,lat,value\n" +
+            "-9.1,38.7,42\n2.35,48.85,78\n13.4,52.5,55\n12.5,41.9,61\n" +
+            "-3.7,40.42,66\n4.9,52.37,44\n16.37,48.21,51\n");
+
+        CaptureAndCompare(view, "geodata-clipped-field");
+    }
+
+    /// <summary>
+    /// The golden contract is one pixel budget, not two independent limits: the ratio counts the pixels whose
+    /// largest channel delta is strictly above <see cref="ChartRenderHarness.GoldenChannelTolerance"/>, and a
+    /// few pixels above the tolerance pass as long as their share stays within
+    /// <see cref="ChartRenderHarness.GoldenMaxDifferingRatio"/> - the largest delta is only a diagnostic.
+    /// </summary>
+    [TestCase]
+    public void GoldenComparisonCountsPixelsBeyondTheChannelTolerance()
+    {
+        var baseline = BlankImage();
+
+        // A pixel inside the tolerance is noise: it changes neither the ratio nor the pass condition, while
+        // maxDelta still reports it (the failure message explains what moved).
+        var quiet = BlankImage();
+        quiet.SetPixel(0, 0, new Color(3f / 255f, 0f, 0f));
+        var (quietRatio, quietMax) = ChartRenderHarness.CompareGolden(baseline, quiet);
+        AssertThat(quietRatio).IsEqual(0f);
+        AssertThat(MathF.Abs(quietMax - (3f / 255f)) <= (1f / 255f)).IsTrue();
+
+        // Four pixels beyond the tolerance out of 400: exactly the 1% budget.
+        var atBudget = BlankImage();
+        for (int x = 0; x < 4; x++) atBudget.SetPixel(x, 0, new Color(8f / 255f, 0f, 0f));
+        var (budgetRatio, _) = ChartRenderHarness.CompareGolden(baseline, atBudget);
+        AssertThat(budgetRatio <= ChartRenderHarness.GoldenMaxDifferingRatio).IsTrue();
+
+        // Five pixels: over the budget.
+        var overBudget = BlankImage();
+        for (int x = 0; x < 5; x++) overBudget.SetPixel(x, 0, new Color(8f / 255f, 0f, 0f));
+        var (overRatio, _) = ChartRenderHarness.CompareGolden(baseline, overBudget);
+        AssertThat(overRatio > ChartRenderHarness.GoldenMaxDifferingRatio).IsTrue();
+    }
+
+    /// <summary>A 20x20 black image for the golden-comparison contract test.</summary>
+    private static Image BlankImage()
+    {
+        var image = Image.CreateEmpty(20, 20, false, Image.Format.Rgba8);
+        image.Fill(Colors.Black);
+        return image;
+    }
+
+    /// <summary>
+    /// Four region features in plane units (0..100): the North region has a square hole, so the baseline
+    /// covers the hole fill rule as well as the categorical fills.
+    /// </summary>
+    private static List<GeoFeature> GeoAreaWithHole()
+    {
+        var builder = new GeoGeometryBuilder();
+        return
+        [
+            builder.Polygon((2, 2), (58, 2), (58, 58), (2, 58))
+                   .Hole((20, 20), (40, 20), (40, 40), (20, 40))
+                   .Feature("North", "North"),
+            builder.Polygon((64, 8), (96, 8), (96, 40), (64, 40)).Feature("East", "East"),
+            builder.Polygon((8, 66), (44, 66), (44, 96), (8, 96)).Feature("South", "South"),
+            builder.Polygon((56, 66), (94, 66), (94, 96), (56, 96)).Feature("West", "West"),
+        ];
+    }
+
+    /// <summary>
+    /// A clip polygon over the field's domain with a square hole: the clipped field has to stop at the
+    /// outline and leave the hole transparent.
+    /// </summary>
+    private static List<GeoFeature> GeoFieldClipWithHole()
+    {
+        var builder = new GeoGeometryBuilder();
+        return
+        [
+            builder.Polygon((-20, 30), (30, 30), (30, 62), (-20, 62))
+                   .Hole((0, 44), (14, 44), (14, 54), (0, 54))
+                   .Feature("clip", "clip"),
+        ];
     }
 
     /// <summary>

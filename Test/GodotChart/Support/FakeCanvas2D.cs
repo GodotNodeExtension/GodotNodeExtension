@@ -28,6 +28,9 @@ public sealed class FakeCanvas2D : ICanvas2D
     /// <summary>Number of path construction operations (MoveTo/LineTo/Rect/...).</summary>
     public int PathOpCount { get; private set; }
 
+    /// <summary>The points a path builder received (MoveTo/LineTo and curve endpoints), in call order.</summary>
+    public List<(float X, float Y)> PathPoints { get; } = [];
+
     /// <summary>
     /// Number of coordinates registered as NaN or infinity. A mark must never emit those: they
     /// mean geometry was computed from a missing value or from an empty domain.
@@ -79,6 +82,21 @@ public sealed class FakeCanvas2D : ICanvas2D
     /// <summary>Images drawn: (X, Y, Width, Height, Opacity), in order.</summary>
     public List<(float X, float Y, float W, float H, float Opacity)> ImageDraws { get; } = [];
 
+    /// <summary>
+    /// When true, <see cref="LoadImage(int, int, byte[])"/> records the buffer and returns a handle instead of
+    /// throwing. Default true so the shared mark cases can drive the marks that paint through an image (the
+    /// field fill and heat map): the image is recorded and drawn like any other paint. A test that wants to
+    /// assert a mark does not rasterise sets this to false, which makes <see cref="LoadImage(int, int, byte[])"/>
+    /// refuse the call as before.
+    /// </summary>
+    public bool AcceptImages { get; init; } = true;
+
+    /// <summary>RGBA buffers passed to <see cref="LoadImage(int, int, byte[])"/>, copied, in call order.</summary>
+    public List<byte[]> LoadedImages { get; } = [];
+
+    /// <summary>Dimensions of the buffers in <see cref="LoadedImages"/>, in the same order.</summary>
+    public List<(int Width, int Height)> LoadedImageSizes { get; } = [];
+
     /// <summary>Rects passed to DrawRect / path Rect() calls.</summary>
     public List<(float X, float Y, float W, float H)> Rects { get; } = [];
 
@@ -91,8 +109,9 @@ public sealed class FakeCanvas2D : ICanvas2D
     internal void RegisterArc(float cx, float cy, float radius, float start, float end)
         => Arcs.Add((cx, cy, radius, start, end));
 
-    /// <summary>Whether anything at all was drawn.</summary>
-    public bool DrewAnything => FillCount > 0 || StrokeCount > 0 || PathOpCount > 0 || Texts.Count > 0;
+    /// <summary>Whether anything at all was drawn (a drawn image counts as drawing too).</summary>
+    public bool DrewAnything => FillCount > 0 || StrokeCount > 0 || PathOpCount > 0 || Texts.Count > 0
+                                || ImageDrawCount > 0;
 
     /// <summary>Labels drawn right-aligned (i.e. the Y axis labels of the default renderers).</summary>
     public IEnumerable<string> YAxisLabels =>
@@ -151,7 +170,8 @@ public sealed class FakeCanvas2D : ICanvas2D
         IsGpuBacked: false,
         SupportsLineDash: true,
         SupportsImages: true,
-        SupportsSurfaceCapture: true);
+        SupportsSurfaceCapture: true,
+        SupportsPathClipping: true);
 
     /// <summary>Number of <see cref="CaptureRegion"/> calls (i.e. how often a layer was captured).</summary>
     public int CaptureCount { get; private set; }
@@ -230,6 +250,12 @@ public sealed class FakeCanvas2D : ICanvas2D
     internal void RegisterPoint(float x, float y)
     {
         if (!float.IsFinite(x) || !float.IsFinite(y)) NonFiniteCoordinateCount++;
+    }
+
+    internal void RegisterPathPoint(float x, float y)
+    {
+        RegisterPoint(x, y);
+        PathPoints.Add((x, y));
     }
 
     internal void RegisterRect(float x, float y, float w, float h)
@@ -412,7 +438,15 @@ public sealed class FakeCanvas2D : ICanvas2D
     public IEnumerable<Color> TextColorsOf(string text)
         => TextDraws.Where(d => d.Text == text).Select(d => d.Color);
 
-    public IImageHandle LoadImage(int width, int height, byte[] rgbaPixels) => throw new NotSupportedException();
+    public IImageHandle LoadImage(int width, int height, byte[] rgbaPixels)
+    {
+        if (!AcceptImages) throw new NotSupportedException();
+
+        LoadedImages.Add((byte[])rgbaPixels.Clone());
+        LoadedImageSizes.Add((width, height));
+        return new FakeImageHandle(width, height);
+    }
+
     public IImageHandle LoadImage(Texture2D texture) => throw new NotSupportedException();
     public void DrawImage(IImageHandle image, float x, float y, float dstW, float dstH, float opacity = 1f)
     {
@@ -435,6 +469,16 @@ public sealed class FakeCanvas2D : ICanvas2D
     /// </summary>
     public void ClipRect(float x, float y, float w, float h) { }
 
+    /// <summary>
+    /// The fake does not clip, for the same reason as <see cref="ClipRect"/> - but unlike the rectangle, a path
+    /// clip is what a mark chooses *between* (a layer clipped by a path versus one clipped by a mask it built
+    /// itself), so how many times it was asked for is worth recording.
+    /// </summary>
+    public void ClipPath(IPath2D path) => ClipPathCount++;
+
+    /// <summary>Number of <see cref="ClipPath"/> calls.</summary>
+    public int ClipPathCount { get; private set; }
+
     public TextMetrics MeasureText(string text, FontSettings font)
     {
         MeasureTextCallCount++;
@@ -446,22 +490,32 @@ public sealed class FakeCanvas2D : ICanvas2D
 
     private sealed class FakePath2D(FakeCanvas2D owner) : IPath2D
     {
-        public IPath2D MoveTo(float x, float y) { owner.RegisterPathOp(); owner.RegisterPoint(x, y); return this; }
-        public IPath2D LineTo(float x, float y) { owner.RegisterPathOp(); owner.RegisterPoint(x, y); return this; }
+        public IPath2D MoveTo(float x, float y)
+        {
+            owner.RegisterPathOp();
+            owner.RegisterPathPoint(x, y);
+            return this;
+        }
+        public IPath2D LineTo(float x, float y)
+        {
+            owner.RegisterPathOp();
+            owner.RegisterPathPoint(x, y);
+            return this;
+        }
         public IPath2D CubicTo(float cx1, float cy1, float cx2, float cy2, float x, float y)
         {
             owner.RegisterPathOp();
             owner.RegisterCubic();
             owner.RegisterPoint(cx1, cy1);
             owner.RegisterPoint(cx2, cy2);
-            owner.RegisterPoint(x, y);
+            owner.RegisterPathPoint(x, y);
             return this;
         }
         public IPath2D QuadTo(float cx, float cy, float x, float y)
         {
             owner.RegisterPathOp();
             owner.RegisterPoint(cx, cy);
-            owner.RegisterPoint(x, y);
+            owner.RegisterPathPoint(x, y);
             return this;
         }
         public IPath2D ArcTo(float cx, float cy, float radius, float startAngle, float endAngle, bool clockwise = false)

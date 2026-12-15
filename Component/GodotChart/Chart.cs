@@ -62,6 +62,24 @@ public class AxisConfig
     public float? AutoScaleMargin { get; init; }
 
     /// <summary>
+    /// Keep the data off the ends of this axis, so the outermost element does not sit on the axis line: true
+    /// widens both ends of an automatically fitted numeric axis by <c>max(2% of the span, 4px in data units)</c>,
+    /// false (the default) leaves the domain on the data's exact range.
+    /// <para>
+    /// It is deliberately a <i>switch</i> and not a number: how much room a chart needs is decided by what it
+    /// draws - <see cref="Mark.PlotExtentPixels"/> is the declaration the fit reads for that, and a mark that
+    /// draws a width of its own (a dot, a bubble, a lollipop head, a milestone marker) gets it whether this is
+    /// on or off.
+    /// </para>
+    /// <para>
+    /// Not to be confused with <see cref="AutoScaleMargin"/>, which is a <i>band</i> the axis holds around the
+    /// data so its ticks stay put while a feed wobbles inside it. A margin is about the axis not moving, a
+    /// padding is about the data not touching the axis; a chart can ask for one, the other or both.
+    /// </para>
+    /// </summary>
+    public bool AutoScalePadding { get; init; }
+
+    /// <summary>
     /// Round the fitted domain out to a {1, 2, 5} x 10^n step, so the ticks and the grid change in jumps instead
     /// of drifting by a pixel every frame. Default false: the domain is exactly the data's range.
     /// </summary>
@@ -174,12 +192,7 @@ public partial class Chart : IDisposable
         float axisLength = channel == Channel.X ? Width : Height;
         int maxTicks = (int)Math.Clamp(axisLength / MathF.Max(1f, _theme.TickLabelSpacing),
             _theme.MinTickCount, _theme.MaxTickCount);
-        var axisConfig = channel switch
-        {
-            Channel.X => _xAxisConfig,
-            Channel.Y => _yAxisConfig,
-            _ => _y2AxisConfig,
-        };
+        var axisConfig = ChannelRoles.AxisConfigOf(channel, _xAxisConfig, _yAxisConfig, _y2AxisConfig);
         float widest = 0f;
         foreach (var (_, text) in DefaultRenderers.ComputeTicks(
                      scale, maxTicks: axisConfig?.TickCount ?? maxTicks,
@@ -297,6 +310,10 @@ public partial class Chart : IDisposable
     // a freshly allocated one.
     private readonly RenderContext _renderContext = new();
     private readonly MarkContext _markContext = new();
+
+    // The 2D projection, handed to every mark through MarkContext.Mapper. One instance per chart: the
+    // plot rectangle it projects into is rewritten in place on each frame.
+    private readonly PlanarMapper _planarMapper = new();
 
     // Layout — the defaults live in one place (see ChartDefaults). Every member is writable: the plot
     // rectangle is recomputed from them on each frame and EffectiveLayoutVersion hashes them, so the
@@ -638,6 +655,7 @@ public partial class Chart : IDisposable
     {
         ArgumentNullException.ThrowIfNull(mark);
         _marks.Add(mark);
+        OnMarkAdded(mark);
         InvalidateLayout();
         return this;
     }
@@ -645,7 +663,9 @@ public partial class Chart : IDisposable
     /// <summary>Add a mark of the given type (created with its default settings).</summary>
     public Chart Mark<T>() where T : Mark, new()
     {
-        _marks.Add(new T());
+        var mark = new T();
+        _marks.Add(mark);
+        OnMarkAdded(mark);
         InvalidateLayout();
         return this;
     }
@@ -715,6 +735,10 @@ public partial class Chart : IDisposable
     /// <summary>
     /// Configure a scale explicitly for a channel. An explicit scale is never replaced by the
     /// automatic inference, and it survives later data changes.
+    /// <para>
+    /// Replacing a scale also drops the zoom window and the fitted/base domains recorded for the
+    /// channel, so the new scale is not clamped or restored to the previous scale's range.
+    /// </para>
     /// </summary>
     public Chart Scale(Channel channel, IScale scale)
     {
@@ -723,6 +747,13 @@ public partial class Chart : IDisposable
         // so a manual scale survives later data updates.
         _autoFittedChannels.Remove(channel);
         _scales.Set(channel, scale);
+        // The old range and the gesture state built on it belong to the scale that was replaced: a base
+        // domain left behind would otherwise clamp the new scale, and ResetZoom would restore the old range.
+        _baseDomains.Remove(channel);
+        _zoomDomains.Remove(channel);
+        _stickyDomains.Remove(channel);
+        _fittedDomains.Remove(channel);
+        _fittedPadding.Remove(channel);
         _layoutVersion++;
         return this;
     }
@@ -803,6 +834,30 @@ public partial class Chart : IDisposable
     // ── Axis configuration ────────────────────────────────────
 
     /// <summary>
+    /// Keep the data off the ends of <i>every</i> automatically fitted axis - the X axis included, which
+    /// <see cref="AxisConfig.AutoScaleMargin"/> never reached (it only ever reached the value axes).
+    /// <para>
+    /// One switch for the whole chart: true widens both ends of each fitted numeric axis by
+    /// <c>max(2% of its span, 4px in data units)</c>. A per-axis
+    /// <see cref="AxisConfig.AutoScalePadding"/> is read next to it - either one turns an axis' padding on -
+    /// and a mark that draws a width of its own is widened regardless of both (see
+    /// <see cref="Mark.PlotExtentPixels"/>). False (the default) is the exact range of the data.
+    /// </para>
+    /// </summary>
+    public bool AutoScalePadding
+    {
+        get => _autoScalePadding;
+        set
+        {
+            if (_autoScalePadding == value) return;
+            _autoScalePadding = value;
+            InvalidateLayout();
+        }
+    }
+
+    private bool _autoScalePadding;
+
+    /// <summary>
     /// Configure the X axis (title, description, tooltip).
     /// </summary>
     public Chart XAxis(AxisConfig config)
@@ -810,6 +865,7 @@ public partial class Chart : IDisposable
         _xAxisConfig = config;
         // The axis title reserves space in the plot rectangle, so a new (or edited) configuration has to
         // drop the layout caches - the geometry caches of marks are keyed on the layout version.
+        DiscardAutoFittedScale(Channel.X);
         InvalidateLayout();
         return this;
     }
@@ -820,6 +876,7 @@ public partial class Chart : IDisposable
     public Chart YAxis(AxisConfig config)
     {
         _yAxisConfig = config;
+        DiscardAutoFittedScale(Channel.Y);
         InvalidateLayout();
         return this;
     }
@@ -831,8 +888,29 @@ public partial class Chart : IDisposable
     public Chart Y2Axis(AxisConfig config)
     {
         _y2AxisConfig = config;
+        DiscardAutoFittedScale(Channel.Y2);
         InvalidateLayout();
         return this;
+    }
+
+    /// <summary>
+    /// Drop a channel's automatically fitted scale and the state recorded from it, so the next frame fits
+    /// the channel again. Called when the axis configuration that shaped the fit is replaced: a removed
+    /// <see cref="AxisConfig.MaxLimit"/>, <see cref="AxisConfig.AutoScaleMargin"/>,
+    /// <see cref="AxisConfig.NiceDomain"/> or <see cref="AxisConfig.AutoScalePadding"/> has to take effect
+    /// instead of lingering on the old scale. A scale the host installed with <see cref="Scale"/> is not
+    /// automatically fitted and is therefore left untouched.
+    /// </summary>
+    /// <param name="channel">Axis channel whose configuration changed.</param>
+    private void DiscardAutoFittedScale(Channel channel)
+    {
+        if (!_autoFittedChannels.Remove(channel)) return;
+
+        _scales.Remove(channel);
+        _fittedDomains.Remove(channel);
+        _fittedPadding.Remove(channel);
+        _baseDomains.Remove(channel);
+        _stickyDomains.Remove(channel);
     }
 
     /// <summary>

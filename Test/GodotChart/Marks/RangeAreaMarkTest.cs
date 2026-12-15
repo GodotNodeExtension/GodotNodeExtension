@@ -180,7 +180,7 @@ public class RangeAreaMarkTest
             theme: theme, hoveredRowIndex: 0));
 
         AssertThat(canvas.Circles.Count).IsEqual(2);   // upper + lower bound
-        AssertThat(Approx(canvas.Circles[0].Radius, 6f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 6f, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -199,7 +199,7 @@ public class RangeAreaMarkTest
 
         // Both bounds of the selected row are ringed, at the hover marker radius.
         AssertThat(canvas.Circles.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Circles[0].Radius, 6f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 6f, 1e-3f)).IsTrue();
         AssertThat(canvas.StrokeCount).IsEqual(1);
         AssertThat(canvas.StrokeColors[0]).IsEqual(new Color(1f, 0f, 1f));
         AssertThat(canvas.StrokeWidths[0]).IsEqual(4f);

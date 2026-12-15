@@ -5,14 +5,29 @@ using Godot;
 using static GdUnit4.Assertions;
 
 /// <summary>
-/// Assertion helpers the GodotChart suites share. Each of these used to be re-declared in every file that
-/// needed one (twelve copies of an approximation check, six of the exception capture), which is what this
-/// type replaces for new code.
+/// Assertion helpers the GodotChart suites share. Exception capture is unified here:
+/// <see cref="Throws{TException}"/> returns the exception, so a case asserts it is non-null instead of keeping
+/// a private helper with the opposite "did it throw" boolean meaning. Numeric approximation is unified as well:
+/// <see cref="Approx"/> asserts, while <see cref="IsApprox"/> returns the comparison for expression contexts;
+/// suite-specific tolerances are passed explicitly at each call site.
 /// </summary>
 public static class Asserts
 {
-    /// <summary>Whether two floats are within <paramref name="eps"/> of each other.</summary>
-    public static bool Approx(float a, float b, float eps = 1e-3f) => Math.Abs(a - b) <= eps;
+    /// <summary>Assert that two numbers are within <paramref name="eps"/> of each other.</summary>
+    public static void Approx(double actual, double expected, double eps = 1e-9)
+        => AssertThat(Math.Abs(actual - expected) <= eps).IsTrue();
+
+    /// <summary>Whether two numbers are within <paramref name="eps"/> of each other.</summary>
+    public static bool IsApprox(double actual, double expected, double eps = 1e-6)
+        => Math.Abs(actual - expected) <= eps;
+
+    /// <summary>
+    /// Assert that two numbers are either within an absolute <paramref name="eps"/> or within the same
+    /// relative fraction of the expected value (used by the zoom/pan rounding checks).
+    /// </summary>
+    public static void ApproxRelative(double actual, double expected, double eps = 1e-9)
+        => AssertThat(Math.Abs(actual - expected) <= eps
+                      || Math.Abs(actual - expected) <= Math.Abs(expected) * eps).IsTrue();
 
     /// <summary>
     /// The running <see cref="SceneTree"/>, asserted rather than returned as a condition. A case that needs one

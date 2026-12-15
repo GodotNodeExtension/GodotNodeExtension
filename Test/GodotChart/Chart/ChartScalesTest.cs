@@ -8,6 +8,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for the scale layer of <see cref="Chart"/> (Chart.Scales.cs): which encoded column
@@ -26,9 +27,6 @@ public class ChartScalesTest
         TestContexts.Row(("x", 2.0), ("y", 3.0)),
     ];
 
-    /// <summary>Approximate comparison for computed floating point values.</summary>
-    private static void Approx(double actual, double expected, double tolerance = 1e-6)
-        => AssertThat(Math.Abs(actual - expected) <= tolerance).IsTrue();
 
     // ── Scale inference through Render ──────────────────────────────────────
 
@@ -373,6 +371,77 @@ public class ChartScalesTest
         AssertThat(chart.GetSeriesInfo().Count).IsEqual(2);
     }
 
+    /// <summary>
+    /// Replacing a scale must also drop the base domain and zoom window recorded for the scale it replaced:
+    /// the new scale's range is the one a gesture may narrow and ResetZoom returns to.
+    /// </summary>
+    [TestCase]
+    public void ReplacingAScaleDropsItsBaseDomainAndZoomWindow()
+    {
+        var chart = new Chart(new FakeCanvas2D()) { Width = 400f, Height = 300f };
+        chart.Data(TwoPoints());
+        chart.Mark(new LineMark());
+        chart.Encode(Channel.X, "x");
+        chart.Encode(Channel.Y, "y");
+        chart.Render();
+
+        chart.Scale(Channel.Y, new LinearScale(0, 100));
+        chart.Render();
+        AssertThat(chart.TryGetDomain(Channel.Y, out double min, out double max)).IsTrue();
+        AssertThat(min).IsEqual(0.0);
+        AssertThat(max).IsEqual(100.0);
+
+        AssertThat(chart.ZoomDomain(Channel.Y, 0.5, 0.5)).IsTrue();
+        AssertThat(chart.TryGetDomain(Channel.Y, out double zoomMin, out double zoomMax)).IsTrue();
+        Approx(zoomMin, 25.0, 1e-6);
+        Approx(zoomMax, 75.0, 1e-6);
+
+        chart.ResetZoom();
+        AssertThat(chart.TryGetDomain(Channel.Y, out double resetMin, out double resetMax)).IsTrue();
+        AssertThat(resetMin).IsEqual(0.0);
+        AssertThat(resetMax).IsEqual(100.0);
+    }
+
+    /// <summary>
+    /// A stacked mark replaces the Y scale with the summed range in ContributeScales. The zoom window and its
+    /// base domain have to be recorded from that final scale, not from the individual values the fit saw.
+    /// </summary>
+    [TestCase]
+    public void AStackedContributionRefreshesTheBaseDomainForZoomPanAndReset()
+    {
+        var chart = new Chart(new FakeCanvas2D()) { Width = 400f, Height = 300f };
+        chart.Data(new List<DataRow>
+        {
+            TestContexts.Row(("cat", "A"), ("value", 10.0)),
+            TestContexts.Row(("cat", "A"), ("value", 20.0)),
+        });
+        chart.Mark(new IntervalMark { Stack = StackMode.Stack });
+        chart.Encode(Channel.X, "cat");
+        chart.Encode(Channel.Y, "value");
+        chart.Render();
+
+        // The stacked scale covers the category total (30) plus its 5% headroom.
+        AssertThat(chart.TryGetDomain(Channel.Y, out _, out double totalMax)).IsTrue();
+        Approx(totalMax, 31.5, 1e-6);
+
+        AssertThat(chart.ZoomDomain(Channel.Y, 0.5, 0.5)).IsTrue();
+        chart.Render();
+        AssertThat(chart.TryGetDomain(Channel.Y, out double zoomMin, out double zoomMax)).IsTrue();
+        Approx(zoomMin, 7.875, 1e-6);
+        Approx(zoomMax, 23.625, 1e-6);
+
+        AssertThat(chart.PanDomain(Channel.Y, 0.25)).IsTrue();
+        chart.Render();
+        AssertThat(chart.TryGetDomain(Channel.Y, out double panMin, out double panMax)).IsTrue();
+        Approx(panMin, 11.8125, 1e-6);
+        Approx(panMax, 27.5625, 1e-6);
+
+        chart.ResetZoom();
+        AssertThat(chart.TryGetDomain(Channel.Y, out double resetMin, out double resetMax)).IsTrue();
+        Approx(resetMin, 0.0, 1e-6);
+        Approx(resetMax, 31.5, 1e-6);
+    }
+
     // ── Y2 auto-fit ─────────────────────────────────────────────────────────
 
     [TestCase]
@@ -405,10 +474,10 @@ public class ChartScalesTest
         // top end is exact - the same baseline the other cases of this file account for (a fitted value axis
         // reports Min == 0, see ANumericCategoryAxisDoesNotForceZero).
         AssertThat(probe.LastYScaleMin <= 100.0).IsTrue();
-        Approx(probe.LastYScaleMax, 300.0);
+        Approx(probe.LastYScaleMax, 300.0, 1e-6);
 
         // Negative control: the left Y scale was fitted to "value" (0…10) and never saw "cost".
-        Approx(leftProbe.LastYScaleMax, 10.0);
+        Approx(leftProbe.LastYScaleMax, 10.0, 1e-6);
         AssertThat(leftProbe.LastYScaleMax < probe.LastYScaleMax).IsTrue();
 
         // The auto-fit block proper (no Y2 encode at all) reads its field name from the mark's own Y encode
@@ -436,8 +505,48 @@ public class ChartScalesTest
         fallbackChart.Render();
 
         AssertThat(fallbackProbe.LastYScaleType).IsEqual(nameof(LinearScale));
-        Approx(fallbackProbe.LastYScaleMax, 300.0);   // the mark's own 100…300 data
-        Approx(extentProbe.LastYScaleMax, 10.0);      // the chart's 0…10 data, untouched
+        Approx(fallbackProbe.LastYScaleMax, 300.0, 1e-6);   // the mark's own 100…300 data
+        Approx(extentProbe.LastYScaleMax, 10.0, 1e-6);      // the chart's 0…10 data, untouched
+    }
+
+    /// <summary>
+    /// The Y2 automatic fit records its base domain like the primary axis does, so a data change re-bases the
+    /// Y2 zoom/reset range instead of leaving it on the previous data's range.
+    /// </summary>
+    [TestCase]
+    public void Y2AutoFitRefreshesItsBaseDomainForZoomAndResetAfterDataChanges()
+    {
+        var chart = new Chart(new FakeCanvas2D()) { Width = 400f, Height = 300f };
+        chart.Data(new List<DataRow>
+        {
+            TestContexts.Row(("cat", "A"), ("value", 0.0), ("cost", 100.0)),
+            TestContexts.Row(("cat", "B"), ("value", 10.0), ("cost", 300.0)),
+        });
+        // The Y2 scale comes from the mark-bound fallback path (no Channel.Y2 encode), whose fit has to
+        // record its base domain just like the primary automatic fit does.
+        var y2Mark = new CapturingMark { YChannel = Channel.Y2 };
+        y2Mark.Encode(Channel.Y, "cost");
+        chart.Mark(y2Mark);
+        chart.Encode(Channel.X, "cat");
+        chart.Encode(Channel.Y, "value");
+        chart.Render();
+
+        AssertThat(chart.TryGetDomain(Channel.Y2, out _, out double firstMax)).IsTrue();
+        Approx(firstMax, 300.0, 1e-6);
+        AssertThat(chart.ZoomDomain(Channel.Y2, 0.5, 0.5)).IsTrue();
+        chart.Render();
+
+        chart.Data(new List<DataRow>
+        {
+            TestContexts.Row(("cat", "A"), ("value", 0.0), ("cost", 1000.0)),
+            TestContexts.Row(("cat", "B"), ("value", 10.0), ("cost", 3000.0)),
+        });
+        chart.Render();
+        chart.ResetZoom();
+
+        AssertThat(chart.TryGetDomain(Channel.Y2, out double resetMin, out double resetMax)).IsTrue();
+        Approx(resetMin, 0.0, 1e-6);
+        Approx(resetMax, 3000.0, 1e-6);
     }
 
     [TestCase]
@@ -461,7 +570,7 @@ public class ChartScalesTest
         var plot = probe.LastPlot.GetValueOrDefault();
         // A fitted Y2 scale makes Render reserve Theme.Y2LabelReservedWidth on the right; with no Y2
         // mark the plot reaches all the way to Width - PaddingRight.
-        Approx(plot.X + plot.Width, ChartDefaults.Width - ChartDefaults.PaddingRight);
+        Approx(plot.X + plot.Width, ChartDefaults.Width - ChartDefaults.PaddingRight, 1e-6);
     }
 
     // ── Numeric detection ───────────────────────────────────────────────────

@@ -2,8 +2,9 @@
 
 # Chart Types
 
-GodotChart supports 22 chart kinds (`ChartKind`) backed by 20 `Mark` classes (the annotation mark
-`SectionMark` is the 21st subclass and backs no kind), grouped below by
+GodotChart supports 32 chart kinds (`ChartKind`) backed by 30 kind-bearing `Mark` classes; the component
+has 32 non-abstract `Mark` subclasses in total (the annotation mark `SectionMark` and `GeoFieldBandMark`
+back no kind), grouped below by
 coordinate system. The last group holds the waffle, which is a **Cartesian** mark that only turns the axes
 off (`UsesAxes => false`) - it is listed separately because it draws a grid instead of a scale. This guide
 gives the data shape, the field conventions and a construction example for every kind; the full property
@@ -15,7 +16,9 @@ Every chart is fed by rows of key/value fields. The table says what **one row** 
 which fields it reads. Channels (`X`, `Y`, `Color`, ...) are bound to your field names with
 `Chart.Encode(channel, "field")`; the names below are the conventions `ChartView` uses by default.
 A channel is a **binding, not a value**: both `Encode` and the node's `XField` / `YField` / `ColorField` /
-... properties take the *name* of a field, and each row's value in that field drives that element. Types
+... properties take the *name* of a field, and each row's value in that field drives that element. An
+explicitly set `XField` / `YField` / `ColorField` overrides the convention for every kind, including Timeline,
+Sankey, Chord, Box and Candlestick. Types
 that read their own fixed fields (`open`, `min`, `parent`, `start`, ...) are listed with those names -
 they can be renamed through the matching property, not through a channel.
 
@@ -42,6 +45,16 @@ they can be renamed through the matching property, not through a channel.
 | Sankey | one flow | `source` `target` + `Y` weight |
 | Chord | one chord | `source` `target` + `Y` weight |
 | Waffle | one category's share of the grid | `Y` weight, `Color` |
+| Geographic areas (`GeoAreaMark`) | one region (or one grid cell) | the region's key field + `Color` value |
+| Geographic bubbles (`GeoBubbleMark`) | one bubble at a coordinate | `X` longitude, `Y` latitude, `Size`, `Color` |
+| Geographic flows (`GeoFlowMark`) | one curve between two coordinates | `start_lon` `start_lat` `end_lon` `end_lat` + `Size`, `Color` |
+| Geographic paths (`GeoPathMark`) | one line of the geometry (roads, rivers, borders) | the line's key field + `Color`, `Size` |
+| Geographic hexbins (`GeoHexbinMark`) | one hexagonal grid cell over the points | `X` longitude, `Y` latitude, `Size`, `Color` |
+| A geographic density heat map (`GeoHeatmapMark`) | a density summed from the points | `X` longitude, `Y` latitude, `Size` as the row's weight |
+| A geographic dot-density map (`GeoDotDensityMark`) | one dot per unit of a region's value | the region's key field + `Size` as the value |
+| A geographic field (`GeoFieldFillMark`) | a value for every point of the map | `X` longitude, `Y` latitude, `Size` as the value |
+| Geographic isolines (`GeoContourMark`) | one level of the same field | `X` longitude, `Y` latitude, `Size` as the value |
+| A geographic graph (`GeoGraphMark`) | one node, or one edge between two nodes | `id` + `X`/`Y` for a node, `source`/`target` for an edge |
 
 ---
 
@@ -140,7 +153,7 @@ new Chart(canvas)
     .Render();
 ```
 
-**Normalized Stacked:** Set `Stack` to `StackMode.Normalize` to normalize the Y axis to 0–1 (the axis shows decimals; each category sums to 1). A category whose **visible** total is <= 0 is drawn as zero and reported with a warning (hidden series do not count towards the total), and an all-negative stack puts the axis floor below zero.
+**Normalized Stacked:** Set `Stack` to `StackMode.Normalize` to pin the Y axis to 0–1 (the axis shows decimals; each category sums to 1). Negative and non-positive values are treated as 0 in `Normalize` - they do not extend a segment below zero - and a category whose **visible** total is <= 0 is drawn as zero and reported with a warning (hidden series do not count towards the total). `StackMode.Stack` still stacks negative values downward.
 
 **Grouped Bars:** set `GroupedBars = true` (`ChartView.GroupedBars` in the inspector) to lay the series of one category side by side instead of letting them overlap - the sub-bands follow the colour field's series, and the flag has no effect while `Stack` is on.
 
@@ -169,8 +182,9 @@ support.
 
 **Properties:** the full list with defaults is in [LineMark](api-reference.md#linemark). The
 examples above use `StrokeWidth` and `Smooth`, `ShowArea` / `AreaOpacity` for the fill, `Step` for a
-step line and `Stack` for a stacked area (`StackMode.Normalize` follows the same zero-total rule as the
-bar chart); `YChannel` points the line at the right axis - see [Dual Y
+step line and `Stack` for a stacked area (`StackMode.Normalize` pins the Y axis to 0–1 and treats negative
+values as 0, as it does for bars; `StackMode.Stack` still stacks negativity downward); `YChannel` points
+the line at the right axis - see [Dual Y
 Axis](advanced.md#dual-y-axis). In `Stack` mode the hover snap follows the accumulated baseline (the same
 layout the renderer draws), and with `Step` both edges of an area share one interpolation, so the band
 never leaks.
@@ -347,6 +361,7 @@ Five-number summary (Min, Q1, Median, Q3, Max) statistical distribution.
 | `X` → category field | yes | Category (ordinal scale). |
 | `min` `q1` `median` `q3` `max` | yes | Read by name (`MinField` … `MaxField`); a row missing any of them, or holding a non-finite value, disappears. |
 | `Y` → value field | no | Not used for the geometry; the Y range is contributed by the mark itself (so the axis is not squeezed to zero). |
+| `Color` → colour field | no | Fill colour of the box (and the legend). |
 
 ```json
 { "stat": "Attack", "min": 12, "q1": 25, "median": 34, "q3": 41, "max": 55 }
@@ -1034,6 +1049,115 @@ new Chart(canvas)
     .Encode(Channel.Color, "source")
     .Render();
 ```
+
+---
+
+## Geographic Charts
+
+A geographic chart does not lay its rows out on a pair of axes: each row is **joined to a region of a map**, and
+the value colours that region. The geometry is data of its own - read from a file, or built in code - and
+`GeoAreaMark` fills it:
+
+```csharp compile
+// A map from a file, shaded by a table: the region name is the join key on both sides.
+IReadOnlyList<GeoFeature> regions = GeoJsonReader.ParseFile("res://maps/regions.geojson");
+var area = new GeoAreaMark { Features = regions, RowField = "region" };
+
+chart.Mark(area)
+     .Encode(Channel.X, "region")
+     .Encode(Channel.Y, "value")
+     .Encode(Channel.Color, "value");
+chart.SetGeoFrame(GeoFrames.Wgs84());
+chart.Scale(Channel.Color, new SequentialColorScale(0.0, 100.0));   // a ramp, not a colour per category
+```
+
+A region's value also reads as **dots**: `GeoDotDensityMark` places one dot per `Unit` of it inside the region - a
+region chosen by area when the feature is several islands, its holes left empty - so a reader sees how many there
+are **and** where in the region they sit. A filled region says what one number is; a dot map says how much.
+
+**One row is one region.** The join reads a field of the row (the X field by default, or the mark's `RowField`)
+and matches it against the feature's `name`, its `id`, or any property its source carries - see
+`GeoDataJoiner` for the comparers that make real place names meet ("Zhejiang" against "Zhejiang Province") and
+for the three missing strategies. A region whose row is missing is still drawn, in the no-data colour: a map
+that half loaded says so instead of going blank.
+
+**The geometry can come from anywhere.** `GeoJsonReader.ParseFile` reads a `FeatureCollection` or a TopoJSON
+`Topology` (points, lines,
+polygons with holes); `GeoGeometryBuilder` writes the same features in code, including a tile grid and an SVG
+path (`Path` - the `d` data of a shape drawn in a vector tool, its curves flattened, its rings read as a fill or
+its subpaths as outlines); and a
+`ChartView` of kind `GeoArea` with no geometry at all turns the categories of its X field into a grid of cells,
+so a table with no coordinates still draws a map.
+
+**Flows carry two coordinates.** `GeoFlowMark` draws one curve per row from where it starts to where it ends -
+the four ends are the fields `start_lon` `start_lat` `end_lon` `end_lat` (renameable), the weight rides `Size`
+and `Color`, and the curve bulges away from the straight line by `Curvature` times its length, which is what
+keeps a dozen routes over one map readable instead of one thick line. A row with a broken end is skipped on its
+own, and the filled arrow head at the end of each curve says which way it runs (turn it off with
+`ShowArrowHead = false` for a symmetric quantity, where an arrow would claim a direction the data does not have). Like every geographic mark, its layer is hit-tested through the same projected geometry it drew.
+
+**Lines are a layer of their own.** `GeoPathMark` strokes the `LineString` parts of the features handed to it
+- roads, rivers, borders, routes - joined to the rows by `RowField` the way `GeoAreaMark` joins its regions. It
+is the line counterpart of the area mark in both directions: with a colour channel bound it is a data layer
+(each line coloured and widened by the row that joins to it), and with none it is the geometry layer a bubble or
+flow layer sits on. A `ChartView` of kind `GeoPath` with no geometry falls back the same way the area kind does,
+drawing one closed outline per category of the X field.
+
+**Hexagons answer "where is the data dense".** `GeoHexbinMark` bins the rows into a hexagonal grid and shades
+each cell by what fell in it, which is what a cloud of overlapping dots cannot say. The grid is built in the
+projected world, so the cells come out regular on screen whatever the frame does with latitude - they bin the
+*picture*, not the earth - and `Aggregate` (`Count`, `Sum` or `Mean`) decides what a cell's value is:
+`Count` counts the rows in the cell, `Sum` adds their `Size` values and `Mean` averages them. `Radius` is the
+cell size as a fraction of the world's width.
+
+**A field is a value for every point.** `GeoFieldFillMark` paints a scalar field - a value defined everywhere -
+as a continuous colour ramp, and `GeoContourMark` strokes the level lines through the same field with marching
+squares. Hand the mark a field (`Field`: a `RasterField` of a model's grid, a `ScatterField` of stations) or let
+it build one from the rows: the position channels are the coordinates, `Size` is the value, and `Accumulate`
+picks the reading - interpolated between the stations (the default) or summed through a kernel of `Bandwidth`
+into a density. `Levels` on the contour mark is the set of values to trace (five evenly spaced ones when it is
+left empty), and `ClipFeatures` confines the painting to a geometry - the land, for a weather map - with a
+vector clip where the backend has one. `ChartView` defaults `Size` to `value` for `GeoFieldFill`,
+`GeoContour`, `GeoHeatmap`, `GeoDotDensity` and `GeoHexbin`, so a lon/lat/value table needs no `SizeField`;
+`GeoBubble` still needs that field set explicitly. `Resolution` (128 by default) is the sampling grid the contour and band
+marks read the field on and the grid the automatic colour range is measured on; it does not set the fill's
+pixel size. The fill is a bitmap whose edge follows the plot at `SamplesPerPixel` (0.5 by default), is rounded
+up to `ResolutionStep` (128) and is capped at `MaxPixels` (1024). A `GodotFieldRasterizer` brings its own
+`Resolution` for the texture it publishes. Bands that are **geometry** come from `GeoFieldBandMark`: for every break it fills the region the level line
+encloses, from the lowest break upwards, so a class boundary is a vector edge - and drawing the same values with
+`GeoContourMark` puts a line exactly on it. Such a map is painted with a **classed scale** (`ClassColorScale`: a
+range cut into classes of one flat colour each, the first and the last class open), and its legend is the **classed
+axis itself** - the bar cut into one cell per class, the boundaries named where the cells meet, which is how a
+temperature map's key is drawn; `ClassColorScale.FromRamp` reads the classes off a continuous ramp. A table of
+points can also be read straight as a **density**: `GeoHeatmapMark` sums each row through a kernel of `FieldRadius`
+and paints the sum, which answers "where is it dense" in a way a cloud of dots cannot, with `Threshold` - a
+fraction of the hottest part of the field - cutting the pale skirt off the picture. A page that would rather have the GPU paint the field hands the mark a
+`GodotFieldRasterizer` (see
+[Advanced Features](advanced.md#shader-rendered-fields)): the ramp then comes from a `Gradient`, and setting its
+interpolation mode to `Constant` turns the same field into the flat bands of a printed weather map.
+
+**A graph is its own geometry.** `GeoGraphMark` draws a `GeoGraph` - a point at each node's coordinate and a
+line for each edge between two of them - which is the base layer of a map whose geometry is the connection
+rather than an outline: a metro network, a star chart, a supply chain. A directed edge gets an arrow head, and
+like every geometry-layer mark the graph itself is not hit-tested: the bubbles on its nodes and the paths or
+flows along its edges are what a reader interacts with. A `ChartView` of kind `GeoGraph` builds the graph from
+one table - the rows that carry the position fields are the nodes (with `id`, and `name` when they carry one),
+the rows that carry `source` and `target` are the edges - so a network goes into a scene like any other table.
+
+**Two layers, one mark.** With a colour channel bound the mark is the data layer. With `Shade = false` it draws
+outlines only - no fill - which is the base map a bubble or flow layer is laid on. `Shade = false` does not
+hide the legend by itself: if the colour channel is still bound the legend stays; set `Legend = None` or
+leave the colour channel unbound to remove it. The geographic demo page (`Example/GodotChart/ChartGeoDemo.tscn`)
+draws thirteen sections from one GeoJSON file read at runtime: a choropleth, an outline base map, bubbles and
+flows over it, three layers in one frame, a field fill with contours and classed bands, hexbins, paths, a
+network graph, a density heat map and a dot-density map.
+
+**Bubbles carry their own coordinates.** `GeoBubbleMark` places one bubble per row at the coordinate the row
+carries - the position channels hold the longitude and the latitude (`X` and `Y`, with a linear scale that does
+not force a zero baseline), `Size` drives the radius and `Color` the fill, exactly like the scatter marks do
+over a pair of axes. A row whose coordinate is missing or not a number is skipped, and the remaining rows keep
+drawing. In a `ChartView` of kind `GeoBubble` the rows are framed automatically, so a table of longitudes and
+latitudes shows its points without a page to set the view.
 
 ---
 

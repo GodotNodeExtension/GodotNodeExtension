@@ -1,6 +1,5 @@
 namespace GodotNodeExtension.Tests.GodotChart.Marks;
 
-using System;
 using System.Collections.Generic;
 using GdUnit4;
 using Godot;
@@ -8,6 +7,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="TimelineMark"/>: the horizontal interval bars built from
@@ -24,8 +24,6 @@ public class TimelineMarkTest
 
     // ── helpers ─────────────────────────────────────────────────────────────
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -91,7 +89,7 @@ public class TimelineMarkTest
             // channel put both of them in the first row (the unknown category mapped to 0).
             if (canvas.Rects.Count != 2)
                 problems.Add($"{what}: {canvas.Rects.Count} bar(s) instead of 2");
-            else if (Approx(canvas.Rects[0].Y, canvas.Rects[1].Y))
+            else if (IsApprox(canvas.Rects[0].Y, canvas.Rects[1].Y, 0.01))
                 problems.Add($"{what}: both bars landed in the same row");
         }
     }
@@ -130,7 +128,7 @@ public class TimelineMarkTest
 
         // slot = 300/2 = 150, bar = 150 * 0.5 = 75
         AssertThat(canvas.RoundRects.Count).IsEqual(2);
-        AssertThat(Approx(canvas.RoundRects[0].H, 75f)).IsTrue();
+        AssertThat(IsApprox(canvas.RoundRects[0].H, 75f, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -148,7 +146,7 @@ public class TimelineMarkTest
 
         // 0 -> 3 over a [0,5] axis = 3/5 of 400 = 240
         AssertThat(canvas.RoundRects.Count).IsEqual(2);
-        AssertThat(Approx(canvas.RoundRects[0].W, 240f)).IsTrue();
+        AssertThat(IsApprox(canvas.RoundRects[0].W, 240f, 0.01)).IsTrue();
     }
 
     // ── Labels ──────────────────────────────────────────────────────────────
@@ -201,8 +199,8 @@ public class TimelineMarkTest
         // edge is min(start, end) and its width spans the distance between the two endpoints.
         AssertThat(canvas.RoundRects.Count).IsEqual(1);
         var bar = canvas.RoundRects[0];
-        AssertThat(Approx(bar.X, 400f * 1f / 5f)).IsTrue();   // min(3, 1) = 1 over the [0,5] interval axis
-        AssertThat(Approx(bar.W, 400f * 2f / 5f)).IsTrue();    // 3 - 1 = 2 over the same axis
+        AssertThat(IsApprox(bar.X, 400f * 1f / 5f, 0.01)).IsTrue();   // min(3, 1) = 1 over the [0,5] interval axis
+        AssertThat(IsApprox(bar.W, 400f * 2f / 5f, 0.01)).IsTrue();    // 3 - 1 = 2 over the same axis
     }
 
     [TestCase]

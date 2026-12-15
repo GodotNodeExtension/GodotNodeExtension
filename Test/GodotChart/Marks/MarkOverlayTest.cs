@@ -287,6 +287,17 @@ public class MarkOverlayTest
         ("SankeyMark", "a ribbon is drawn at 0.35 alpha and hovers in its own colour: a second pass darkens it"),
         ("ChordMark", "a chord is drawn at 0.4 alpha and hovers in its own colour, same double blend"),
         ("SunburstMark", "an arc is drawn at 0.85 alpha and its angles come from a recursive ring walk"),
+        ("GeoAreaMark", "a region hovers by brightening its own fill, and the overlay would need the polygon walk again for every region"),
+        ("GeoBubbleMark", "a bubble hovers by brightening its own fill and the overlay would project the table again for a fade over a few pixels"),
+        ("GeoContourMark", "an isoline hovers by brightening its own stroke, and the overlay would have to re-run contour extraction for the whole field"),
+        ("GeoDotDensityMark", "a region hovers by brightening its own dots, and the overlay would have to place every dot again for a fade over a few pixels"),
+        ("GeoFieldBandMark", "a band hovers by brightening its own fill, and the overlay would have to re-extract the contour regions for every class"),
+        ("GeoFieldFillMark", "the field is one raster image and hovers by brightening it, so the overlay would have to rebuild the field image"),
+        ("GeoFlowMark", "a flow hovers by brightening its own curve, and the overlay would have to project both ends of every route again for that"),
+        ("GeoGraphMark", "the network paints no interaction state of its own - the layers over it are what a reader hits - so the data layer loses nothing"),
+        ("GeoHeatmapMark", "the density surface is one raster image and hovers by brightening it, so the overlay would have to rebuild the field image"),
+        ("GeoHexbinMark", "a cell hovers by brightening its own fill, and the overlay would have to rebuild the hexagon grid for that"),
+        ("GeoPathMark", "a line hovers by brightening its own stroke, and the overlay would have to project every path again for that"),
     ];
 
     /// <summary>
@@ -326,7 +337,9 @@ public class MarkOverlayTest
                     problems.Add($"{name}: answers true although it is listed as a data-layer mark");
 
                 int reportedBefore = log.WarningsContaining("UseLayerCache").Length;
-                var canvas = new FakeCanvas2D();
+                // The field marks paint through a recorded image: accept it so the single pass really runs
+                // the whole mark instead of failing at LoadImage.
+                var canvas = new FakeCanvas2D { AcceptImages = true };
                 var chart = MarkCases.Build(canvas, markCase);
                 chart.UseLayerCache = true;
                 chart.Hover(1);

@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="RadarMark"/>.
@@ -27,8 +28,6 @@ public class RadarMarkTest
 
     // ── shared helpers ──
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static (RadarMark Mark, FakeCanvas2D Canvas, MarkContext Ctx) RadarCtx(
         List<DataRow> rows, IReadOnlySet<string>? hiddenSeries = null)
@@ -68,7 +67,7 @@ public class RadarMarkTest
         mark.Render(ctx);
 
         AssertThat(canvas.Circles.Count).IsEqual(6);   // 3 dimensions x 2 series
-        AssertThat(canvas.Circles.All(c => Approx(c.Radius, 7))).IsTrue();
+        AssertThat(canvas.Circles.All(c => IsApprox(c.Radius, 7, 0.01))).IsTrue();
     }
 
     [TestCase]
@@ -86,8 +85,8 @@ public class RadarMarkTest
         }
 
         // The domain is [0, 20] and the largest value is 20, so one vertex sits on the outer radius.
-        AssertThat(Approx(MaxVertexRadius(0.5f), 75, 0.5)).IsTrue();
-        AssertThat(Approx(MaxVertexRadius(0.9f), 135, 0.5)).IsTrue();
+        AssertThat(IsApprox(MaxVertexRadius(0.5f), 75, 0.5)).IsTrue();
+        AssertThat(IsApprox(MaxVertexRadius(0.9f), 135, 0.5)).IsTrue();
     }
 
     [TestCase]
@@ -140,7 +139,7 @@ public class RadarMarkTest
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.RowIndex).IsEqual(0);
         AssertThat(hit.Label).IsEqual("A: 10");
-        AssertThat(Approx(hit.ScreenX, 200f, 0.5)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenX, 200f, 0.5)).IsTrue();
     }
 
     // ── Degenerate data ──

@@ -163,6 +163,27 @@ public class PieMark : Mark
     /// <param name="progress">Entry progress in [0, 1].</param>
     private float SweepEnd(float progress) => StartAngle + MathF.Tau * progress;
 
+    /// <summary>
+    /// Screen offset of one slice: the hover explode moves the hovered slice outward along its
+    /// mid-angle, while every other slice (and every slice while the effect is off) stays at (0, 0).
+    /// <para>
+    /// <see cref="Render"/> draws the hovered wedge at this offset and <see cref="HitTest"/> measures it
+    /// at the same offset, so the drawn outer edge of the exploded slice stays hittable instead of
+    /// falling outside the un-moved circle (which used to drop the hover as soon as it started).
+    /// </para>
+    /// </summary>
+    /// <param name="ctx">Context of the frame.</param>
+    /// <param name="outerR">Outer radius of the pie.</param>
+    /// <param name="midAngle">Mid-angle of the slice in its currently drawn (clipped) sweep.</param>
+    /// <param name="hovered">True when this slice is the hovered one.</param>
+    private (float X, float Y) SliceOffset(MarkContext ctx, float outerR, float midAngle, bool hovered)
+    {
+        if (!hovered || !IsHoverExplodeEnabled(ctx)) return (0f, 0f);
+        float explodeRatio = ExplodeRatio ?? (ctx.Theme ?? ChartTheme.Default).PieExplodeRatio;
+        float explode = outerR * explodeRatio;
+        return (MathF.Cos(midAngle) * explode, MathF.Sin(midAngle) * explode);
+    }
+
     /// <inheritdoc />
     public override void Render(MarkContext ctx)
     {
@@ -204,15 +225,10 @@ public class PieMark : Mark
             bool isHovered  = i == ctx.HoveredRowIndex;
             bool isSelected = i == ctx.SelectedRowIndex;
 
-            float offsetX = 0f, offsetY = 0f;
-            if (isHovered && IsHoverExplodeEnabled(ctx))
-            {
-                float midAngle = currentAngle + clippedSweep / 2f;
-                float explodeRatio = ExplodeRatio ?? (ctx.Theme ?? ChartTheme.Default).PieExplodeRatio;
-                float explode  = outerR * explodeRatio;
-                offsetX = MathF.Cos(midAngle) * explode;
-                offsetY = MathF.Sin(midAngle) * explode;
-            }
+            // The hovered slice moves outward along the mid-angle of what is currently drawn; the same
+            // offset is used by HitTest.
+            var (offsetX, offsetY) =
+                SliceOffset(ctx, outerR, currentAngle + clippedSweep / 2f, isHovered);
 
             float endAngle = currentAngle + clippedSweep;
 
@@ -380,16 +396,10 @@ public class PieMark : Mark
         var (cx, cy, outerR) = PieGeometry(ctx);
         float innerR = outerR * InnerRadius;
 
-        float dist = PolarGeometry.Distance(cx, cy, screenPos.X, screenPos.Y);
-        if (dist > outerR || dist < innerR) return null;
-
         // Only the part of the sweep the entry animation has already drawn is hittable: the same
         // limit Render clips every arc at.
         float revealed = SweepEnd(ComputeAnimProgress(ctx)) - StartAngle;
         if (revealed <= 0f) return null;
-
-        float relAngle = PolarGeometry.RelativeAngle(
-            PolarGeometry.AngleOf(cx, cy, screenPos.X, screenPos.Y), StartAngle);
 
         float currentAngle = 0f;
         for (int i = 0; i < ctx.Data.Count; i++)
@@ -407,16 +417,30 @@ public class PieMark : Mark
             if (currentAngle >= revealed) break;
             float clippedSweep = MathF.Min(sweep, revealed - currentAngle);
 
-            if (relAngle >= currentAngle && relAngle < currentAngle + clippedSweep)
+            // The hovered slice is drawn moved outward along its mid-angle, so its hit area has to move
+            // with it: measuring only the un-moved wedge loses the outer edge of the exploded slice (and
+            // the hover drops as soon as it starts). The un-moved wedge of the hovered row is accepted
+            // as well, so a pointer resting on the original outline keeps the hover instead of toggling
+            // between the two geometries.
+            bool isHovered = i == ctx.HoveredRowIndex;
+            float midAngle = StartAngle + currentAngle + clippedSweep / 2f;
+            var (offsetX, offsetY) = SliceOffset(ctx, outerR, midAngle, isHovered);
+
+            bool inside = HitSlice(screenPos, cx, cy, outerR, innerR, currentAngle, clippedSweep);
+            if (!inside && isHovered && (offsetX != 0f || offsetY != 0f))
+                inside = HitSlice(screenPos, cx + offsetX, cy + offsetY, outerR, innerR,
+                                  currentAngle, clippedSweep);
+
+            if (inside)
             {
                 var xRaw = ctx.Encodes.Has(Channel.X)
                     ? ctx.Encodes.Resolve(Channel.X, row) : null;
-                float midAngle = StartAngle + currentAngle + sweep / 2f;
                 return new HitResult
                 {
                     Hit      = true, Row = row, RowIndex = i,
-                    ScreenX  = cx + MathF.Cos(midAngle) * outerR * 0.6f,
-                    ScreenY  = cy + MathF.Sin(midAngle) * outerR * 0.6f,
+                    // Anchor the returned centre on the drawn (possibly exploded) slice.
+                    ScreenX  = cx + offsetX + MathF.Cos(midAngle) * outerR * 0.6f,
+                    ScreenY  = cy + offsetY + MathF.Sin(midAngle) * outerR * 0.6f,
                     Label    = $"{xRaw}: {val:G4}",
                     // Same key Render resolves for this row (Color channel), so hover/focus agrees.
                     SeriesKey = ResolveSeriesKey(ctx, row),
@@ -426,5 +450,23 @@ public class PieMark : Mark
             currentAngle += sweep;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="screenPos"/> lies inside one slice wedge: radius
+    /// <paramref name="outerR"/>, hole <paramref name="innerR"/>, centred at
+    /// (<paramref name="centreX"/>, <paramref name="centreY"/>), spanning
+    /// <paramref name="relativeStart"/> to <paramref name="relativeStart"/> +
+    /// <paramref name="sweep"/> radians past <see cref="StartAngle"/>.
+    /// </summary>
+    private bool HitSlice(Vector2 screenPos, float centreX, float centreY, float outerR, float innerR,
+        float relativeStart, float sweep)
+    {
+        float dist = PolarGeometry.Distance(centreX, centreY, screenPos.X, screenPos.Y);
+        if (dist > outerR || dist < innerR) return false;
+
+        float relAngle = PolarGeometry.RelativeAngle(
+            PolarGeometry.AngleOf(centreX, centreY, screenPos.X, screenPos.Y), StartAngle);
+        return relAngle >= relativeStart && relAngle < relativeStart + sweep;
     }
 }

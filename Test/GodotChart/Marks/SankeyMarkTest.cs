@@ -10,6 +10,7 @@ using GodotNodeExtension.Component.GodotChart.Canvas;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="SankeyMark"/>: the node boxes and flow paths it draws,
@@ -24,8 +25,6 @@ public class SankeyMarkTest
 
     // ── helpers ─────────────────────────────────────────────────────────────
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -80,7 +79,7 @@ public class SankeyMarkTest
         mark.Render(ctx);
 
         AssertThat(canvas.Rects.Count).IsEqual(3);   // one rect per node, no other rect
-        AssertThat(canvas.Rects.All(r => Approx(r.W, 30))).IsTrue();
+        AssertThat(canvas.Rects.All(r => IsApprox(r.W, 30, 0.01))).IsTrue();
     }
 
     [TestCase]
@@ -170,7 +169,7 @@ public class SankeyMarkTest
         AssertThat(xs[1] > xs[0] && xs[2] > xs[1]).IsTrue();
         AssertThat(xs[0] > 0).IsTrue();             // the default ColumnGap pulls the first column right
         // The last column is always flush with the right edge of the plot.
-        AssertThat(Approx(canvas.Rects.Max(r => r.X + r.W), 400)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects.Max(r => r.X + r.W), 400, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -189,13 +188,13 @@ public class SankeyMarkTest
         var spread = Columns(0f);
         var packed = Columns(0.9f);
 
-        AssertThat(Approx(spread.FirstX, 0)).IsTrue();
+        AssertThat(IsApprox(spread.FirstX, 0, 0.01)).IsTrue();
         AssertThat(packed.FirstX > spread.FirstX).IsTrue();
-        AssertThat(Approx(packed.FirstX, 384f - 2f * (192f + 0.9f * (16f - 192f)))).IsTrue();
+        AssertThat(IsApprox(packed.FirstX, 384f - 2f * (192f + 0.9f * (16f - 192f)), 0.01)).IsTrue();
 
         // Both values keep the same anchor: the last column ends on the plot's right edge.
-        AssertThat(Approx(spread.LastRight, 400)).IsTrue();
-        AssertThat(Approx(packed.LastRight, 400)).IsTrue();
+        AssertThat(IsApprox(spread.LastRight, 400, 0.01)).IsTrue();
+        AssertThat(IsApprox(packed.LastRight, 400, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -216,13 +215,13 @@ public class SankeyMarkTest
             mark.Render(ctx);
 
             float columnX = canvas.Rects.Min(r => r.X);
-            var column = canvas.Rects.Where(r => Approx(r.X, columnX)).OrderBy(r => r.Y).ToList();
+            var column = canvas.Rects.Where(r => IsApprox(r.X, columnX, 0.01)).OrderBy(r => r.Y).ToList();
             AssertThat(column.Count).IsEqual(2);
             return column[1].Y - (column[0].Y + column[0].H);
         }
 
-        AssertThat(Approx(GapBetweenLeftColumnNodes(8f), 8)).IsTrue();
-        AssertThat(Approx(GapBetweenLeftColumnNodes(40f), 40)).IsTrue();
+        AssertThat(IsApprox(GapBetweenLeftColumnNodes(8f), 8, 0.01)).IsTrue();
+        AssertThat(IsApprox(GapBetweenLeftColumnNodes(40f), 40, 0.01)).IsTrue();
     }
 
     // ── Degenerate data ─────────────────────────────────────────────────────
@@ -288,14 +287,14 @@ public class SankeyMarkTest
         // Node A is alone in the left-most column; its centre is left of every flow, so no flow
         // claims it first.
         float columnX = canvas.Rects.Min(r => r.X);
-        var node = canvas.Rects.First(r => Approx(r.X, columnX));
+        var node = canvas.Rects.First(r => IsApprox(r.X, columnX, 0.01));
         var hit = mark.HitTest(ctx, new Vector2(node.X + node.W / 2f, node.Y + node.H / 2f));
 
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.RowIndex).IsEqual(-1);   // a node is not backed by a single row
         AssertThat(hit.Row).IsNull();            // ... so it must not name a row either
         AssertThat(hit.Label).IsEqual("A");
-        AssertThat(Approx(hit.ScreenX, node.X + node.W / 2f)).IsTrue();
+        AssertThat(IsApprox(hit.ScreenX, node.X + node.W / 2f, 0.01)).IsTrue();
     }
 
     [TestCase]

@@ -31,8 +31,8 @@ carry the field simply contributes no value for that channel.
 | `WindowSize` | `int` | `0` | Keep at most this many rows while streaming; `AddRow` drops the oldest past it (0 = unlimited) |
 | `XField` | `string` | `""` | Field mapped to the X channel (category); empty uses the kind default |
 | `YField` | `string` | `""` | Field mapped to the Y channel (value) |
-| `ColorField` | `string` | `""` | Field mapped to the colour channel (drives the legend); empty uses `series`, or the category for Pie / Donut / Funnel / Waffle. A field of colours (`Color` values or `"#rrggbb"` strings) is used as it is, and `constant:#ff8800` paints the whole chart in one colour |
-| `SizeField` | `string` | `""` | Field mapped to the size channel (bubble charts): the value maps `PointSizeMin`…`PointSizeMin + PointSizeRange` px over the column's data extent |
+| `ColorField` | `string` | `""` | Field mapped to the colour channel (drives the legend); an explicit name always wins, including for Timeline, Sankey, Chord, Box and Candlestick. Empty uses `series` when the rows carry it, otherwise the category for Pie / Donut / Funnel / Waffle, the Y field for GeoArea / GeoFlow, and no colour channel for the other kinds. A field of colours (`Color` values or `"#rrggbb"` strings) is used as it is, and `constant:#ff8800` paints the whole chart in one colour |
+| `SizeField` | `string` | `""` | Field mapped to the size channel: in bubble charts it maps `PointSizeMin`…`PointSizeMin + PointSizeRange` px over the column's data extent (GeoBubbleMark uses its own `MinRadius`…`MaxRadius` and still needs the field set); for the geographic value marks (GeoFieldFill / GeoContour / GeoHeatmap / GeoDotDensity / GeoHexbin) it is the value field, and an empty name defaults to `value` |
 | `ShapeField` | `string` | `""` | Field mapped to the shape channel (symbol per category) |
 | `OpacityField` | `string` | `""` | Field mapped to the opacity channel: the value maps `0`…`max` of the column onto `0`…`1` (clamped) |
 | `XAxisTitle` / `XAxisUnit` | `string` | `""` | X axis title / unit (the unit shows in the axis tooltip) |
@@ -47,7 +47,8 @@ carry the field simply contributes no value for that channel.
 | `XAxisLabelRotation` | `float` | `0` | Rotation of the X-axis tick labels in degrees; `0` keeps them horizontal (long category names show in full instead of every second one) |
 | `ZoomMode` | `ChartZoomMode` | `None` | Wheel zoom and drag pan (`ZoomX` / `PanX` / `X` / `Y` / `Both`); `None` leaves the wheel to the host |
 | `ZoomFactor` | `float` | `1.2` | Zoom per wheel notch |
-| `PanButton` | `MouseButton` | `Left` | Button that drags the window |
+| `PanButton` | `MouseButton` | `Left` | Button that drags the window (and the map, for a geographic chart) |
+| `GeoInteraction` | `ChartGeoInteraction` | `PanZoom` | Which pointer gestures navigate a chart whose marks are geographic: `None` / `Pan` / `Zoom` / `PanZoom`. Ctrl+wheel zooms, the `PanButton` drags the map, and a click without a drag still selects |
 | `ResetZoomOnDoubleClick` | `bool` | `true` | Double click resets the zoom |
 | `SectionLevels` | `Array[float]` | empty | Reference lines, see `SectionMark` |
 | `SectionBandFrom` / `SectionBandTo` | `float` | `0` | Ends of a reference band; equal values draw none |
@@ -59,16 +60,17 @@ carry the field simply contributes no value for that channel.
 | `DiagramMaxNodes` | `int` | `0` | Node budget for a treemap or sankey (`0` keeps the mark's own default); rows past it are not drawn and the mark warns |
 | `Title` | `string` | `""` | Chart title |
 | `ThemeKind` | `ChartThemeKind` | `Dark` | Built-in palette (`Dark` / `Light`) |
-| `ColorMapping` | `ColorMappingKind` | `Auto` | How the colour channel maps values: `Auto` (colours as they are, everything else categorical), `Category`, `Identity`, `Sequential`, `Diverging` |
+| `ColorMapping` | `ColorMappingKind` | `Auto` | How the colour channel maps values: `Auto` (colours as they are, everything else categorical), `Category`, `Identity`, `Sequential`, `Diverging`. `Sequential` maps a numeric column through `ChartTheme.SequentialGradient`; `Diverging` uses the fixed blue/white/red ramp of `DivergingColorScale` and does not read the theme gradient |
 | `XAxisRange` / `YAxisRange` | `Vector2` | `(0, 0)` | Pinned `(min, max)` domain of that axis; `(0, 0)` fits the data. Only a numeric axis is pinned - a category axis ignores it |
 | `YAxisAutoScaleMargin` | `float` | `0` | Fraction of the domain the auto-fit keeps as a margin, so small moves do not refit the axis (`0` refits whenever the data leaves the domain) |
 | `YAxisNiceDomain` | `bool` | `false` | Round the auto-fitted domain out to a `{1, 2, 5} x 10^n` step |
+| `AutoScalePadding` | `bool` | `false` | Leave room at both ends of a fitted axis so the **data** does not touch the axis line. A mark that draws a width out of its data position (a bubble, a lollipop dot, a milestone marker) gets that room whether or not this is on; a line, which has no width, only gets it when it is. Distinct from `YAxisAutoScaleMargin`, which keeps the *ticks* from jittering |
 | `YAxisMinLimit` / `YAxisMaxLimit` | `float` | `NaN` | Pin one end of the Y axis (`NaN` keeps it free); the other end still follows the data |
 | `SizeRange` | `Vector2` | `(0, 0)` | `(min, max)` radius in pixels for the size channel; `(0, 0)` uses `PointSizeMin`…`PointSizeMin + PointSizeRange` |
 | `OpacityRange` | `Vector2` | `(0, 0)` | `(min, max)` opacity for the opacity channel; `(0, 0)` maps onto the full `0…1` |
 | `ShapeSymbols` | `Array<ShapeKind>` | empty | Symbols the shape channel cycles through; empty uses the default vocabulary |
 | `GroupedBars` | `bool` | `false` | Bar kinds: lay the series of one category side by side instead of overlapping them (ignored while the mark is stacked) |
-| `Stack` | `StackMode` | `None` | Bar and area kinds: `None` / `Stack` / `Normalize` |
+| `Stack` | `StackMode` | `None` | Bar and area kinds: `None` / `Stack` / `Normalize`; `Normalize` pins the Y axis to 0–1 and treats negative values as 0, while `Stack` keeps stacking them downward |
 | `Decimate` | `DecimateMode` | `Auto` | Point reduction for line and area kinds: `Auto` keeps the lowest and highest point of every pixel column, `On` reduces even when the series fits, `Off` draws every row |
 | `CustomTheme` | `ChartTheme?` | null | Theme resource (colours, line widths, sizes, font, palette); null uses the built-in palette of `ThemeKind`. The node only reads it, and follows its `changed` signal |
 | `LayeredRendering` | `bool` | `false` | Keep the non-interactive layer in an image and repaint only the overlay (hover/selection, crosshair, tooltip) while the pointer moves. Reaches the chart as `Chart.UseLayerCache` - see [Layered rendering](#layered-rendering) |
@@ -77,6 +79,13 @@ carry the field simply contributes no value for that channel.
 | `PlotAlignVertical` | `VerticalAlignment` | `Center` | Same, vertically |
 | `EditorPreview` | `bool` | `true` | Also draw the chart inside the editor (the node is a tool script) |
 | `IgnoreContentMinimumSize` | `bool` | `false` | Report the plot's own minimum size instead of the content's (title, legend, axis labels), so a page may squeeze the node |
+
+**Map gestures.** A geographic chart is navigated through `GeoInteraction` (default `PanZoom`), not through
+`ZoomMode`: Ctrl+wheel zooms around the pointer (a plain wheel stays unhandled so a hosting page can scroll), the
+`PanButton` (default `Left`) drags the map, and a click without a drag still reaches the normal click / selection
+path, so region selection, `OnClick` and legend clicks keep working. Double-click is not a map gesture: it keeps
+its Cartesian meaning (it resets the Cartesian zoom when `ZoomMode` is on and `ResetZoomOnDoubleClick` is true);
+what a map should show after a reset is the page's call, not the node's.
 
 ```csharp compile
 // The ChartView exports a page either writes in the scene or sets from code. Every one of them is shown on a
@@ -104,16 +113,20 @@ view.SectionDashed = false;             // solid instead of dashed
 ### Default Field Bindings
 
 `Kind` is always explicit - the node never infers it from the rows (see the `ChartKind` list below).
-These are the fields `ChartView` binds per kind; an explicit `XField` / `YField` / `ColorField` always wins.
+These are the fields `ChartView` binds per kind; an explicit `XField` / `YField` / `ColorField` always wins,
+including on Timeline, Sankey, Chord, Box and Candlestick.
 
 | Kind | Encodings |
 |------|-----------|
 | Heatmap | `X` ← `x`, `Y` ← `y`, `Color` ← `value` |
-| Timeline | `Y` ← `category`, `X` ← `value` (categories vertical, ranges horizontal) |
+| Timeline | `Y` ← `category`, `X` ← `value` (categories vertical, ranges horizontal); `Color` ← `series` when the rows carry it |
 | Milestone | `X` ← `time`, `Y` ← `lane`; `Color` ← `series` when the rows carry that field - no value channel is bound |
-| Sankey, Chord | `Y` ← `value`; the marks read `source` / `target` by name |
-| Box, Candlestick | `X` ← `category` only - the value domain comes from the mark's own fields (`min`…`max`, `open`…`close`), so encoding Y would drag the axis to zero |
-| Pie, Donut, Funnel, Waffle | `X` ← `category`, `Y` ← `value`; `Color` ← `category`, because one row *is* one slice / stage / cell and the category names it - one palette colour each, and the legend lists the categories |
+| Sankey, Chord | `Y` ← `value`; `Color` ← `series` when the rows carry it; the marks read `source` / `target` by name |
+| Box, Candlestick | `X` ← `category` only - the value domain comes from the mark's own fields (`min`…`max`, `open`…`close`), so encoding Y would drag the axis to zero; `Color` ← `series` when the rows carry it |
+| Pie, Donut, Funnel, Waffle | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry it, otherwise the X field (the category), because one row *is* one slice / stage / cell |
+| GeoArea, GeoFlow | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry it, otherwise the Y field |
+| GeoFieldFill, GeoContour, GeoHeatmap, GeoDotDensity, GeoHexbin | `X` ← `category`, `Y` ← `value`, `Size` ← `value`; `Color` ← `series` when the rows carry it |
+| GeoBubble | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry it; `Size` is not bound - set `SizeField` explicitly |
 | Every other kind | `X` ← `category`, `Y` ← `value`; `Color` ← `series` when the rows carry that field |
 
 `SizeField`, `OpacityField` and `ShapeField` are encoded only when the rows actually carry the field. A second
@@ -146,7 +159,8 @@ value axis (`Channel.Y2`) is not part of the node: build it with the `Chart` API
 
 `Bar`, `Line`, `Area`, `Scatter`, `RangeArea`, `Pie`, `Donut`, `Radar`, `Violin`, `Box`,
 `Candlestick`, `Heatmap`, `Treemap`, `Sunburst`, `Sankey`, `Chord`, `Gauge`, `Funnel`, `Waffle`,
-`Timeline`, `Lollipop`, `Milestone`.
+`Timeline`, `Lollipop`, `Milestone`, `GeoArea`, `GeoBubble`, `GeoFlow`, `GeoPath`, `GeoHexbin`,
+`GeoFieldFill`, `GeoContour`, `GeoGraph`, `GeoHeatmap`, `GeoDotDensity`.
 
 ### ChartThemeKind (Enum)
 
@@ -155,7 +169,15 @@ value axis (`Channel.Y2`) is not part of the node: build it with the `Chart` API
 ### ColorMappingKind (Enum)
 
 `Auto`, `Category`, `Identity`, `Sequential`, `Diverging` - how the colour channel turns values into
-colours (see `ChartView.ColorMapping`; the mapping is configured per view, not per mark).
+colours (see `ChartView.ColorMapping`; the mapping is configured per view, not per mark). `Sequential` reads
+the theme's `SequentialGradient`; `Diverging` uses the built-in `DivergingColorScale` ramp (blue / white / red)
+and does not read the theme gradient.
+
+### ChartGeoInteraction (Enum)
+
+Flags enum for the map gestures of a `ChartView` whose marks are geographic (see `ChartView.GeoInteraction`):
+`None`, `Pan`, `Zoom`, `PanZoom` (the default). Ctrl+wheel zooms around the pointer, the `PanButton` (default
+`Left`) drags the map, and a click without a drag still selects.
 
 ---
 ### SectionMark (Mark)
@@ -192,6 +214,7 @@ Every axis is configured through an `AxisConfig` (`chart.XAxis(...)`, `chart.YAx
 | `LabelRotation` | `float?` | `null` | Rotation of this axis' tick labels in degrees (X axis only) |
 | `AutoScaleMargin` | `float?` | `null` | Margin a sticky auto-scaled axis keeps around the data; inside it the domain does not move |
 | `NiceDomain` | `bool` | `false` | Round the fitted domain out to a {1, 2, 5} x 10^n step |
+| `AutoScalePadding` | `bool` | `false` | Per-axis form of the chart's own switch: `true` keeps the data off this axis' line (the room is computed, there is no number to set) |
 | `MinLimit` / `MaxLimit` | `double?` | `null` | Pin one end and keep fitting the other |
 
 ## Chart (Main Entry Point)
@@ -286,7 +309,7 @@ it was. Where the chart ends as a whole is `DrawnBounds`, which follows the deco
 
 | Property / Method | Type | Description |
 |-------------------|------|-------------|
-| `GetSeriesInfo()` | IReadOnlyList<(string, Color)> | All series with colors |
+| `GetSeriesInfo()` | IReadOnlyList<(string, Color)> | Categorical series (from an `ICategoricalColorScale`) with their colours; empty when the colour scale is continuous |
 | `GetRenderDataSnapshot()` | IReadOnlyList\<DataRow\> | Render data snapshot |
 | `CurrentFocusedSeries` | string? | Currently focused series |
 | `CurrentSelectedRowIndex` | int | Selected row index |
@@ -441,7 +464,335 @@ public enum MarkCoordinate
     Polar,          // Radial
     Hierarchical,   // Tree layout
     Flow,           // Network flow
+    Geographic,     // A coordinate frame: a map, a globe, a game world
 }
+```
+
+Marks of different coordinate systems cannot be combined in one chart (see
+[Coordinate System Compatibility](advanced.md#coordinate-system-compatibility)). A geographic mark places its data
+through a coordinate frame instead of through the scales, and draws no X/Y axes.
+
+---
+
+## Geographic Coordinates
+
+Data does not always live on a pair of scales: it can have a position in a geography - a latitude and a
+longitude, the map of an invented planet, or a game world in its own units. Two objects carry that. A
+**frame** says what a coordinate means and how it lands in the normalized world marks are drawn in; a
+**viewport** says which part of that world is shown and at what scale.
+
+Both are public, so the projection is available to your own code as well: turning a coordinate into a
+screen position, or a click back into a coordinate, is a call each. The built-in marks read the scales; a
+frame with a viewport is how a position in a geography is placed, and a custom mark or a custom drawing
+uses exactly the same two objects.
+
+### IGeoFrame
+
+```csharp
+public interface IGeoFrame
+{
+    string  Name       { get; }   // for diagnostics
+    double  Aspect     { get; }   // world width / height at equal scale
+    double  WorldWidth { get; }   // horizontal extent, in the frame's own units
+    bool    WrapsX     { get; }   // the horizontal axis wraps (a sphere's 360°)
+    double? MaxAbsY    { get; }   // vertical truncation (±85.05112878° for Web Mercator, null on a plane)
+
+    (double U, double V) Normalize(double x, double y);    // coordinate -> normalized [0, 1]², north up
+    (double X, double Y) Denormalize(double u, double v);  // normalized -> coordinate
+    double WrapX(double x);                                // fold a coordinate into the frame's own range
+}
+```
+
+| Factory | Coordinates | Projection | `WrapsX` |
+|---------|-------------|------------|----------|
+| `GeoFrames.Wgs84()` | longitude, latitude | Web Mercator | true |
+| `GeoFrames.Wgs84(GeoProjections.Equirectangular)` | longitude, latitude, poles included | plate carrée | true |
+| `GeoFrames.CustomSphere(minLng, maxLng, minLat, maxLat)` | degrees over the ranges given | identity over those ranges | true |
+| `GeoFrames.CustomPlane(minX, minY, maxX, maxY)` | world units, pixels, an abstract layout | none | false |
+
+Normalized coordinates run bottom to top (north is up), and a frame's `Aspect` is what keeps its world
+from being stretched: a viewport scales both axes by the same number of pixels per unit, so a map is not
+distorted by a wide or a tall plot. A sphere frame's `Normalize` leaves the poles to the projection
+(Web Mercator truncates them) and a wrapped longitude may fall outside `[0, 1]`, which is what lets the
+same meridian be drawn one world to the left or right.
+
+### IGeoProjection
+
+A sphere frame normalizes through a projection: longitude and latitude in, normalized world out.
+
+```csharp
+public interface IGeoProjection
+{
+    string Name        { get; }
+    double MaxLatitude { get; }   // 85.05112878 for Web Mercator, 90 for plate carrée
+    double Aspect      { get; }   // 1 (a square world) for Web Mercator, 2 for plate carrée
+
+    (double U, double V) Forward(double longitude, double latitude);
+    (double Longitude, double Latitude) Inverse(double u, double v);
+}
+```
+
+| Projection | Description |
+|------------|-------------|
+| `GeoProjections.WebMercator` | The default, and the scheme mainstream map services and tile sets use: conformal, with the poles truncated at ±85.05112878° |
+| `GeoProjections.Equirectangular` | Longitude and latitude used as flat coordinates (a 360° x 180° world): shows the poles and keeps areas comparable to the degree grid |
+| `GeoProjections.Identity(minLng, maxLng, minLat, maxLat)` | The ranges given are the world, equally scaled in degrees; the default projection of `CustomSphere` |
+
+A projection is a pure function of its input, so one instance can be shared and the arithmetic can be
+reused outside a chart. Implement the interface for another scheme and pass it to
+`GeoFrames.Wgs84(projection)` or `GeoFrames.CustomSphere(..., projection)`.
+
+### GeoViewport
+
+The window a chart looks at its frame through: a centre, in the frame's own coordinates, and a zoom level.
+One zoom level is one resolution for both axes, which is what keeps a map's shape - a pair of per-axis
+windows (`ZoomDomain` / `PanDomain`) could not.
+
+```csharp
+public sealed class GeoViewport
+{
+    public GeoViewport(IGeoFrame frame);
+
+    public IGeoFrame  Frame     { get; }
+    public double     CenterX   { get; private set; }
+    public double     CenterY   { get; private set; }
+    public double     ZoomLevel { get; private set; }   // every step doubles the world's pixel size
+    public bool       WrapsX    { get; private set; }
+    public GeoBounds? PanBounds { get; private set; }
+    public event Action? Changed;                       // raised whenever the view moves
+
+    public double WorldWidthPixels  { get; }
+    public double WorldHeightPixels { get; }
+    public double PixelsPerUnit     { get; }            // pixels per horizontal unit of the frame
+}
+```
+
+| Member | Description |
+|--------|-------------|
+| `Project(double x, double y, in PlotArea plot)` | A frame coordinate to screen pixels |
+| `Unproject(Vector2 screen, in PlotArea plot)` | Screen pixels to a frame coordinate |
+| `VisibleBounds(in PlotArea plot)` | The frame coordinates the plot rectangle shows |
+| `SetView(double centerX, double centerY, double zoomLevel)` | Move the viewport in one step; the centre is clamped to `PanBounds` and folded by a wrapping frame |
+| `SetCenter(double centerX, double centerY)` | Centre on a coordinate, keeping the zoom |
+| `SetZoom(double zoomLevel)` | Set the zoom, keeping the centre |
+| `ZoomBy(double factor, Vector2 anchorPixels, in PlotArea plot)` | Zoom around a screen anchor: the coordinate under it stays under it |
+| `PanBy(Vector2 deltaPixels)` | Pan by a screen displacement, so the content follows a drag |
+| `Fit(GeoBounds bounds, in PlotArea plot, float paddingRatio = 0.05f)` | Fit a rectangle of coordinates, keeping its shape |
+| `FitWorld(in PlotArea plot, float paddingRatio = 0.05f)` | Fit the frame's own world |
+| `SetWrapX(bool wrapsX)` | Turn wrapping off to see the split at the antimeridian |
+| `SetPanBounds(GeoBounds? bounds)` | Limit where the centre can move, or clear the limit |
+| `Changed` | Raised whenever the view changes; drop whatever was cached from the projection here |
+
+A zoom level is continuous (`4.5` is a valid step), and `256 * 2^zoom` is the pixel size of the whole
+world (see `GeoMath` below). The viewport reports a change rather than being polled, which is what lets a
+host - or the chart itself - drop a cached projection when the map moves.
+
+### Chart Geo Methods
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `GeoFrame` | IGeoFrame | The frame geographic layers are placed in: WGS84 with Web Mercator until set otherwise |
+| `GeoViewport` | GeoViewport? | The viewport, or null while nothing has asked for one |
+| `SetGeoFrame(IGeoFrame frame)` | Chart | Use another frame; the viewport is dropped with it, since its coordinates belonged to the old frame |
+| `SetGeoViewport(double centerX, double centerY, double zoomLevel)` | Chart | Centre and zoom the viewport, creating it if needed |
+| `ZoomGeo(double factor, Vector2 anchorPixels, in PlotArea plot)` | Chart | Zoom around a screen anchor |
+| `PanGeo(Vector2 deltaPixels)` | Chart | Pan by a screen displacement |
+| `FitGeoBounds(double minX, double minY, double maxX, double maxY, in PlotArea plot, float paddingRatio = 0.05f)` | Chart | Fit a rectangle of coordinates |
+| `FitGeoWorld(in PlotArea plot, float paddingRatio = 0.05f)` | Chart | Fit the frame's world |
+| `SetGeoWrapX(bool wrapsX)` | Chart | Horizontal wrapping on or off |
+| `SetGeoPanBounds(GeoBounds? bounds)` | Chart | Limit where the centre can move |
+
+Each of them invalidates the chart's layout, so a cached projection never survives a view change.
+
+### GeoFeature and GeoJsonReader
+
+A feature is one drawn thing: a geometry, what it is called, and whatever the source said about it.
+
+```csharp
+public sealed class GeoFeature
+{
+    public string? Id { get; }                     // GeoJSON's "id" (a string or a number)
+    public string? Name { get; }                   // the "name" property, or the name you gave
+    public GeoGeometry Geometry { get; }
+    public IReadOnlyDictionary<string, object?> Properties { get; }
+}
+
+public sealed class GeoGeometry
+{
+    public GeoShapeKind Kind { get; }               // Point, LineString, Polygon, MultiPolygon
+    public IReadOnlyList<GeoRing> Parts { get; }    // rings, lines or points, in source order
+    public bool IsEmpty { get; }
+    public GeoBounds? Bounds { get; }               // in the geometry's own coordinates
+}
+
+public readonly record struct GeoRing(IReadOnlyList<GeoPoint> Points, bool IsHole);
+public readonly record struct GeoPoint(double X, double Y);
+```
+
+For a polygon the parts are one outer ring followed by its holes (the order the file gave them), which
+`IsHole` marks. `GeoJsonReader` reads a `FeatureCollection`, a single `Feature`, or a bare geometry:
+
+```csharp
+public static IReadOnlyList<GeoFeature> Parse(string json, ICollection<string>? issues = null);
+public static IReadOnlyList<GeoFeature> Parse(ReadOnlySpan<byte> utf8Json, ICollection<string>? issues = null);
+public static IReadOnlyList<GeoFeature> ParseFile(string path, ICollection<string>? issues = null);
+```
+
+Points, lines and polygons (with holes) and their multi forms are read; a GeoJSON `GeometryCollection` is not.
+**TopoJSON** is read too, recognised by its `type: "Topology"`: a shared arc is stored once and written into
+every ring that names it, a negative index means the reversed arc, and a quantising `transform` is applied on
+the way in - so a `.topojson` file and a `.geojson` one take the same call.
+Data that is not quite valid is skipped with a note - in the `issues` collection if you passed one, and
+once as a warning either way - instead of taking a whole file down: field data is rarely perfect. What it
+does not do: it does not know whether your coordinates are degrees or world units (the frame decides), it
+does not repair ring winding (see `GeoMath.RingIsClockwise`), and it does not keep TopoJSON's topology.
+`ParseFile` goes through Godot's file access, so a `res://` path works in an exported game.
+
+### GeoGeometryBuilder
+
+For geometry that does not come from a file: a level, a procedurally generated map, a layout computed in
+code.
+
+```csharp
+var zone = new GeoGeometryBuilder()
+    .Polygon((0, 0), (40, 0), (40, 30), (0, 30))
+    .Hole((10, 10), (10, 20), (20, 20), (20, 10))    // a courtyard
+    .Feature("zone-1", "North zone");
+
+var route = new GeoGeometryBuilder().Line((0, 0), (20, 10), (40, 5)).Feature("route-1");
+
+// A tile map is a grid of square features, each identified for a join.
+IReadOnlyList<GeoFeature> cells = GeoGeometryBuilder.Grid(rows: 8, columns: 12,
+                                                          idOf: (row, column) => $"r{row}c{column}");
+
+// A shape drawn in a vector tool: its SVG path data, filled (a ring inside another is a hole) or stroked.
+var island = new GeoGeometryBuilder().Path("M0 0 L40 0 L40 30 Z M10 10 L10 20 L20 20 Z").Feature("island");
+var coast = new GeoGeometryBuilder().Path("M0 0 C10 20 30 20 40 0", outline: true).Feature("coast");
+```
+
+A geometry holds polygons, lines or points - not a mix of them - and mixing them, adding a hole before an
+outer ring, or giving a ring too few points throws instead of producing something no mark could read.
+`Path` reads every command a drawing tool emits (moveto, line, horizontal and vertical line, cubic and quadratic
+curves with their smooth forms, elliptical arc, close; absolute or relative, with implicit repetition), flattens
+each curve into `CurveSegments` segments (16 by default), and mirrors a drawing tool's y-down canvas into the
+frame unless `SvgYDown` is false.
+
+### GeoGraph
+
+A metro diagram, a star chart, a relation graph: the geometry is the connection, not the outline.
+
+```csharp
+public sealed class GeoGraph
+{
+    public IReadOnlyList<GeoNode> Nodes { get; }
+    public IReadOnlyList<GeoEdge> Edges { get; }    // edges with a missing end are dropped
+    public GeoBounds? Bounds { get; }
+    public bool TryGetNode(string id, out GeoNode? node);
+}
+
+public sealed record GeoNode(string Id, double X, double Y, string? Name = null, ...);
+public sealed record GeoEdge(string SourceId, string TargetId, double? Weight = null, bool Directed = false, ...);
+```
+
+`GeoGraphBuilder` builds a graph in code (`Node`, `Edge`, `Build`) or from the two tables a graph usually
+arrives as:
+
+```csharp
+var graph = GeoGraphBuilder.FromRows(nodeRows, edgeRows,
+                                     idField: "id", xField: "x", yField: "y",
+                                     sourceField: "source", targetField: "target");
+```
+
+An edge that names a node the graph does not contain is dropped with one warning - a diagram that is
+missing a line is a smaller problem than a render that throws halfway through a frame. A self loop, a
+repeated edge and an isolated node are all kept.
+
+### GeoDataJoiner
+
+The join is the question a chart has to answer and a map library does not: which row belongs to this
+region.
+
+```csharp
+var joiner = new GeoDataJoiner(rowField: "province", featureKey: "name",
+                               missing: GeoJoinMissing.Report,
+                               keyComparer: GeoDataJoiner.LooseKeys);
+
+GeoJoinResult joined = joiner.Join(rows, features);
+// joined.RowOfElement[i]   -> the row of feature i, or null (drawn in the "no data" style)
+// joined.UnmatchedRows     -> the rows no element matched
+// joined.MatchedElementCount / MissingElementCount
+```
+
+`featureKey` is `name` (which falls back to the identifier, so map data carrying only an id still joins),
+`id`, or the name of any property the source has. Overloads join nodes (by id) and edges (by their two
+ends). Neither side is ever dropped silently: the default strategy prints one warning with the counts,
+`Silent` says nothing and `Strict` throws. A second row for an element that already has one is reported
+as unmatched instead of overwriting the first.
+
+### GeoMark
+
+The base class for a geographic mark of your own: the coordinate system, the geometry source, and the
+projection cache. The chart hands the mark its frame through `MarkContext.GeoViewport`.
+
+```csharp
+public abstract class GeoMark : Mark
+{
+    public sealed override MarkCoordinate Coordinate => MarkCoordinate.Geographic;
+    public sealed override bool UsesAxes => false;
+    public abstract GeoGeometrySource Source { get; }              // Feature, Graph or Points
+    public virtual bool RequiresContinuousSpace => false;
+
+    protected readonly record struct ProjectionCache<T>(LayoutCacheKey Key, T? Value) where T : class;
+    protected static T GetProjection<T>(MarkContext ctx, ref ProjectionCache<T> cache,
+                                        Func<MarkContext, T> build) where T : class;
+}
+```
+
+`GetProjection` is the cache a projection wants: the value is built once and reused until the layout
+changes - and a viewport move counts as one, which is what keeps a dragged map from painting a stale
+projection. `Source` and `RequiresContinuousSpace` are what the chart checks mark combinations with: a
+mark that needs a continuous space next to a graph is reported, because a field over the connections
+between nodes renders something meaningless rather than something wrong.
+
+### GeoBounds and GeoMath
+
+```csharp
+public readonly record struct GeoBounds(double MinX, double MinY, double MaxX, double MaxY)
+{
+    public double Width   { get; }
+    public double Height  { get; }
+    public bool   IsEmpty { get; }   // no interior to fit a viewport to
+    public double CenterX { get; }
+    public double CenterY { get; }
+
+    public static GeoBounds FromCorners(double x0, double y0, double x1, double y1);
+}
+```
+
+`GeoBounds` is in frame coordinates (degrees, or world units) and holds `double`, not `Rect2`'s single
+precision: a meridian is a lot of detail to lose at a deep zoom. `GeoMath` is the arithmetic a zoom level
+comes with - `WorldSizeAtZoomZero` (256 px), `MinZoomLevel` / `MaxZoomLevel` (the range a viewport clamps
+to, so a projection stays finite), `EarthCircumference`, `MercatorMetersPerDegree`, and
+`ZoomToResolution` / `ResolutionToZoom`, which say how much of the frame one pixel covers.
+
+### Example
+
+```csharp compile
+// A viewport of its own: fit a rectangle, project a coordinate, read a screen position back.
+var plot = new PlotArea(0, 0, 400, 300);
+var viewport = new GeoViewport(GeoFrames.Wgs84());
+viewport.Fit(new GeoBounds(-10, 35, 30, 60), plot);          // a region of Europe
+
+Vector2 london = viewport.Project(-0.12, 51.5, plot);        // longitude, latitude -> pixels
+viewport.Unproject(london, plot);                            // pixels -> longitude, latitude
+
+// Or let the chart own it, and navigate through the chart - the plot to work in is the caller's.
+chart.SetGeoViewport(-0.12, 51.5, 6.0)
+     .ZoomGeo(1.2, mousePos, plot)
+     .PanGeo(new Vector2(10, 0));
+
+chart.SetGeoFrame(GeoFrames.CustomPlane(0, 0, 1000, 500));   // the viewport goes with the frame
+chart.FitGeoWorld(plot);
 ```
 
 ---
@@ -469,10 +820,10 @@ public abstract class Mark
 | `Encode(Channel, object)` | Mark | Mark-level constant encode (e.g. one fixed colour for this mark) |
 | `HitTest(MarkContext, Vector2)` | HitResult? | Hit test one element |
 | `ContributeScales(...)` | void | Let the mark widen the chart's scales |
-| `InteractionStateInOverlay` | bool | True when the mark paints its interaction-state visuals on the overlay pass instead of in `Render` (virtual, default false). The marks that answer true are `LineMark`, `PointMark`, `IntervalMark` (stacked included: the overlay walks the same accumulation), `BoxMark`, `CandlestickMark`, `HeatmapMark`, `LollipopMark`, `MilestoneMark`, `TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark: it has no interaction state of its own, so its overlay is empty by design). The marks that answer false on purpose - `RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark` and `SunburstMark` - carry the reason on their own declaration: their hover look is the element's own translucent fill, or geometry the overlay cannot reproduce without erasing something the cached layer holds. A chart whose marks all answer true can keep its data layer in an image (`Chart.UseLayerCache`) |
+| `InteractionStateInOverlay` | bool | True when the mark paints its interaction-state visuals on the overlay pass instead of in `Render` (virtual, default false). The marks that answer true are `LineMark`, `PointMark`, `IntervalMark` (stacked included: the overlay walks the same accumulation), `BoxMark`, `CandlestickMark`, `HeatmapMark`, `LollipopMark`, `MilestoneMark`, `TimelineMark`, `WaffleMark`, `FunnelMark`, `GaugeMark`, `TreemapMark` and `SectionMark` (an annotation mark: it has no interaction state of its own, so its overlay is empty by design). The built-in marks that answer false are `RangeAreaMark`, `ViolinMark`, `PieMark`, `RadarMark`, `SankeyMark`, `ChordMark`, `SunburstMark` and every geographic mark: `GeoAreaMark`, `GeoBubbleMark`, `GeoContourMark`, `GeoFieldFillMark`, `GeoFlowMark`, `GeoHexbinMark` and `GeoPathMark` answer false explicitly, while `GeoDotDensityMark`, `GeoGraphMark`, `GeoFieldBandMark` and `GeoHeatmapMark` (through `GeoFieldFillMark`) inherit the base default. The Cartesian marks carry the reason on their own declaration: their hover look is the element's own translucent fill, or geometry the overlay cannot reproduce without erasing something the cached layer holds; the geographic marks paint their hover look in the data layer. A chart whose marks all answer true can keep its data layer in an image (`Chart.UseLayerCache`); a chart containing any geographic mark therefore renders single-pass |
 | `PreferredAspectRatio` | float? | Shape this mark's content wants, as width / height (virtual, default null = fill the plot area). The polar marks (`PieMark`, `RadarMark`, `GaugeMark`, `ChordMark`, `SunburstMark`) ask for a square, and the chart honours it while every mark agrees - see `Chart.PlotAspectRatio` |
 | `RenderOverlay(MarkContext ctx)` | void | Paint the mark's hover/selection visuals for a frame whose data layer is cached (virtual, default: nothing). Runs next to the crosshair, after the cached layer, under the plot clip; `MarkContext.StateInOverlay` tells the two halves of the split which one paints the state |
-| `Render(MarkContext ctx)` | void | The only abstract member: a mark paints its elements here. The context carries the canvas, the plot area, the resolved scales / encodes / data, the per-frame `Animation` and the interaction state (hovered / selected row, `StateInOverlay`) |
+| `Render(MarkContext ctx)` | void | The only abstract member: a mark paints its elements here. The context carries the canvas, the plot area, the projection that maps a normalized coordinate to that plot area (`Mapper`), the map viewport when the chart has a geographic layer (`GeoViewport`), the resolved scales / encodes / data, the per-frame `Animation` and the interaction state (hovered / selected row, `StateInOverlay`) |
 
 `CreatePath()` / `CreatePaint()` and the `protected` helpers on top of them are what a custom mark builds
 with: `ShapePath(ctx)` / `ShapePaint(ctx)` (the pooled ones - see the canvas abstraction), `ShapeGeometry`
@@ -533,8 +884,17 @@ two properties work for every built-in mark.
 
 ## All Mark Subclasses
 
-The 20 subclasses that back a `ChartKind`. The annotation mark `SectionMark` - reference lines and a
-band, backing no kind - is documented with the `ChartView` `Section*` exports it is configured through.
+All 32 non-abstract `Mark` subclasses. The 30 kind-bearing classes cover the 32 `ChartKind` values: the 20
+Cartesian / polar / hierarchical / flow / special classes below (where `Line` and `Area` share `LineMark` and
+`Pie` and `Donut` share `PieMark`) plus the 10 geographic marks in the next block. The other two back no kind:
+the annotation mark `SectionMark` - reference lines and a band - is documented with the `ChartView` `Section*`
+exports it is configured through, and `GeoFieldBandMark` (classed field bands) is listed with the field marks
+below.
+
+The shared base `GeoFieldMark` of the field marks declares `Field` (`IScalarField?`, null), `FieldRadius`
+(`double`, 0), `Bandwidth` (`double`, 0), `Accumulate` (`bool`, false) and `Resolution` (`int`, 128), and sets
+`RequiresContinuousSpace` to true. Every geographic mark answers false for `InteractionStateInOverlay` (some
+explicitly, the rest by inheritance), so a chart containing any geographic mark never uses the layer cache.
 
 ### IntervalMark
 
@@ -564,6 +924,8 @@ auto-fitted as a linear scale and nothing is drawn. See [Chart Types](chart-type
 | `AreaOpacity` | float | 0.15 |
 | `Stack` | StackMode | None |
 | `Step` | StepMode | None |
+| `Decimate` | DecimateMode | Auto |
+| `DecimatePointsPerPixel` | float | 2 |
 | `YChannel` | Channel | Y |
 
 **Data:** one row = one vertex; every row of a `Color` group joins into one line. `X` and `Y` are required
@@ -762,7 +1124,7 @@ See [Chart Types](chart-types.md#treemap--treemapmark).
 | Property | Type | Default |
 |----------|------|---------|
 | `ParentField` | string | "parent" |
-| `RadiusFactor` | float | 0.9 |
+| `RadiusFactor` | float | 0.85 |
 | `InnerRadiusRatio` | float | 0.15 |
 | `RingGap` | float | 2 |
 | `ArcGap` | float | 0.02 |
@@ -887,6 +1249,189 @@ dropped) and the `TotalCells` cells (100 by default) are shared out by the large
 colour, so the split is invisible). The mark declares itself axis-free (`UsesAxes`), so a waffle-only chart draws no axes and no
 grid. See [Chart Types](chart-types.md#waffle--wafflemark).
 
+### GeoAreaMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `NoDataColor` | Color | (0.45, 0.47, 0.5, 0.35) |
+| `OutlineColor` | Color | (0.55, 0.58, 0.62) |
+| `Shade` | bool | true |
+| `StrokeWidth` | float | 1 |
+
+**Data:** one row = one region: `RowField` joins the row to a feature through `FeatureKey`, and the row's `Y`
+value (bound to `Color` by `ChartView`) fills it while `Shade` is true. `Shade = false` draws outlines only and
+does not hide the legend by itself - a bound `Color` channel keeps the legend, so set `Legend = None` or leave
+`Color` unbound to remove it. A missing join is drawn in `NoDataColor`; `Missing` decides how it is reported.
+`Source` is `Feature`; `InteractionStateInOverlay` is false.
+
+### GeoBubbleMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `MinRadius` | float | 7 |
+| `MaxRadius` | float | 26 |
+| `StrokeWidth` | float | 1 |
+| `BubbleColor` | Color | (0.29, 0.56, 0.89, 0.85) |
+
+**Data:** one row = one bubble at the coordinate its `X` / `Y` fields carry; `Size` (from `SizeField`, which the
+node does not bind for this kind) maps to a radius between `MinRadius` and `MaxRadius`, and `Color` fills it
+(`BubbleColor` is the fallback). A row whose coordinate is missing or non-numeric is skipped. `Source` is
+`Points`; `InteractionStateInOverlay` is false.
+
+### GeoFlowMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `SourceLonField` | string | "start_lon" |
+| `SourceLatField` | string | "start_lat" |
+| `TargetLonField` | string | "end_lon" |
+| `TargetLatField` | string | "end_lat" |
+| `MinWidth` | float | 2 |
+| `MaxWidth` | float | 12 |
+| `Curvature` | float | 0.2 |
+| `FlowColor` | Color | (0.42, 0.55, 0.85, 0.6) |
+| `HitTolerance` | float | 4 |
+| `ShowArrowHead` | bool | true |
+| `ArrowHeadScale` | float | 3 |
+
+**Data:** one row = one curve from the coordinate its four end fields name; `Size` maps to a width between
+`MinWidth` and `MaxWidth`, `Color` colours the curve (`FlowColor` is the fallback), and `Curvature` bends it away
+from the straight line. A row with a missing or non-numeric end is skipped. `Source` is `Points`;
+`InteractionStateInOverlay` is false.
+
+### GeoPathMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `MinWidth` | float | 1.5 |
+| `MaxWidth` | float | 6 |
+| `LineColor` | Color | (0.55, 0.62, 0.72) |
+| `HitTolerance` | float | 4 |
+
+**Data:** one row = one line of the `LineString` parts in `Features`, joined through `RowField` / `FeatureKey`.
+`Color` colours the line (`LineColor` is the fallback) and `Size` widens it between `MinWidth` and `MaxWidth`;
+without a bound `Color` it is the geometry layer (lines only, no fill). `Source` is `Feature`;
+`InteractionStateInOverlay` is false.
+
+### GeoHexbinMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Radius` | float | 0 |
+| `Aggregate` | GeoHexbinAggregate | Count |
+| `StrokeWidth` | float | 1 |
+| `FallbackColor` | Color | (0.35, 0.55, 0.85, 0.75) |
+
+`GeoHexbinAggregate` values: `Count` (the rows in the cell), `Sum` (the sum of their `Size` values) and `Mean`
+(the mean of their `Size` values). **Data:** one row = one point (`X` longitude, `Y` latitude, `Size` value);
+`Radius` 0 sizes the cells from the view, a fraction of the world's width fixes them, and the grid is built in
+the projected world so the cells stay regular on screen. `Source` is `Points`; `InteractionStateInOverlay` is
+false.
+
+### GeoFieldFillMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `FillColor` | Color | (0.35, 0.55, 0.85, 0.7) |
+| `Opacity` | float | 1 |
+| `SamplesPerPixel` | double | 0.5 |
+| `ResolutionStep` | int | 128 |
+| `MaxPixels` | int | 1024 |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+| `Rasterizer` | GodotFieldRasterizer? | null |
+
+Inherits the `GeoFieldMark` properties above and paints the field as a continuous ramp: hand it a `Field` or let
+it build one from the rows (`X` / `Y` coordinates, `Size` value; `Accumulate` reads it as an interpolated field
+or a summed density). `ClipFeatures` confines the painting to a geometry, `Rasterizer` lets a
+`GodotFieldRasterizer` paint it instead. **Data:** one row = one sample. `Source` is `Points`;
+`InteractionStateInOverlay` is false.
+
+### GeoHeatmapMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Threshold` | double | 0 |
+
+A `GeoFieldFillMark` whose `Accumulate` starts as true (the rows are summed through a kernel; the default
+bandwidth is a sixth of the samples' spread) and inherits its properties. **Data:** one row = one point weighted
+by `Size`; `Threshold` is the fraction of the field's peak below which nothing is painted (`0` paints the whole
+field), while the hit test still reports the density of an unpainted place. `Source` is `Points`;
+`InteractionStateInOverlay` is false through `GeoFieldFillMark`.
+
+### GeoContourMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Levels` | IReadOnlyList<double> | empty |
+| `LineWidth` | float | 1.5 |
+| `LineColor` | Color | (0.92, 0.94, 0.98, 0.9) |
+| `HitTolerance` | float | 4 |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+
+Inherits the `GeoFieldMark` properties above. **Data:** one row = one sample of the field; `Levels` lists the
+values to trace (empty derives five evenly spaced levels), `ClipFeatures` confines the lines, and the colour of a
+level comes from the colour scale when it can map one. `Source` is `Points`; `InteractionStateInOverlay` is false.
+
+### GeoFieldBandMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Breaks` | IReadOnlyList<double> | empty |
+| `ClipFeatures` | IReadOnlyList<GeoFeature> | empty |
+| `FallbackColor` | Color | (0.35, 0.55, 0.85) |
+| `Opacity` | float | 1 |
+
+Inherits the `GeoFieldMark` properties above. A mark that backs no `ChartKind`: it fills the field in classes
+as vector geometry, one band per break (empty derives five breaks, i.e. six classes), and clips the bands to
+`ClipFeatures`. **Data:** one row = one sample of the field. `Source` is `Points`;
+`InteractionStateInOverlay` is false by inheritance.
+
+### GeoGraphMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Graph` | GeoGraph | empty |
+| `NodeRadius` | float | 3 |
+| `NodeColor` | Color | (0.86, 0.89, 0.95) |
+| `EdgeWidth` | float | 1.2 |
+| `EdgeColor` | Color | (0.55, 0.62, 0.72, 0.6) |
+| `ShowArrowHead` | bool | true |
+| `ArrowHeadScale` | float | 8 |
+
+**Data:** a `GeoGraph` of nodes and edges drawn in the frame's own units - a geometry layer that answers no
+pointer. `ShowArrowHead` draws a head at the target of a directed edge. `Source` is `Graph`;
+`InteractionStateInOverlay` is false by inheritance.
+
+### GeoDotDensityMark
+
+| Property | Type | Default |
+|----------|------|---------|
+| `Features` | IReadOnlyList<GeoFeature> | empty |
+| `RowField` | string | "name" |
+| `FeatureKey` | string | "name" |
+| `KeyComparer` | IEqualityComparer<string>? | null |
+| `Missing` | GeoJoinMissing | Report |
+| `Unit` | double | 1.0 |
+| `DotRadius` | float | 2.5 |
+| `DotColor` | Color | (0.30, 0.52, 0.90, 0.85) |
+| `Seed` | int | 0 |
+| `MaxDots` | int | 20000 |
+
+**Data:** one row = one region joined through `RowField` / `FeatureKey`; the row's `Size` value (the node
+defaults `Size` to `value`) is drawn as `value / Unit` dots inside the region, with `Seed` making the
+placement reproducible and `MaxDots` capping the total. `Source` is `Feature`; `InteractionStateInOverlay` is
+false by inheritance.
+
 ---
 
 ## Scale Interface & Implementations
@@ -942,10 +1487,12 @@ public class LogScale : IScale
 ### ColorScale
 
 Consumers always test the **interfaces**, never a concrete class: `IColorScale` has
-`Color MapColor(object value)` (raw value → colour) and `ICategoricalColorScale : IColorScale` adds
-`IReadOnlyList<string> Domain` - only a scale that implements the categorical one can drive a legend,
-because the legend needs the ordered category keys. Every built-in colour scale below implements one of
-them, and implementing them is all a custom colour scale has to do.
+`Color MapColor(object value)` (raw value → colour), `ICategoricalColorScale : IColorScale` adds
+`IReadOnlyList<string> Domain`, `IContinuousColorScale : IColorScale` adds the `Min` and `Max` of a range, and
+`IClassedColorScale : IContinuousColorScale` adds the class `Breaks` and one `Colours` entry per class. Which of
+them a scale implements is what its legend is drawn as - a list of keys, the ramp itself, or the classed axis - so
+every built-in colour scale below implements at least one of them, and implementing one is all a custom colour
+scale has to do.
 
 ```csharp
 public class ColorScale : OrdinalScaleBase, ICategoricalColorScale
@@ -975,7 +1522,7 @@ public class IdentityColorScale : IColorScale
 ### SequentialColorScale
 
 ```csharp
-public class SequentialColorScale : IColorScale
+public class SequentialColorScale : IContinuousColorScale
 {
     public double Min { get; }
     public double Max { get; }
@@ -991,7 +1538,7 @@ example all-zero data) maps every value to its neutral `MidColor`.
 ### DivergingColorScale
 
 ```csharp
-public class DivergingColorScale : IColorScale
+public class DivergingColorScale : IContinuousColorScale
 {
     public DivergingColorScale();
     public DivergingColorScale(double min, double max);
@@ -1005,6 +1552,33 @@ public class DivergingColorScale : IColorScale
     public Color MapColor(object value);
 }
 ```
+
+The three colours are fixed (blue / near-white / red), and the ramp is independent of
+`ChartTheme.SequentialGradient`; that theme array is what `ColorMapping.Sequential` puts on its
+`SequentialColorScale`.
+
+### ClassColorScale
+
+```csharp
+public class ClassColorScale : IClassedColorScale
+{
+    public ClassColorScale(double min, double max, IReadOnlyList<double> breaks, IReadOnlyList<Color> colours);
+    public static ClassColorScale FromRamp(IContinuousColorScale ramp, IReadOnlyList<double> breaks);
+    public double Min { get; }
+    public double Max { get; }
+    public IReadOnlyList<double> Breaks { get; }     // class boundaries, low to high
+    public IReadOnlyList<Color> Colours { get; }     // one per class: one more than there are boundaries
+    public int ClassOf(double value);                // 0 for everything below the first boundary
+    public Color MapColor(object value);             // the flat colour of that class
+}
+```
+
+A scale that cuts a range into **classes**: the reading in steps a temperature, rainfall or pressure map is drawn
+with, one flat colour per class, and the first and the last class open (everything below the first boundary,
+everything above the last one). Its legend is the **classed axis itself** - the bar cut into one cell per class
+with the boundaries named where the cells meet - and `FromRamp` reads the classes off a continuous ramp, at the
+middle of each class. `ClassOf` places a value in its class (a value sitting on a boundary belongs to the class
+above it); a non-finite value lands in the middle class.
 
 ### BandScale
 
@@ -1159,6 +1733,10 @@ public enum StackMode
     Normalize,  // Percentage normalization
 }
 ```
+
+`Stack` adds signed values, so negative values stack downward. `Normalize` pins the Y axis to 0–1 and treats
+negative or non-positive values as 0; a category whose visible total is <= 0 is drawn as zero and reported
+with a warning.
 
 ---
 
@@ -1446,7 +2024,7 @@ public partial class ChartTheme : Resource
     public static Color[] DefaultPalette { get; }
     public static Color[] DefaultSequentialGradient { get; }
 
-    // 107 [Export] properties organized in 25 groups:
+    // 108 [Export] properties organized in 25 groups:
     // Color Palette, Chart Frame, Layout, Typography,
     // Mark Defaults, Selection & Hover, Polar / Segment,
     // Tooltip, Crosshair, Legend, Line Mark, Point Mark,
@@ -1498,6 +2076,7 @@ public interface ICanvas2D : IDisposable
     void Scale(float sx, float sy);
     void Rotate(float angle);
     void ClipRect(float x, float y, float w, float h);
+    void ClipPath(IPath2D path);         // clip to any shape, not just a rectangle
 
     void Tick();
     TextMetrics MeasureText(string text, FontSettings font);

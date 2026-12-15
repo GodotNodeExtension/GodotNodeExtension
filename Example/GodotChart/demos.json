@@ -3,7 +3,7 @@
     {
       "scene": "BasicsDemo.tscn",
       "title": "Basics",
-      "description": "Every chart kind the library ships, [b]one cell at least[/b] each - bar fills four cells (plain, grouped, stacked, and one more carrying the reference lines) and area two (plain, stacked), as variants of one kind - and every mark appears here: bar, line, area, bubble scatter, range area, pie, donut, radar, violin, box, candlestick, heatmap, treemap, sunburst, sankey, chord, gauge, funnel, waffle, timeline, lollipop, milestone and the [b]reference-line mark[/b] ([code]SectionMark[/code]). Each cell is a [b]ChartView[/b] node with its kind, rows and field names set in the scene, so it can be copied and edited. Hover a chart for its tooltip; knobs that need code live in the three mark-knob pages, and a data transform (a histogram) in the custom-charts page."
+      "description": "Every chart kind the library ships, [b]one cell at least[/b] each - bar fills four cells (plain, grouped, stacked, and one more carrying the reference lines) and area two (plain, stacked), as variants of one kind - and every kind-bearing mark appears here: bar, line, area, bubble scatter, range area, pie, donut, radar, violin, box, candlestick, heatmap, treemap, sunburst, sankey, chord, gauge, funnel, waffle, timeline, lollipop, milestone, the ten geographic marks ([code]GeoAreaMark[/code], [code]GeoBubbleMark[/code], [code]GeoFlowMark[/code], [code]GeoPathMark[/code], [code]GeoHexbinMark[/code], [code]GeoFieldFillMark[/code], [code]GeoContourMark[/code], [code]GeoGraphMark[/code], [code]GeoHeatmapMark[/code], [code]GeoDotDensityMark[/code]) and the [b]reference-line mark[/b] ([code]SectionMark[/code]). Each cell is a [b]ChartView[/b] node with its kind, rows and field names set in the scene, so it can be copied and edited. Hover a chart for its tooltip; knobs that need code live in the three mark-knob pages, and a data transform (a histogram) in the custom-charts page."
     },
     {
       "scene": "ChartStreamingDemo.tscn",
@@ -43,7 +43,7 @@
     {
       "scene": "ChartScaleDemo.tscn",
       "title": "Scales (code)",
-      "description": "Ten of the library's twelve [code]IScale[/code] implementations on hand-built charts ([code]LogScale[/code] has a cell of its own on the custom-charts page, and [code]OutputRangeScale[/code] is the one [code]ChartView[/code] uses internally for a pinned axis range): [b]TimeScale[/b], [b]SequentialColorScale[/b], [b]OrdinalScale[/b] + [b]ColorScale[/b] + [b]ShapeScale[/b], [b]IdentityColorScale[/b], [b]DivergingColorScale[/b], and [b]BandScale[/b] / [b]RadialScale[/b] consumed by two custom marks - no built-in mark reads those two."
+      "description": "Ten of the library's thirteen [code]IScale[/code] implementations on hand-built charts ([code]LogScale[/code] has a cell of its own on the custom-charts page, [code]ClassColorScale[/code] is demonstrated on the Geographic page's banded weather map, and [code]OutputRangeScale[/code] is the one [code]ChartView[/code] uses internally for a pinned axis range): [b]TimeScale[/b], [b]SequentialColorScale[/b], [b]OrdinalScale[/b] + [b]ColorScale[/b] + [b]ShapeScale[/b], [b]IdentityColorScale[/b], [b]DivergingColorScale[/b], and [b]BandScale[/b] / [b]RadialScale[/b] consumed by two custom marks - no built-in mark reads those two."
     },
     {
       "scene": "ChartCanvasDemo.tscn",
@@ -84,6 +84,11 @@
       "scene": "ChartMarksHierarchyDemo.tscn",
       "title": "Mark knobs: hierarchy and flow (code)",
       "description": "The hierarchy and flow marks: [b]Treemap[/b] with both layout modes (binary split versus squarify), [b]Sunburst[/b] rings from parent rows, [b]Sankey[/b] column/node geometry and [b]Chord[/b] arcs - the field names are knobs here, not conventions."
+    },
+    {
+      "scene": "ChartGeoDemo.tscn",
+      "title": "Geographic",
+      "description": "[b]One map file, thirteen sections[/b]. Assets/geo-us-mainland.geojson - the contiguous United States (Alaska, Hawaii and Puerto Rico left out, because Mercator draws them far from the mainland and larger than life) from Natural Earth, read at runtime with [code]GeoJsonReader[/code], no network. The thirteen sections: a [code]choropleth[/code]; an outline-only base map; [code]GeoBubbleMark[/code] and [code]GeoFlowMark[/code] layers over it; all three layers in one frame; a temperature field with [code]GeoFieldFillMark[/code] and [code]GeoContourMark[/code]; [code]GeoFieldBandMark[/code] classes with contours; [code]GeoHexbinMark[/code]; [code]GeoPathMark[/code]; [code]GeoGraphMark[/code]; [code]GeoHeatmapMark[/code]; and [code]GeoDotDensityMark[/code]. Every section is one chart, one caption and one scroll page."
     }
   ]
 }

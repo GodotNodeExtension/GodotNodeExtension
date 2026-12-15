@@ -19,12 +19,6 @@ public class EncodeSetTest
     /// <summary>An <see cref="IEncodeValue"/> implementation the resolver does not know about.</summary>
     private sealed class UnknownEncode : IEncodeValue { }
 
-    /// <summary>Run <paramref name="action"/> and return the exception it threw (null when it did not throw).</summary>
-    private static Exception? CaptureException(Action action)
-    {
-        try { action(); return null; }
-        catch (Exception ex) { return ex; }
-    }
 
     [TestCase]
     public void EncodeSetLookupsAndChannelEnumeration()
@@ -34,7 +28,7 @@ public class EncodeSetTest
         AssertThat(encodes.Has(Channel.X)).IsFalse();
         AssertThat(encodes.TryGet(Channel.X) is null).IsTrue();
         AssertThat(encodes.Channels.Any()).IsFalse();
-        AssertThat(CaptureException(() => encodes.Get(Channel.X)) is InvalidOperationException).IsTrue();
+        AssertThat(Asserts.Throws<Exception>(() => encodes.Get(Channel.X)) is InvalidOperationException).IsTrue();
 
         encodes.Set(Channel.X, new FieldEncode("x"));
         encodes.Set(Channel.Y, new ConstantEncode(3));

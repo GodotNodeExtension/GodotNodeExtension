@@ -67,6 +67,10 @@ public partial class Chart
         // before anything is drawn, so it gets the same containment as the render stages: a mark that
         // throws while fitting a scale must not take the whole frame down.
         var skipped = ValidateMarkCompatibility();
+        var scalesBeforeContributions = new Dictionary<Channel, IScale>();
+        foreach (var channel in ChannelRoles.DomainChannels)
+            if (_scales.TryGet(channel) is { } existing)
+                scalesBeforeContributions[channel] = existing;
         foreach (var mark in _marks)
         {
             if (skipped.Contains(mark)) continue;
@@ -80,10 +84,11 @@ public partial class Chart
                     _scales, mergedEncodes, contributingMark.Data ?? renderData));
         }
 
-        // The contributions may have replaced a scale instance (a stacked bar installs its own Linear
-        // scale, for example), so the pinned domains are re-applied on top of them: a ScaleDomain lock
-        // has to survive both the auto-fit and whatever the marks decided afterwards.
-        ApplyDomainLocks();
+        // A contribution may have replaced a scale instance (a stacked bar installs its own Linear scale, for
+        // example). Refresh its fitted/base range before the framing runs, so padding, sticky limits, pins and
+        // zoom windows act on the final scale instead of the fit it replaced.
+        RefreshContributedScales(scalesBeforeContributions);
+        FrameScales();
 
         // Four steps, in the order the reservations and the plot depend on each other: what the decorations
         // ask for, the plot and the legend settling into each other, the content minimum that sums the
@@ -229,19 +234,31 @@ public partial class Chart
         // A legend on the left/right needs horizontal space: without it the legend was drawn on top
         // of the axis labels (and could run past the chart edge).
         if (_legendConfig is { Position: LegendPosition.Left or LegendPosition.Right } sideCfg &&
-            _scales.TryGet(Channel.Color) is ICategoricalColorScale sideScale &&
             LegendRenderer != null)
         {
             // A right legend is drawn past the plot edge by the theme's LegendRightOffset on top of the
             // padding (see LegendLayoutHelper.Compute), so that offset is part of the reservation too -
             // without it the labels hang over the chart edge.
-            float sideLegendWidth =
-                LegendLayoutHelper.EstimateWidth(sideCfg, sideScale, _canvas, _theme) + sideCfg.Padding * 2f
-                + (sideCfg.Position == LegendPosition.Right ? _theme.LegendRightOffset : 0f);
-            if (sideCfg.Position == LegendPosition.Left)
-                f.ExtraLeftPad = MathF.Max(f.ExtraLeftPad, sideLegendWidth);
-            else
-                f.ExtraRightPad = MathF.Max(f.ExtraRightPad, sideLegendWidth);
+            float offset = sideCfg.Position == LegendPosition.Right ? _theme.LegendRightOffset : 0f;
+            // A classed scale's legend is the bar plus a column of boundary labels; a categorical one is the
+            // swatch column plus its widest key (a continuous ramp needs no reservation: its labels sit at the
+            // bar's own ends, inside the strip the padding already leaves).
+            float? reserved = _scales.TryGet(Channel.Color) switch
+            {
+                ICategoricalColorScale sideScale =>
+                    LegendLayoutHelper.EstimateWidth(sideCfg, sideScale, _canvas, _theme) + (sideCfg.Padding * 2f),
+                IClassedColorScale sideClasses =>
+                    LegendLayoutHelper.ClassesWidth(sideCfg, sideClasses, _canvas, _theme) + (sideCfg.Padding * 2f),
+                _ => null,
+            };
+            if (reserved is { } sideLegendWidth)
+            {
+                sideLegendWidth += offset;
+                if (sideCfg.Position == LegendPosition.Left)
+                    f.ExtraLeftPad = MathF.Max(f.ExtraLeftPad, sideLegendWidth);
+                else
+                    f.ExtraRightPad = MathF.Max(f.ExtraRightPad, sideLegendWidth);
+            }
         }
 
         // Reserve space for a horizontal legend. The first estimate is a single row; after the plot
@@ -297,6 +314,13 @@ public partial class Chart
             _scales.TryGet(Channel.Color) as ICategoricalColorScale;
         if (legendScale is { Domain.Count: 0 }) legendScale = null;
 
+        // A field colours by a continuous scale: it has no keys to list, so its legend is the ramp itself (see
+        // DefaultRenderers.DrawRampLegend) - and it needs a layout all the same, because the strip the bar goes in
+        // is what keeps it off the data.
+        IContinuousColorScale? legendRamp = legendScale is null
+            ? _scales.TryGet(Channel.Color) as IContinuousColorScale
+            : null;
+
         // The layout measures every label (an SKFont/SKTextBlob per item on the Skia backend), so it
         // is only recomputed when the layout version, the plot, the domain size or the legend
         // configuration changes (see LegendLayoutKey).
@@ -305,22 +329,31 @@ public partial class Chart
             // A chart without a legend renderer (external legend UI) must not build a layout either:
             // it used to cost a measurement pass per frame and left a phantom legend hit region.
             if (_legendConfig is not { Position: not LegendPosition.None } ||
-                legendScale == null ||
+                (legendScale == null && legendRamp == null) ||
                 LegendRenderer == null)
             {
                 _cachedLegendLayout = null;
                 return null;
             }
 
+            // What the layout's size depends on: the categories a swatch legend lists, or - for a bar - how many
+            // cells it has (a classed scale names its boundaries, and their labels are what a side legend measures).
+            int legendSize = legendRamp switch
+            {
+                IClassedColorScale classed => 2000 + classed.Colours.Count,
+                not null => 1000,
+                null => legendScale?.Domain.Count ?? 0,
+            };
             var key = new LegendLayoutKey(
-                EffectiveLayoutVersion, area, legendScale.Domain.Count,
+                EffectiveLayoutVersion, area, legendSize,
                 _legendConfig.Position, _legendConfig.SwatchSize,
                 _legendConfig.ItemSpacing, _legendConfig.Padding);
             if (_cachedLegendLayout != null && _cachedLegendLayoutKey == key)
                 return _cachedLegendLayout;
 
-            _cachedLegendLayout = LegendLayoutHelper.Compute(
-                area, _legendConfig, legendScale, OffsetX, _canvas, _theme);
+            _cachedLegendLayout = legendRamp is { } ramp
+                ? LegendLayoutHelper.ComputeRamp(area, _legendConfig, ramp, _canvas, _theme)
+                : LegendLayoutHelper.Compute(area, _legendConfig, legendScale!, OffsetX, _canvas, _theme);
             _cachedLegendLayoutKey = key;
             return _cachedLegendLayout;
         }
@@ -431,17 +464,24 @@ public partial class Chart
         if (topBand > 0f) drawn = drawn.Merge(new Rect2(OffsetX, OffsetY, Width, topBand));
         if (bottomBand > 0f)
             drawn = drawn.Merge(new Rect2(plot.X, plot.Y + plot.Height, plot.Width, bottomBand));
-        if (CachedLegendLayout is { Items.Count: > 0 } legend)
+        if (CachedLegendLayout is { } legend)
         {
-            Rect2 legendBox = default;
-            bool firstItem = true;
-            foreach (var item in legend.Items)
+            if (legend.Items.Count > 0)
             {
-                var itemBox = new Rect2(item.X, item.Y, item.Width, item.Height);
-                legendBox = firstItem ? itemBox : legendBox.Merge(itemBox);
-                firstItem = false;
+                Rect2 legendBox = default;
+                bool firstItem = true;
+                foreach (var item in legend.Items)
+                {
+                    var itemBox = new Rect2(item.X, item.Y, item.Width, item.Height);
+                    legendBox = firstItem ? itemBox : legendBox.Merge(itemBox);
+                    firstItem = false;
+                }
+                drawn = drawn.Merge(legendBox);
             }
-            drawn = drawn.Merge(legendBox);
+            // A continuous or classed legend has no swatch items: its geometry is the ramp bar, which sits in
+            // the strip the plot reserved for it and has to be part of the bounds like the items are.
+            if (legend.RampBar is { } rampBar)
+                drawn = drawn.Merge(rampBar);
         }
         _drawnBounds = drawn;
     }
@@ -571,6 +611,7 @@ public partial class Chart
         ctx.HiddenSeries    = _hiddenSeries;
         ctx.MousePos        = _mousePos;
         ctx.ColorScale      = _scales.TryGet(Channel.Color) as ICategoricalColorScale;
+        ctx.ColorRamp       = _scales.TryGet(Channel.Color) as IContinuousColorScale;
         ctx.LegendLayout = CachedLegendLayout;
         return ctx;
     }
@@ -586,6 +627,9 @@ public partial class Chart
         var ctx = _markContext;
         ctx.Canvas            = _canvas;
         ctx.Plot              = _lastPlot.Value;
+        _planarMapper.Plot    = ctx.Plot;
+        ctx.Mapper            = _planarMapper;
+        ctx.GeoViewport       = _geoViewport;
         ctx.Scales            = _scales;
         ctx.Encodes           = _encodes;
         ctx.Data              = GetRenderData();
@@ -632,10 +676,32 @@ public partial class Chart
     /// <param name="LegendSwatchSize">Legend swatch size the layer was laid out with.</param>
     /// <param name="LegendItemSpacing">Legend item spacing; <see cref="LegendConfig.ItemSpacing"/> is mutable in place.</param>
     /// <param name="LegendPadding">Legend padding the layer reserved space for.</param>
+    /// <param name="BackgroundColor">Resolved background colour the layer was painted with (theme fallback included).</param>
+    /// <param name="GridColor">Resolved grid colour the layer was painted with.</param>
+    /// <param name="AxisColor">Resolved axis colour the layer was painted with.</param>
+    /// <param name="Renderers">The renderer slots that paint the data layer.</param>
+    /// <param name="AutoScalePadding">The automatic axis padding switch, which changes the fitted domains.</param>
     private readonly record struct LayerKey(
         int DataVersion, int LayoutVersion, PlotArea Plot, int ThemeIdentity, int Animation,
         string? FocusedSeries, LegendPosition LegendPosition, float LegendSwatchSize,
-        float LegendItemSpacing, float LegendPadding);
+        float LegendItemSpacing, float LegendPadding, Color BackgroundColor, Color GridColor,
+        Color AxisColor, RendererSlots Renderers, bool AutoScalePadding);
+
+    /// <summary>
+    /// Identity of every renderer slot that is invoked while the data layer is drawn. A slot is a delegate the
+    /// host can replace at any time, so the layer key has to carry it: presenting the cached image after a
+    /// renderer swap would keep the old renderer's picture.
+    /// </summary>
+    /// <param name="Background"><see cref="Chart.BackgroundRenderer"/>.</param>
+    /// <param name="Title"><see cref="Chart.TitleRenderer"/>.</param>
+    /// <param name="Grid"><see cref="Chart.GridRenderer"/>.</param>
+    /// <param name="Axis"><see cref="Chart.AxisRenderer"/>.</param>
+    /// <param name="AxisLabel"><see cref="Chart.AxisLabelRenderer"/>.</param>
+    /// <param name="Legend"><see cref="Chart.LegendRenderer"/>.</param>
+    /// <param name="Crosshair"><see cref="Chart.CrosshairRenderer"/>.</param>
+    private readonly record struct RendererSlots(
+        ChartRenderer? Background, ChartRenderer? Title, ChartRenderer? Grid, ChartRenderer? Axis,
+        ChartRenderer? AxisLabel, ChartRenderer? Legend, ChartRenderer? Crosshair);
 
     /// <summary>The data layer as an image of the chart's own rectangle, or null while nothing is cached.</summary>
     private IImageHandle? _layerImage;
@@ -670,7 +736,13 @@ public partial class Chart
         _legendConfig?.Position ?? LegendPosition.None,
         _legendConfig?.SwatchSize ?? 0f,
         _legendConfig?.ItemSpacing ?? 0f,
-        _legendConfig?.Padding ?? 0f);
+        _legendConfig?.Padding ?? 0f,
+        BackgroundColor,
+        GridColor,
+        AxisColor,
+        new RendererSlots(BackgroundRenderer, TitleRenderer, GridRenderer, AxisRenderer,
+                          AxisLabelRenderer, LegendRenderer, CrosshairRenderer),
+        AutoScalePadding);
 
     /// <summary>
     /// Whether this frame keeps the data layer in an image (see <see cref="UseLayerCache"/>). Besides the
@@ -821,6 +893,9 @@ public partial class Chart
                 _skippedMarks.Add(_marks[i]);
             }
         }
+
+        // The geographic half of the pass: which geometry sources a mark list makes sense in.
+        ReportGeoSourceProblems();
 
         return _skippedMarks;
     }

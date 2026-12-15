@@ -1,9 +1,9 @@
 namespace GodotNodeExtension.Tests.GodotChart.Marks;
 
-using System;
 using GdUnit4;
 using GodotNodeExtension.Component.GodotChart;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Contract of <see cref="PlotArea"/>: the normalized-to-screen mapping of X and the flipped Y
@@ -13,27 +13,21 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class PlotAreaTest
 {
-    /// <summary>Approximate comparison for computed floating point values.</summary>
-    private static bool Approx(double actual, double expected, double tolerance = 1e-6)
-        => Math.Abs(actual - expected) <= tolerance;
 
-    /// <summary>Assert that <paramref name="actual"/> is within <paramref name="tolerance"/> of the expected value.</summary>
-    private static void AssertApprox(double actual, double expected, double tolerance = 1e-6)
-        => AssertThat(Approx(actual, expected, tolerance)).IsTrue();
 
     [TestCase]
     public void PlotAreaMapsXAndFlippedY()
     {
         var plot = new PlotArea(10f, 20f, 100f, 200f);
 
-        AssertApprox(plot.MapX(0.0), 10);
-        AssertApprox(plot.MapX(0.5), 60);
-        AssertApprox(plot.MapX(1.0), 110);
+        Approx(plot.MapX(0.0), 10, 1e-6);
+        Approx(plot.MapX(0.5), 60, 1e-6);
+        Approx(plot.MapX(1.0), 110, 1e-6);
 
         // the Y axis points up: normalized 0 sits on the bottom edge
-        AssertApprox(plot.MapY(0.0), 220);
-        AssertApprox(plot.MapY(0.5), 120);
-        AssertApprox(plot.MapY(1.0), 20);
+        Approx(plot.MapY(0.0), 220, 1e-6);
+        Approx(plot.MapY(0.5), 120, 1e-6);
+        Approx(plot.MapY(1.0), 20, 1e-6);
     }
 
     [TestCase]

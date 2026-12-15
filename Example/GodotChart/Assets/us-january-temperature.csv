@@ -1,0 +1,29 @@
+# January mean 2 m air temperature, in degrees Celsius, at twenty-four cities of the contiguous United
+# States. city,latitude,longitude,temperature.
+# Source: Open-Meteo historical weather API (https://open-meteo.com), ERA5 reanalysis, daily mean
+# temperature for 1-31 January of 2019-2023, averaged. Data: Copernicus Climate Change Service / ECMWF,
+# licensed CC BY 4.0 - attribution required, which the example page gives.
+Seattle,47.61,-122.33,5.73
+Portland,45.52,-122.68,5.34
+San Francisco,37.77,-122.42,10.44
+Los Angeles,34.05,-118.24,12.47
+San Diego,32.72,-117.16,12.51
+Las Vegas,36.17,-115.14,8.97
+Phoenix,33.45,-112.07,11.57
+Salt Lake City,40.76,-111.89,-0.85
+Denver,39.74,-104.99,-2.55
+Albuquerque,35.08,-106.65,1.77
+Bismarck,46.81,-100.78,-8.91
+Minneapolis,44.98,-93.27,-9.2
+Kansas City,39.10,-94.58,-0.22
+Dallas,32.78,-96.80,8.84
+Houston,29.76,-95.37,12.79
+Chicago,41.88,-87.63,-3.03
+St Louis,38.63,-90.20,0.66
+Atlanta,33.75,-84.39,7.14
+Miami,25.76,-80.19,20.57
+New Orleans,29.95,-90.07,12.98
+New York,40.71,-74.01,1.19
+Boston,42.36,-71.06,-0.65
+Washington,38.91,-77.04,2.57
+Nashville,36.16,-86.78,4.85

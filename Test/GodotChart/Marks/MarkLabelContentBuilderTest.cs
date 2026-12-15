@@ -174,7 +174,7 @@ public class MarkLabelContentBuilderTest
 
         // The lines are one line box apart, measured with the label font.
         float lineHeight = canvas.MeasureText("0", canvas.FontOf("line 1")).Height;
-        AssertThat(Approx(second.Y - first.Y, lineHeight)).IsTrue();
+        AssertThat(IsApprox(second.Y - first.Y, lineHeight, 1e-3f)).IsTrue();
     }
 
     [TestCase]

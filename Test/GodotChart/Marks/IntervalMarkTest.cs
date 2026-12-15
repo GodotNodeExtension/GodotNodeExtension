@@ -119,8 +119,8 @@ public class IntervalMarkTest
 
         float slot = 400f / 3f;
         AssertThat(noPadding.Rects.Count).IsEqual(3);
-        AssertThat(Approx(noPadding.Rects[0].W, slot)).IsTrue();
-        AssertThat(Approx(halfPadding.Rects[0].W, slot * 0.5f)).IsTrue();
+        AssertThat(IsApprox(noPadding.Rects[0].W, slot, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(halfPadding.Rects[0].W, slot * 0.5f, 1e-3f)).IsTrue();
     }
 
     // ── Orientation ──────────────────────────────────────────────────────────
@@ -145,9 +145,9 @@ public class IntervalMarkTest
 
         // Both bars start on the data zero line (same X) and grow with the value.
         AssertThat(canvas.Rects.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Rects[0].X, canvas.Rects[1].X)).IsTrue();
-        AssertThat(Approx(canvas.Rects[0].W, 160f)).IsTrue();
-        AssertThat(Approx(canvas.Rects[1].W, 320f)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].X, canvas.Rects[1].X, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].W, 160f, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[1].W, 320f, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -237,11 +237,80 @@ public class IntervalMarkTest
 
         // Two 50% segments, each half of the plot height...
         AssertThat(canvas.Rects.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Rects[0].H, 150f)).IsTrue();
-        AssertThat(Approx(canvas.Rects[1].H, 150f)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].H, 150f, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[1].H, 150f, 1e-3f)).IsTrue();
         // ...stacked on the same band, the first starting where the second ends.
-        AssertThat(Approx(canvas.Rects[0].X, canvas.Rects[1].X)).IsTrue();
-        AssertThat(Approx(canvas.Rects[0].Y, canvas.Rects[1].Y + canvas.Rects[1].H)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].X, canvas.Rects[1].X, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(canvas.Rects[0].Y, canvas.Rects[1].Y + canvas.Rects[1].H, 1e-3f)).IsTrue();
+    }
+
+    [TestCase]
+    public void IntervalNormalizeIgnoresNegativeValuesAndKeepsGeometryInTheUnitRange()
+    {
+        var data = new List<DataRow>
+        {
+            D(("cat", "A"), ("value", 30.0), ("series", "S1")),
+            D(("cat", "A"), ("value", -20.0), ("series", "S2")),
+            D(("cat", "B"), ("value", 10.0), ("series", "S1")),
+            D(("cat", "B"), ("value", -5.0), ("series", "S2")),
+            D(("cat", "C"), ("value", -4.0), ("series", "S1")),
+            D(("cat", "C"), ("value", -6.0), ("series", "S2")),
+        };
+        var encodes = TestContexts.XyEncodes("cat", "value");
+        encodes.Set(Channel.Color, new FieldEncode("series"));
+
+        var scales = new ScaleSet();
+        scales.Set(Channel.X, Ordinal(ThreeCategories));
+        scales.Set(Channel.Y, new LinearScale(0, 1));
+
+        var canvas = new FakeCanvas2D();
+        new IntervalMark { Stack = StackMode.Normalize }.Render(
+            TestContexts.Mark(canvas, data, encodes, scales));
+
+        // Normalize keeps the fixed [0, 1] axis: negative values take no share, so the positive
+        // segment of A and B fills the whole axis and every other segment collapses to zero height.
+        AssertThat(canvas.Rects.Count).IsEqual(data.Count);
+        AssertThat(canvas.NonFiniteCoordinateCount).IsEqual(0);
+        AssertThat(canvas.NegativeSizeRectCount).IsEqual(0);
+        var plot = TestContexts.DefaultPlot;
+        AssertThat(canvas.Rects.All(r =>
+            r.X >= plot.X - 0.01f && r.X + r.W <= plot.X + plot.Width + 0.01f &&
+            r.Y >= plot.Y - 0.01f && r.Y + r.H <= plot.Y + plot.Height + 0.01f)).IsTrue();
+
+        var heights = canvas.Rects.Select(r => r.H).OrderByDescending(h => h).ToList();
+        AssertThat(IsApprox(heights[0], plot.Height, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(heights[1], plot.Height, 1e-3f)).IsTrue();
+        AssertThat(heights.Skip(2).All(h => IsApprox(h, 0f, 1e-3f))).IsTrue();
+    }
+
+    [TestCase]
+    public void IntervalNormalizeAllNegativeCategoryCollapsesToZero()
+    {
+        var data = new List<DataRow>
+        {
+            D(("cat", "A"), ("value", -10.0), ("series", "S1")),
+            D(("cat", "A"), ("value", -5.0), ("series", "S2")),
+            D(("cat", "B"), ("value", -3.0), ("series", "S1")),
+            D(("cat", "B"), ("value", -1.0), ("series", "S2")),
+        };
+        var encodes = TestContexts.XyEncodes("cat", "value");
+        encodes.Set(Channel.Color, new FieldEncode("series"));
+
+        var scales = new ScaleSet();
+        scales.Set(Channel.X, Ordinal(TwoCategories));
+        scales.Set(Channel.Y, new LinearScale(0, 1));
+
+        var canvas = new FakeCanvas2D();
+        new IntervalMark { Stack = StackMode.Normalize }.Render(
+            TestContexts.Mark(canvas, data, encodes, scales));
+
+        AssertThat(canvas.Rects.Count).IsEqual(data.Count);
+        AssertThat(canvas.NonFiniteCoordinateCount).IsEqual(0);
+        AssertThat(canvas.NegativeSizeRectCount).IsEqual(0);
+        AssertThat(canvas.Rects.All(r => IsApprox(r.H, 0f, 1e-3f))).IsTrue();
+        var plot = TestContexts.DefaultPlot;
+        AssertThat(canvas.Rects.All(r =>
+            r.Y >= plot.Y - 0.01f && r.Y + r.H <= plot.Y + plot.Height + 0.01f)).IsTrue();
     }
 
     [TestCase]
@@ -313,11 +382,11 @@ public class IntervalMarkTest
         AssertThat(canvas.Rects.Count).IsEqual(3);
         float expectedW = 400f * (1f - mark.BarPadding) / 3f;
         AssertThat(canvas.Rects.Select(r => r.X).Distinct().Count()).IsEqual(3);
-        AssertThat(canvas.Rects.All(r => Approx(r.W, expectedW))).IsTrue();
+        AssertThat(canvas.Rects.All(r => IsApprox(r.W, expectedW, 1e-3f))).IsTrue();
 
         var sorted = canvas.Rects.OrderBy(r => r.X).ToList();
-        AssertThat(Approx(sorted[1].X, sorted[0].X + expectedW)).IsTrue();
-        AssertThat(Approx(sorted[2].X, sorted[1].X + expectedW)).IsTrue();
+        AssertThat(IsApprox(sorted[1].X, sorted[0].X + expectedW, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(sorted[2].X, sorted[1].X + expectedW, 1e-3f)).IsTrue();
 
         // Hit testing goes through the same band geometry: each sub-band reports its own row.
         var hitRows = new List<int>();
@@ -337,7 +406,7 @@ public class IntervalMarkTest
 
         AssertThat(overlapping.Rects.Count).IsEqual(3);
         AssertThat(overlapping.Rects.Select(r => r.X).Distinct().Count()).IsEqual(1);
-        AssertThat(Approx(overlapping.Rects[0].W, 400f * (1f - plain.BarPadding))).IsTrue();
+        AssertThat(IsApprox(overlapping.Rects[0].W, 400f * (1f - plain.BarPadding), 1e-3f)).IsTrue();
 
         var top = overlapping.Rects[0];
         var overlapHit = plain.HitTest(plainCtx, new Vector2(top.X + top.W / 2f, top.Y + top.H / 2f));
@@ -366,8 +435,8 @@ public class IntervalMarkTest
         AssertThat(canvas.Rects.Count).IsEqual(2);
         float expectedW = 400f * (1f - mark.BarPadding) / 2f;
         var sorted = canvas.Rects.OrderBy(r => r.X).ToList();
-        AssertThat(sorted.All(r => Approx(r.W, expectedW))).IsTrue();
-        AssertThat(Approx(sorted[1].X, sorted[0].X + expectedW)).IsTrue();
+        AssertThat(sorted.All(r => IsApprox(r.W, expectedW, 1e-3f))).IsTrue();
+        AssertThat(IsApprox(sorted[1].X, sorted[0].X + expectedW, 1e-3f)).IsTrue();
 
         // The right sub-band belongs to the third series, which is now the second visible one.
         var right = sorted[^1];
@@ -402,8 +471,8 @@ public class IntervalMarkTest
         var bars = canvas.Rects.Where(r => r.W is > 0.5f and < 380f && r.H is > 0.5f and < 280f)
                                .OrderByDescending(r => r.H).ToList();
         AssertThat(bars.Count).IsEqual(2);
-        AssertThat(Approx(bars[0].H, plot.Height * 0.30f, 0.5f)).IsTrue();
-        AssertThat(Approx(bars[1].H, plot.Height * 0.20f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(bars[0].H, plot.Height * 0.30f, 0.5f)).IsTrue();
+        AssertThat(IsApprox(bars[1].H, plot.Height * 0.20f, 0.5f)).IsTrue();
         // Not the stack helper's own 0..(50 * 1.05) axis, which would make the tallest bar ~171 px.
         AssertThat(bars[0].H < plot.Height * 0.4f).IsTrue();
     }
@@ -429,7 +498,7 @@ public class IntervalMarkTest
             hovered, data, TestContexts.XyEncodes("cat", "value"), scales,
             theme: theme, hoveredRowIndex: 0));
 
-        AssertThat(Approx(hovered.Rects[0].W, plain.Rects[0].W * 1.5f)).IsTrue();
+        AssertThat(IsApprox(hovered.Rects[0].W, plain.Rects[0].W * 1.5f, 1e-3f)).IsTrue();
         AssertThat(hovered.FillColors[0].R > plain.FillColors[0].R).IsTrue();
     }
 

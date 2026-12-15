@@ -49,7 +49,7 @@ customTheme.CornerRadius = 6f;
 
 ### Theme Property Groups
 
-ChartTheme has 107 `[Export]` properties in 25 `[ExportGroup]`s. Here are the major ones:
+ChartTheme has 108 `[Export]` properties in 25 `[ExportGroup]`s. Here are the major ones:
 
 #### Color Palette
 
@@ -142,6 +142,14 @@ ChartTheme has 107 `[Export]` properties in 25 `[ExportGroup]`s. Here are the ma
 
 Legend text is measured with the theme font (`ChartTheme.LabelFontSize` / `Family` / `Font`), so item
 widths and row heights follow a font-size change instead of overlapping.
+
+A colour channel with a **continuous** scale - a `SequentialColorScale` or a `DivergingColorScale`, which is
+what a continuous field or a choropleth ramp uses - has no categories to list, so its legend is drawn as the
+**ramp itself, with the two ends of the range labelled** in whatever position the legend takes. A **classed** scale
+(`ClassColorScale`: a range cut into classes, one flat colour each) draws a **classed axis** instead - the bar cut
+into one cell per class with the boundaries named where the cells meet, and no name on the open class at either end,
+which is how a temperature map's key is drawn. A categorical scale (a colour per series) draws the usual
+swatch-and-label list, and the three kinds share the same configuration.
 
 #### Polar / Segment
 
@@ -362,7 +370,7 @@ size/opacity/value column), and `ColorMapping` is how a scene overrides that gue
 | `Category` | always the palette, one colour per distinct value plus a legend - even for a column of colours |
 | `Identity` | always the value's own colour - how a **mixed** column keeps the colours it carries |
 | `Sequential` | a numeric column mapped onto `ChartTheme.SequentialGradient` (heat-like) |
-| `Diverging` | a numeric column mapped onto the diverging blue → neutral → red ramp, centred on zero |
+| `Diverging` | a numeric column mapped onto the built-in diverging blue → white → red ramp of `DivergingColorScale`, centred on zero (fixed colours; it does not read `ChartTheme.SequentialGradient`) |
 
 ```csharp compile
 view.ColorField = "delta";

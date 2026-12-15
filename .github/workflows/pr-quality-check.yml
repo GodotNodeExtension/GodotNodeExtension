@@ -350,3 +350,4 @@ jobs:
           echo "the gdUnit4 run did not pass (see $LOG)"
           exit 1
         fi
+

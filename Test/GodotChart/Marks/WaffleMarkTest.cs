@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="WaffleMark"/>: the cell grid produced by
@@ -25,8 +26,6 @@ public class WaffleMarkTest
 
     // ── helpers ─────────────────────────────────────────────────────────────
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -86,7 +85,7 @@ public class WaffleMarkTest
             TestContexts.Mark(withGap, Even(), TestContexts.XyEncodes("cat", "value"), new ScaleSet()));
 
         // Height-limited cell: 300/10 = 30 with no gap, smaller once the gap is subtracted.
-        AssertThat(Approx(noGap.RoundRects[0].W, 30f)).IsTrue();
+        AssertThat(IsApprox(noGap.RoundRects[0].W, 30f, 0.01)).IsTrue();
         AssertThat(withGap.RoundRects[0].W < 30f).IsTrue();
     }
 
@@ -138,6 +137,42 @@ public class WaffleMarkTest
         var colorB = scales.Get(Channel.Color) is IColorScale cs ? cs.MapColor("B") : Colors.White;
         AssertThat(canvas.FillColors.Count).IsEqual(10);            // the grid is still full
         AssertThat(canvas.FillColors.Contains(colorB)).IsFalse();   // but B is never drawn
+    }
+
+    [TestCase]
+    public void WaffleSkipsNonFiniteAndNonNumericValuesButKeepsValidRows()
+    {
+        var data = new List<DataRow>
+        {
+            D(("cat", "A"), ("value", 50.0)),
+            D(("cat", "B"), ("value", double.NaN)),
+            D(("cat", "C"), ("value", double.PositiveInfinity)),
+            D(("cat", "D"), ("value", double.NegativeInfinity)),
+            D(("cat", "E"), ("value", "not a number")),
+            D(("cat", "F"), ("value", 50.0)),
+        };
+        var encodes = TestContexts.XyEncodes("cat", "value");
+        encodes.Set(Channel.Color, new FieldEncode("cat"));
+
+        string[] categories = { "A", "B", "C", "D", "E", "F" };
+        var scales = new ScaleSet();
+        scales.Set(Channel.Color, ColorBy(categories));
+        var colorOf = scales.Get(Channel.Color) is IColorScale cs ? cs : null;
+        AssertThat(colorOf is not null).IsTrue();
+
+        var canvas = new FakeCanvas2D();
+        new WaffleMark { TotalCells = 10, Columns = 5 }.Render(
+            TestContexts.Mark(canvas, data, encodes, scales));
+
+        // The bad rows carry no cells, but the two valid rows still share the whole grid (5 / 5):
+        // a NaN/infinity/non-numeric value used to turn the total into NaN and wipe out the valid
+        // rows' allocations as well, leaving the chart completely empty.
+        AssertThat(canvas.FillColors.Count).IsEqual(10);
+        AssertThat(canvas.FillColors.Count(c => c == colorOf!.MapColor("A"))).IsEqual(5);
+        AssertThat(canvas.FillColors.Count(c => c == colorOf!.MapColor("F"))).IsEqual(5);
+        foreach (var bad in new[] { "B", "C", "D", "E" })
+            AssertThat(canvas.FillColors.Contains(colorOf!.MapColor(bad))).IsFalse();
+        AssertThat(canvas.NonFiniteCoordinateCount).IsEqual(0);
     }
 
     // ── Degenerate grid parameters ──────────────────────────────────────────

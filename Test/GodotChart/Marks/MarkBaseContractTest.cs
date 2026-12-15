@@ -10,6 +10,7 @@ using GodotNodeExtension.Component.GodotChart.Marks;
 using GodotNodeExtension.Tests.Support;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Contract of the protected helpers on the <see cref="Mark"/> base class, exercised through
@@ -22,20 +23,8 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class MarkBaseContractTest
 {
-    /// <summary>Approximate comparison for computed floating point values.</summary>
-    private static bool Approx(double actual, double expected, double tolerance = 1e-6)
-        => Math.Abs(actual - expected) <= tolerance;
 
-    /// <summary>Assert that <paramref name="actual"/> is within <paramref name="tolerance"/> of the expected value.</summary>
-    private static void AssertApprox(double actual, double expected, double tolerance = 1e-6)
-        => AssertThat(Approx(actual, expected, tolerance)).IsTrue();
 
-    /// <summary>Run <paramref name="action"/> and return the exception it threw (null when it did not throw).</summary>
-    private static Exception? CaptureException(Action action)
-    {
-        try { action(); return null; }
-        catch (Exception ex) { return ex; }
-    }
 
     /// <summary>Mark context with a throw-away fake canvas and only the parts a test cares about.</summary>
     private static MarkContext Ctx(
@@ -47,11 +36,12 @@ public class MarkBaseContractTest
         string? focusedSeries = null,
         IReadOnlySet<string>? hiddenSeries = null,
         int dataVersion = 1,
+        int layoutVersion = 1,
         int hoveredRowIndex = -1,
         int selectedRowIndex = -1)
         => TestContexts.Mark(new FakeCanvas2D(), data, encodes ?? new EncodeSet(), scales ?? new ScaleSet(),
             theme: theme, animation: animation, focusedSeries: focusedSeries,
-            hiddenSeries: hiddenSeries, dataVersion: dataVersion,
+            hiddenSeries: hiddenSeries, dataVersion: dataVersion, layoutVersion: layoutVersion,
             hoveredRowIndex: hoveredRowIndex, selectedRowIndex: selectedRowIndex);
 
     // ── encode resolution ───────────────────────────────────────────────────
@@ -255,17 +245,17 @@ public class MarkBaseContractTest
         }
 
         // no Opacity encode
-        AssertApprox(mark.ReadOpacity(Ctx(data), row, fallback), fallback);
+        Approx(mark.ReadOpacity(Ctx(data), row, fallback), fallback, 1e-6);
 
         // constants: null, unconvertible, and a real number
-        AssertApprox(mark.ReadOpacity(WithOpacityEncode(new ConstantEncode(null!)), row, fallback), fallback);
-        AssertApprox(mark.ReadOpacity(WithOpacityEncode(new ConstantEncode("not-a-number")), row, fallback), fallback);
-        AssertApprox(mark.ReadOpacity(WithOpacityEncode(new ConstantEncode(0.25f)), row, fallback), 0.25);
+        Approx(mark.ReadOpacity(WithOpacityEncode(new ConstantEncode(null!)), row, fallback), fallback, 1e-6);
+        Approx(mark.ReadOpacity(WithOpacityEncode(new ConstantEncode("not-a-number")), row, fallback), fallback, 1e-6);
+        Approx(mark.ReadOpacity(WithOpacityEncode(new ConstantEncode(0.25f)), row, fallback), 0.25, 1e-6);
 
         // field encodes: named null, value without a scale, value mapped through a scale
-        AssertApprox(mark.ReadOpacity(WithOpacityEncode(new FieldEncode("nothing")), row, fallback), fallback);
-        AssertApprox(mark.ReadOpacity(WithOpacityEncode(new FieldEncode("op")), row, fallback), fallback);
-        AssertApprox(mark.ReadOpacity(WithOpacityEncode(new FieldEncode("op"), new LinearScale(0, 100)), row, fallback), 0.5);
+        Approx(mark.ReadOpacity(WithOpacityEncode(new FieldEncode("nothing")), row, fallback), fallback, 1e-6);
+        Approx(mark.ReadOpacity(WithOpacityEncode(new FieldEncode("op")), row, fallback), fallback, 1e-6);
+        Approx(mark.ReadOpacity(WithOpacityEncode(new FieldEncode("op"), new LinearScale(0, 100)), row, fallback), 0.5, 1e-6);
     }
 
     [TestCase]
@@ -278,7 +268,7 @@ public class MarkBaseContractTest
 
         // no callback at all: the resolved style passes straight through
         AssertThat(mark.OverrideColor(row, 0, baseColor)).IsEqual(baseColor);
-        AssertApprox(mark.OverrideOpacity(row, 0, 0.6f), 0.6);
+        Approx(mark.OverrideOpacity(row, 0, 0.6f), 0.6, 1e-6);
 
         // the callback receives the row, the element index and the style resolved from the data,
         // and it gets the last word: returning the style unchanged is a no-op.
@@ -290,8 +280,8 @@ public class MarkBaseContractTest
 
         // the same callback also overrides the element opacity
         mark.StyleOverride = (_, i, style) => i == 3 ? style.WithOpacity(0.1f) : style;
-        AssertApprox(mark.OverrideOpacity(row, 3, 0.6f), 0.1);
-        AssertApprox(mark.OverrideOpacity(row, 4, 0.6f), 0.6);
+        Approx(mark.OverrideOpacity(row, 3, 0.6f), 0.1, 1e-6);
+        Approx(mark.OverrideOpacity(row, 4, 0.6f), 0.6, 1e-6);
     }
 
     [TestCase]
@@ -304,13 +294,13 @@ public class MarkBaseContractTest
 
         // no style callback → the channel resolution result survives
         AssertThat(mark.ReadColorWithOverride(ctx, row, 0, defaultColor)).IsEqual(defaultColor);
-        AssertApprox(mark.ReadOpacityWithOverride(ctx, row, 0, 0.4f), 0.4);
+        Approx(mark.ReadOpacityWithOverride(ctx, row, 0, 0.4f), 0.4, 1e-6);
 
         // a style callback transforms the resolved fill and opacity
         mark.StyleOverride = (_, _, style)
             => style.WithFill(style.Fill with { A = 0.5f }).WithOpacity(style.Opacity * 2f);
-        AssertApprox(mark.ReadColorWithOverride(ctx, row, 0, defaultColor).A, 0.5);
-        AssertApprox(mark.ReadOpacityWithOverride(ctx, row, 0, 0.4f), 0.8);
+        Approx(mark.ReadColorWithOverride(ctx, row, 0, defaultColor).A, 0.5, 1e-6);
+        Approx(mark.ReadOpacityWithOverride(ctx, row, 0, 0.4f), 0.8, 1e-6);
     }
 
     // ── style callback / declarative state ──────────────────────────────────
@@ -350,8 +340,8 @@ public class MarkBaseContractTest
         AssertThat(mark.ReadState(hovered, row, 0)).IsEqual(ElementState.Active);
         var brightened = mark.ReadColorWithOverride(hovered, row, 0, baseColor);
         AssertThat(brightened.R > baseColor.R).IsTrue();
-        AssertApprox(brightened.R, 0.48);   // 0.4 * the default 1.2 hover factor
-        AssertApprox(brightened.A, 1);
+        Approx(brightened.R, 0.48, 1e-6);   // 0.4 * the default 1.2 hover factor
+        Approx(brightened.A, 1, 1e-6);
 
         // ...and States.ActiveFill replaces the brightening entirely, for the hovered row only
         mark.States.ActiveFill = Colors.Red;
@@ -373,14 +363,14 @@ public class MarkBaseContractTest
 
         // by default the theme's unfocused opacity dims the series that is not focused
         AssertThat(mark.ReadState(ctx, rowB, 1)).IsEqual(ElementState.Inactive);
-        AssertApprox(mark.ReadOpacityWithOverride(ctx, rowB, 1), 0.15);
+        Approx(mark.ReadOpacityWithOverride(ctx, rowB, 1), 0.15, 1e-6);
 
         // States.InactiveOpacity replaces the theme value for the unfocused series only
         mark.States.InactiveOpacity = 0.4f;
-        AssertApprox(mark.ReadOpacityWithOverride(ctx, rowB, 1), 0.4);
-        AssertApprox(mark.SeriesOpacity(ctx, "B", 1f), 0.4);
-        AssertApprox(mark.SeriesOpacity(ctx, "A", 1f), 1.0);
-        AssertApprox(mark.ReadOpacityWithOverride(ctx, rowA, 0), 1.0);
+        Approx(mark.ReadOpacityWithOverride(ctx, rowB, 1), 0.4, 1e-6);
+        Approx(mark.SeriesOpacity(ctx, "B", 1f), 0.4, 1e-6);
+        Approx(mark.SeriesOpacity(ctx, "A", 1f), 1.0, 1e-6);
+        Approx(mark.ReadOpacityWithOverride(ctx, rowA, 0), 1.0, 1e-6);
     }
 
     [TestCase]
@@ -406,14 +396,14 @@ public class MarkBaseContractTest
         // without state styles the theme ring colour / width is used
         PaintRing();
         AssertThat(canvas.StrokeColors[0]).IsEqual(new Color(0f, 1f, 0f));
-        AssertApprox(canvas.StrokeWidths[0], 5);
+        Approx(canvas.StrokeWidths[0], 5, 1e-6);
 
         // States.SelectedStroke / SelectedStrokeWidth win over the theme
         mark.States.SelectedStroke = new Color(1f, 0f, 1f);
         mark.States.SelectedStrokeWidth = 9f;
         PaintRing();
         AssertThat(canvas.StrokeColors[1]).IsEqual(new Color(1f, 0f, 1f));
-        AssertApprox(canvas.StrokeWidths[1], 9);
+        Approx(canvas.StrokeWidths[1], 9, 1e-6);
     }
 
     // ── theme fallbacks ─────────────────────────────────────────────────────
@@ -426,13 +416,13 @@ public class MarkBaseContractTest
 
         AssertThat(mark.DefaultColorOf(ctx)).IsEqual(new Color(0.29f, 0.59f, 0.98f));
         AssertThat(mark.SelectionColorOf(ctx)).IsEqual(new Color(1f, 1f, 1f, 0.8f));
-        AssertApprox(mark.SelectionStrokeWidthOf(ctx), 2);
+        Approx(mark.SelectionStrokeWidthOf(ctx), 2, 1e-6);
         AssertThat(mark.DataLabelColorOf(ctx)).IsEqual(new Color(1f, 1f, 1f, 0.9f));
         AssertThat(mark.SegmentBorderColorOf(ctx)).IsEqual(new Color(0.08f, 0.08f, 0.12f));
-        AssertApprox(mark.SegmentBorderWidthOf(ctx), 1);
+        Approx(mark.SegmentBorderWidthOf(ctx), 1, 1e-6);
         AssertThat(mark.HoverExplodeEnabled(ctx)).IsTrue();
-        AssertApprox(mark.HoverBrightenOf(ctx), 1.2);
-        AssertApprox(mark.HoverScaleOf(ctx), 1.05);
+        Approx(mark.HoverBrightenOf(ctx), 1.2, 1e-6);
+        Approx(mark.HoverScaleOf(ctx), 1.05, 1e-6);
     }
 
     [TestCase]
@@ -454,12 +444,12 @@ public class MarkBaseContractTest
 
         AssertThat(mark.DefaultColorOf(ctx)).IsEqual(new Color(1f, 0f, 0f));
         AssertThat(mark.SelectionColorOf(ctx)).IsEqual(new Color(0f, 1f, 0f));
-        AssertApprox(mark.SelectionStrokeWidthOf(ctx), 5);
+        Approx(mark.SelectionStrokeWidthOf(ctx), 5, 1e-6);
         AssertThat(mark.DataLabelColorOf(ctx)).IsEqual(new Color(0f, 0f, 1f));
         AssertThat(mark.SegmentBorderColorOf(ctx)).IsEqual(new Color(0.5f, 0.5f, 0.5f));
-        AssertApprox(mark.SegmentBorderWidthOf(ctx), 4);
-        AssertApprox(mark.HoverBrightenOf(ctx), 1.9);
-        AssertApprox(mark.HoverScaleOf(ctx), 2.5);
+        Approx(mark.SegmentBorderWidthOf(ctx), 4, 1e-6);
+        Approx(mark.HoverBrightenOf(ctx), 1.9, 1e-6);
+        Approx(mark.HoverScaleOf(ctx), 2.5, 1e-6);
         AssertThat(mark.HoverExplodeEnabled(ctx)).IsFalse();
     }
 
@@ -474,8 +464,8 @@ public class MarkBaseContractTest
 
         var ctx = Ctx([], theme: theme);
 
-        AssertApprox(mark.HoverBrightenOf(ctx), 1);
-        AssertApprox(mark.HoverScaleOf(ctx), 1);
+        Approx(mark.HoverBrightenOf(ctx), 1, 1e-6);
+        Approx(mark.HoverScaleOf(ctx), 1, 1e-6);
     }
 
     [TestCase]
@@ -484,15 +474,15 @@ public class MarkBaseContractTest
         var mark = new ProbeMark();
 
         var brightened = mark.Brighten(new Color(0.5f, 0.5f, 0.5f, 0.4f), 3f);
-        AssertApprox(brightened.R, 1);
-        AssertApprox(brightened.G, 1);
-        AssertApprox(brightened.B, 1);
-        AssertApprox(brightened.A, 0.4);
+        Approx(brightened.R, 1, 1e-6);
+        Approx(brightened.G, 1, 1e-6);
+        Approx(brightened.B, 1, 1e-6);
+        Approx(brightened.A, 0.4, 1e-6);
 
         // a factor below 1 darkens: only the upper bound is clamped
         var darkened = mark.Brighten(new Color(0.5f, 0.5f, 0.5f), 0.5f);
-        AssertApprox(darkened.R, 0.25);
-        AssertApprox(darkened.A, 1);
+        Approx(darkened.R, 0.25, 1e-6);
+        Approx(darkened.A, 1, 1e-6);
     }
 
     // ── opacity / animation math ────────────────────────────────────────────
@@ -510,20 +500,20 @@ public class MarkBaseContractTest
         var focused = Ctx([rowA, rowB], encodes, theme: theme, animation: animation, focusedSeries: "A");
 
         // ComputeElementOpacity (through the ProbeMark shim) folds in the global animation opacity ...
-        AssertApprox(mark.EffectiveOpacity(focused, rowA), 0.5);
-        AssertApprox(mark.EffectiveOpacity(focused, rowA, 0.4f), 0.2);
+        Approx(mark.EffectiveOpacity(focused, rowA), 0.5, 1e-6);
+        Approx(mark.EffectiveOpacity(focused, rowA, 0.4f), 0.2, 1e-6);
         // ... and dims the rows of an unfocused series
-        AssertApprox(mark.EffectiveOpacity(focused, rowB), 0.5 * 0.15);
+        Approx(mark.EffectiveOpacity(focused, rowB), 0.5 * 0.15, 1e-6);
 
         // ComputeSeriesOpacity leaves the global opacity to the caller
-        AssertApprox(mark.SeriesOpacity(focused, "A", 0.8f), 0.8);
-        AssertApprox(mark.SeriesOpacity(focused, "B", 0.8f), 0.8 * 0.15);
-        AssertApprox(mark.SeriesOpacity(focused, null, 1f), 0.15);
+        Approx(mark.SeriesOpacity(focused, "A", 0.8f), 0.8, 1e-6);
+        Approx(mark.SeriesOpacity(focused, "B", 0.8f), 0.8 * 0.15, 1e-6);
+        Approx(mark.SeriesOpacity(focused, null, 1f), 0.15, 1e-6);
 
         // without a focused series nothing is dimmed (and the fallback ignoring group is unused)
         var unfocused = Ctx([rowB], encodes);
-        AssertApprox(mark.EffectiveOpacity(unfocused, rowB), 1.0);
-        AssertApprox(mark.SeriesOpacity(unfocused, "B", 1f), 1.0);
+        Approx(mark.EffectiveOpacity(unfocused, rowB), 1.0, 1e-6);
+        Approx(mark.SeriesOpacity(unfocused, "B", 1f), 1.0, 1e-6);
     }
 
     [TestCase]
@@ -532,9 +522,9 @@ public class MarkBaseContractTest
         var mark = new ProbeMark();
         var data = new List<DataRow>();
 
-        AssertApprox(mark.AnimProgress(Ctx(data, animation: new AnimationContext { EntryProgress = 0.8f })), 0.8);
-        AssertApprox(mark.AnimProgress(Ctx(data, animation: new AnimationContext { EntryProgress = 0.8f, ExitProgress = 0.25f })), 0.8 * 0.75);
-        AssertApprox(mark.AnimProgress(Ctx(data, animation: new AnimationContext { EntryProgress = 1f, ExitProgress = 1f })), 0.0);
+        Approx(mark.AnimProgress(Ctx(data, animation: new AnimationContext { EntryProgress = 0.8f })), 0.8, 1e-6);
+        Approx(mark.AnimProgress(Ctx(data, animation: new AnimationContext { EntryProgress = 0.8f, ExitProgress = 0.25f })), 0.8 * 0.75, 1e-6);
+        Approx(mark.AnimProgress(Ctx(data, animation: new AnimationContext { EntryProgress = 1f, ExitProgress = 1f })), 0.0, 1e-6);
     }
 
     // ── series hiding / grouping ────────────────────────────────────────────
@@ -615,6 +605,77 @@ public class MarkBaseContractTest
         AssertThat(ReferenceEquals(v2Color, backToColor)).IsFalse();   // the channel round-trip rebuilds
     }
 
+    /// <summary>
+    /// The grouping cache must follow everything the grouping depends on, not only the data version: a
+    /// colour re-encode after the first render bumps the layout version, a mark switched to its own data
+    /// changes the data list instance, and hiding a series changes the hidden set. Reusing the old groups
+    /// left LineMark on the previous series and kept drawing the wrong series count.
+    /// </summary>
+    [TestCase]
+    public void CachedGroupByChannelRebuildsWhenTheLayoutCacheKeyChanges()
+    {
+        var mark = new ProbeMark();
+        var encodes = new EncodeSet();
+        encodes.Set(Channel.Color, new FieldEncode("series"));
+        var dataA = new List<DataRow> { TestContexts.Row(("series", "A")) };
+        var dataB = new List<DataRow> { TestContexts.Row(("series", "B")) };
+
+        var baseline = mark.CachedGroups(Ctx(dataA, encodes), Channel.Color);
+        var sameKey = mark.CachedGroups(Ctx(dataA, encodes), Channel.Color);
+        AssertThat(ReferenceEquals(baseline, sameKey)).IsTrue();
+
+        // Chart.Encode(...) increments the layout version; the grouping has to be rebuilt even though
+        // neither the data version nor the channel changed.
+        var newLayout = mark.CachedGroups(Ctx(dataA, encodes, layoutVersion: 2), Channel.Color);
+        AssertThat(ReferenceEquals(baseline, newLayout)).IsFalse();
+
+        // Switching mark.Data hands the mark another list instance.
+        var newData = mark.CachedGroups(Ctx(dataB, encodes, layoutVersion: 2), Channel.Color);
+        AssertThat(ReferenceEquals(newLayout, newData)).IsFalse();
+        AssertThat(newData.ContainsKey("B")).IsTrue();
+
+        // Hiding or showing a series changes the key as well.
+        var hidden = mark.CachedGroups(
+            Ctx(dataB, encodes, layoutVersion: 2, hiddenSeries: new HashSet<string> { "B" }),
+            Channel.Color);
+        AssertThat(ReferenceEquals(newData, hidden)).IsFalse();
+    }
+
+    /// <summary>
+    /// Editing a mark-level binding after the first render has to invalidate the merged encode set the
+    /// mark caches against the chart: the chart's layout version does not change, so without an explicit
+    /// invalidation the next render kept reading the old field (or ignored the new constant).
+    /// </summary>
+    [TestCase]
+    public void MarkLevelEncodeChangedAfterFirstRenderTakesEffectOnNextRender()
+    {
+        var canvas = new FakeCanvas2D();
+        var chart = new Chart(canvas) { Width = 400f, Height = 300f };
+        chart.Data(new List<DataRow>
+        {
+            TestContexts.Row(("cat", "A"), ("y1", 10.0), ("y2", 20.0)),
+        });
+        chart.Encode(Channel.X, "cat");
+        chart.Encode(Channel.Y, "y2");
+
+        var mark = new ProbeMark();
+        mark.Encode(Channel.Y, "y1");
+        chart.Mark(mark);
+
+        chart.Render();
+        AssertThat((double)mark.RenderedY!).IsEqual(10.0);
+
+        // Rebind the same channel to the chart-level field through the string overload.
+        mark.Encode(Channel.Y, "y2");
+        chart.Render();
+        AssertThat((double)mark.RenderedY!).IsEqual(20.0);
+
+        // Rebind it to a constant through the object overload.
+        mark.Encode(Channel.Y, 77.0);
+        chart.Render();
+        AssertThat((double)mark.RenderedY!).IsEqual(77.0);
+    }
+
     // ── numeric / label helpers ─────────────────────────────────────────────
 
     [TestCase]
@@ -623,8 +684,8 @@ public class MarkBaseContractTest
         var mark = new ProbeMark();
         var row = TestContexts.Row(("v", 1.0));
 
-        AssertThat(CaptureException(() => mark.ReadDouble(row, "ghost")) is KeyNotFoundException).IsTrue();
-        AssertApprox(mark.ReadDouble(row, "v"), 1.0);
+        AssertThat(Throws<Exception>(() => mark.ReadDouble(row, "ghost")) is KeyNotFoundException).IsTrue();
+        Approx(mark.ReadDouble(row, "v"), 1.0, 1e-6);
 
         // a present-but-null field is a missing value, reported as NaN
         var nullRow = new DataRow().Set("v", null!);
@@ -669,7 +730,7 @@ public class MarkBaseContractTest
         AssertThat(mark.Format("{1}/{0}", 7.0, 2.0)).IsEqual("2/7");
 
         // only two arguments are supplied: a third placeholder is a format error
-        AssertThat(CaptureException(() => mark.Format("{0} {1} {2}", 1, 2)) is FormatException).IsTrue();
+        AssertThat(Throws<Exception>(() => mark.Format("{0} {1} {2}", 1, 2)) is FormatException).IsTrue();
     }
 
     [TestCase]
@@ -701,13 +762,13 @@ public class MarkBaseContractTest
         }
 
         // the fast paths for numeric types stay loss-free
-        AssertApprox(mark.ConvertToDouble(3, "growth"), 3.0);
-        AssertApprox(mark.ConvertToDouble(1.5f, "growth"), 1.5);
-        AssertApprox(mark.ConvertToSingle(2.5f, "ratio"), 2.5);
+        Approx(mark.ConvertToDouble(3, "growth"), 3.0, 1e-6);
+        Approx(mark.ConvertToDouble(1.5f, "growth"), 1.5, 1e-6);
+        Approx(mark.ConvertToSingle(2.5f, "ratio"), 2.5, 1e-6);
 
         // A numeric string is a number, not a dirty value (CSV-imported rows arrive as text).
-        AssertApprox(mark.ConvertToDouble("2.5", "growth"), 2.5);
-        AssertApprox(mark.ConvertToSingle("2.5", "ratio"), 2.5);
+        Approx(mark.ConvertToDouble("2.5", "growth"), 2.5, 1e-6);
+        Approx(mark.ConvertToSingle("2.5", "ratio"), 2.5, 1e-6);
     }
 
     // ── Per-mark tooltip content ────────────────────────────────────────────
@@ -730,10 +791,13 @@ public class MarkBaseContractTest
         chart.Encode(Channel.Y, "value");
         chart.Render();
 
-        // The single category sits at the horizontal centre; its value (10 of an auto-fitted 0..10)
-        // puts the point on the top edge of the plot.
+        // The single category sits at the horizontal centre; the value is looked up where the scale really
+        // puts it, because the fitted value axis no longer ends on the data (a point has a radius, so the fit
+        // keeps room for it - see AxisPaddingTest). The chart's own mapping is the answer, not a guess.
         var plot = chart.CurrentPlotArea!.Value;
-        var hit = chart.HitTest(new Vector2(plot.X + plot.Width / 2f, plot.Y));
+        AssertThat(chart.TryGetDomain(Channel.Y, out double yMin, out double yMax)).IsTrue();
+        var hit = chart.HitTest(new Vector2(plot.X + plot.Width / 2f,
+                                            (float)plot.MapY((10.0 - yMin) / (yMax - yMin))));
 
         AssertThat(hit is not null).IsTrue();
         AssertThat(hit!.TooltipLines is { Count: 1 }).IsTrue();

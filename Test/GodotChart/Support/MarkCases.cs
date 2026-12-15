@@ -1,13 +1,17 @@
 namespace GodotNodeExtension.Tests.GodotChart.Support;
 
+using GodotNodeExtension.Component.GodotChart.Geo;
 using System;
 using System.Collections.Generic;
 using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 
 /// <summary>
-/// The 20 mark configurations used by the smoke, snapshot and allocation tests.
-/// Data, encode field names and optional colour channel are chosen so every mark draws something.
+/// One configuration for every non-abstract mark type (32 of them), used by the smoke, snapshot and
+/// allocation tests. Data, encode field names and optional colour channel are chosen so every mark draws
+/// something. The geographic cases carry their own geometry (features or a graph) on the mark; the field
+/// marks bind their value channel locally to <c>value</c> so they draw the same whether a host wired the
+/// chart's Size channel or not.
 /// </summary>
 public static class MarkCases
 {
@@ -203,13 +207,14 @@ public static class MarkCases
         new("SunburstMark",    () => new SunburstMark(),    Hierarchy(),    "label", "value"),
         new("TreemapMark",     () => new TreemapMark(),     Simple(),       "cat", "value"),
         // The bars span start..end, not the value channel, so those two fields are what has to be able
-        // to go dirty. "GuardsNonFinite: false" records a measured gap: the mark maps a NaN endpoint
-        // straight into the bar rect (TimelineMark.BarGeometry has no finiteness guard).
+        // to go dirty. TimelineMark.BarGeometry reads both endpoints through ScaleConvert.TryToDouble,
+        // which treats NaN/infinity/text as "no value" and drops only that row, so the geometry stays
+        // finite (the default GuardsNonFinite: true is asserted by MarkDataSafetyTest).
         new("TimelineMark",    () => new TimelineMark(),    Intervals(),    "cat", "value",
             DirtyFields:
             [
-                new("start", Numeric: true, GuardsNonFinite: false),
-                new("end",   Numeric: true, GuardsNonFinite: false),
+                new("start", Numeric: true),
+                new("end",   Numeric: true),
             ]),
         new("LollipopMark",    () => new LollipopMark(),    Simple(),       "cat", "value",
             PerRowSkipContract: true),
@@ -239,7 +244,178 @@ public static class MarkCases
         // has to give the scales something to fit. The levels sit inside that fitted range - a level outside
         // the visible window is skipped by design (SectionMark.TryMap), and the case would draw nothing.
         new("SectionMark",     () => new SectionMark { Levels = [12d, 18d] }, Simple(), "cat", "value"),
+        // A geographic mark draws the geometry it was handed, not the rows: the rows are joined to the
+        // features by the value of their category field (the three lettered areas below), and the value
+        // column shades them. "value" therefore feeds the colour channel, not a position.
+        // The bubble layer places the rows themselves: the position channel carries the coordinate, the
+        // size channel the magnitude, and a row with a broken coordinate is skipped without taking the rest
+        // of the layer down.
+        new("GeoBubbleMark",   () => new GeoBubbleMark(),   Cities(),       "lon", "lat", "value",
+            PerRowSkipContract: true,
+            DirtyFields:
+            [
+                new("lon",   Numeric: true),
+                new("lat",   Numeric: true),
+                new("value", Numeric: true),
+            ]),
+        // A flow carries two coordinates, so its four ends are fields rather than the position channels; the
+        // weight rides the size channel and the colour. A row with a broken end is skipped on its own.
+        new("GeoFlowMark",     () => new GeoFlowMark(),     Routes(),       "start_lon", "start_lat", "value",
+            PerRowSkipContract: true,
+            DirtyFields:
+            [
+                new("start_lon", Numeric: true),
+                new("start_lat", Numeric: true),
+                new("end_lon",   Numeric: true),
+                new("end_lat",   Numeric: true),
+                new("value",     Numeric: true),
+            ]),
+        new("GeoAreaMark",     () => new GeoAreaMark { Features = LetteredAreas() },
+            Simple(), "cat", "value", "value",
+            DirtyFields:
+            [
+                new("cat",   Numeric: false),
+                new("value", Numeric: true),
+            ]),
+        // The field marks build their field from the X/Y rows and the Size channel; the local Size
+        // binding is part of the case so a direct render (no Chart wiring the Size channel) still reads
+        // the value column. Cities are scattered over Europe, wider than a pixel at the default views.
+        new("GeoContourMark",
+            () => new GeoContourMark { Levels = [35d, 45d, 55d], Resolution = 16 }
+                .Encode(Channel.Size, "value"),
+            Cities(), "lon", "lat",
+            DirtyFields:
+            [
+                new("lon",   Numeric: true),
+                new("lat",   Numeric: true),
+                new("value", Numeric: true),
+            ]),
+        // A dot-density map joins the rows to the features by the row's category field: the three
+        // lettered areas of LetteredAreas are matched by `cat`, and the value column is the dot count.
+        new("GeoDotDensityMark",
+            () => new GeoDotDensityMark { Features = LetteredAreas(), RowField = "cat" }
+                .Encode(Channel.Size, "value"),
+            Simple(), "cat", "value",
+            DirtyFields:
+            [
+                new("cat",   Numeric: false),
+                new("value", Numeric: true),
+            ]),
+        new("GeoFieldBandMark",
+            () => new GeoFieldBandMark { Breaks = [35d, 45d, 55d], Resolution = 16 }
+                .Encode(Channel.Size, "value"),
+            Cities(), "lon", "lat",
+            DirtyFields:
+            [
+                new("lon",   Numeric: true),
+                new("lat",   Numeric: true),
+                new("value", Numeric: true),
+            ]),
+        new("GeoFieldFillMark",
+            () => new GeoFieldFillMark { Resolution = 16, ResolutionStep = 16 }
+                .Encode(Channel.Size, "value"),
+            Cities(), "lon", "lat",
+            DirtyFields:
+            [
+                new("lon",   Numeric: true),
+                new("lat",   Numeric: true),
+                new("value", Numeric: true),
+            ]),
+        // A graph is geometry of its own, not the rows: the table only gives the scales something to
+        // fit. The edges are directed so the arrow heads are part of the snapshot as well.
+        new("GeoGraphMark",    () => new GeoGraphMark { Graph = NetworkGraph() },
+            Simple(), "cat", "value"),
+        new("GeoHeatmapMark",
+            () => new GeoHeatmapMark { Resolution = 16, ResolutionStep = 16 }
+                .Encode(Channel.Size, "value"),
+            Cities(), "lon", "lat",
+            DirtyFields:
+            [
+                new("lon",   Numeric: true),
+                new("lat",   Numeric: true),
+                new("value", Numeric: true),
+            ]),
+        // A hexagonal bin grid of the three city rows: a fixed radius makes the grid independent of
+        // the view, and the count aggregation reads the X/Y channels only.
+        new("GeoHexbinMark",   () => new GeoHexbinMark { Radius = 0.02f },
+            Cities(), "lon", "lat",
+            DirtyFields:
+            [
+                new("lon", Numeric: true),
+                new("lat", Numeric: true),
+            ]),
+        // The line layer joins the rows to the line features by `cat`; the value column colours the
+        // lines through the categorical/sequential scale the chart infers for the colour channel.
+        new("GeoPathMark",
+            () => new GeoPathMark { Features = LetteredPaths(), RowField = "cat" },
+            Simple(), "cat", "value", "value",
+            DirtyFields:
+            [
+                new("cat",   Numeric: false),
+                new("value", Numeric: true),
+            ]),
     };
+
+    /// <summary>Three routes as start/end longitude/latitude pairs with a magnitude - the flow layer's table.</summary>
+    public static List<DataRow> Routes() =>
+    [
+        D(("start_lon", 2.35), ("start_lat", 48.85), ("end_lon", 13.4), ("end_lat", 52.5), ("value", 30.0)),
+        D(("start_lon", -9.1), ("start_lat", 38.7), ("end_lon", 4.9), ("end_lat", 52.37), ("value", 60.0)),
+        D(("start_lon", 12.5), ("start_lat", 41.9), ("end_lon", 2.35), ("end_lat", 48.85), ("value", 45.0)),
+    ];
+
+    /// <summary>Three cities as longitude/latitude pairs with a magnitude - the bubble layer's table.</summary>
+    public static List<DataRow> Cities() =>
+    [
+        D(("lon", 8.5), ("lat", 47.4), ("value", 30.0)),
+        D(("lon", 2.3), ("lat", 48.9), ("value", 60.0)),
+        D(("lon", 13.4), ("lat", 52.5), ("value", 45.0)),
+    ];
+
+    /// <summary>
+    /// Three lettered square regions in the frame's own units, sized so they are visible in the default
+    /// (whole world) view: the categories of <see cref="Simple"/> are what joins the table to them.
+    /// </summary>
+    public static List<GeoFeature> LetteredAreas()
+    {
+        var builder = new GeoGeometryBuilder();
+        return
+        [
+            builder.Polygon((0, 0), (40, 0), (40, 40), (0, 40)).Feature("A", "A"),
+            builder.Polygon((60, 0), (100, 0), (100, 40), (60, 40)).Feature("B", "B"),
+            builder.Polygon((0, 60), (40, 60), (40, 100), (0, 100)).Feature("C", "C"),
+        ];
+    }
+
+    /// <summary>
+    /// Three lettered line features in the frame's own units: the categories of <see cref="Simple"/> join
+    /// the table to them, and each is long enough to be visible at the default (whole world) view.
+    /// </summary>
+    public static List<GeoFeature> LetteredPaths()
+    {
+        var builder = new GeoGeometryBuilder();
+        return
+        [
+            builder.Line((0, 0), (40, 0), (40, 40)).Feature("A", "A"),
+            builder.Line((60, 0), (100, 0), (100, 40)).Feature("B", "B"),
+            builder.Line((0, 60), (40, 60), (40, 100)).Feature("C", "C"),
+        ];
+    }
+
+    /// <summary>
+    /// A small directed network over Europe: four nodes and three edges, enough to draw nodes, lines
+    /// and arrow heads in a geographic frame.
+    /// </summary>
+    public static GeoGraph NetworkGraph()
+        => new GeoGraphBuilder()
+            .Node("lis", -9.1, 38.7, "Lisbon")
+            .Node("par", 2.35, 48.85, "Paris")
+            .Node("ber", 13.4, 52.5, "Berlin")
+            .Node("mad", -3.7, 40.42, "Madrid")
+            .Edge("lis", "par", directed: true)
+            .Edge("par", "ber", directed: true)
+            .Edge("mad", "par", directed: true)
+            .Build();
 
     /// <summary>Build a chart around one case, using the shared fake canvas.</summary>
     public static Chart Build(FakeCanvas2D canvas, MarkCase c, List<DataRow>? data = null,

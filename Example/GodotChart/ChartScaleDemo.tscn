@@ -1,34 +1,43 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://Example/GodotChart/ChartScaleDemo.cs" id="1_demo"]
 [ext_resource type="Script" path="res://Component/GodotChart/Canvas/Canvas2DControl.cs" id="2_canvas"]
+[ext_resource type="Script" path="res://Example/GodotChart/ResponsiveGrid.cs" id="9_grid"]
 
 [node name="ChartScaleDemo" type="Control" node_paths=PackedStringArray("TimeView", "OrdinalView", "IdentityView", "DivergingView", "BandView", "RadialView", "NoCanvasNote")]
 anchor_right = 1.0
 anchor_bottom = 1.0
 custom_minimum_size = Vector2(760, 1200)
 script = ExtResource("1_demo")
-TimeView = NodePath("Layout/Column/Grid/Time/View")
-OrdinalView = NodePath("Layout/Column/Grid/Ordinal/View")
-IdentityView = NodePath("Layout/Column/Grid/Identity/View")
-DivergingView = NodePath("Layout/Column/Grid/Diverging/View")
-BandView = NodePath("Layout/Column/Grid/Band/View")
-RadialView = NodePath("Layout/Column/Grid/Radial/View")
-NoCanvasNote = NodePath("Layout/Column/NoCanvasNote")
+TimeView = NodePath("Scroll/Layout/Column/Grid/Time/View")
+OrdinalView = NodePath("Scroll/Layout/Column/Grid/Ordinal/View")
+IdentityView = NodePath("Scroll/Layout/Column/Grid/Identity/View")
+DivergingView = NodePath("Scroll/Layout/Column/Grid/Diverging/View")
+BandView = NodePath("Scroll/Layout/Column/Grid/Band/View")
+RadialView = NodePath("Scroll/Layout/Column/Grid/Radial/View")
+NoCanvasNote = NodePath("Scroll/Layout/Column/NoCanvasNote")
 
-[node name="Layout" type="MarginContainer" parent="."]
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 1
+[node name="Layout" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/margin_left = 8
 theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 8
 
-[node name="Column" type="VBoxContainer" parent="Layout"]
+[node name="Column" type="VBoxContainer" parent="Scroll/Layout"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Header" type="RichTextLabel" parent="Layout/Column"]
+[node name="Header" type="RichTextLabel" parent="Scroll/Layout/Column"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -37,23 +46,26 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="HeaderRule" type="HSeparator" parent="Layout/Column"]
+[node name="HeaderRule" type="HSeparator" parent="Scroll/Layout/Column"]
 layout_mode = 2
 
-[node name="Grid" type="GridContainer" parent="Layout/Column"]
+[node name="Grid" type="GridContainer" parent="Scroll/Layout/Column"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 16
 columns = 2
+script = ExtResource("9_grid")
+MaxColumns = 2
+MinCellWidth = 300.0
 
-[node name="Time" type="VBoxContainer" parent="Layout/Column/Grid"]
+[node name="Time" type="VBoxContainer" parent="Scroll/Layout/Column/Grid"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Grid/Time"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Grid/Time"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -62,20 +74,20 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="View" type="Control" parent="Layout/Column/Grid/Time"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Grid/Time"]
 custom_minimum_size = Vector2(340, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 script = ExtResource("2_canvas")
 
-[node name="Ordinal" type="VBoxContainer" parent="Layout/Column/Grid"]
+[node name="Ordinal" type="VBoxContainer" parent="Scroll/Layout/Column/Grid"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Grid/Ordinal"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Grid/Ordinal"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -84,20 +96,20 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="View" type="Control" parent="Layout/Column/Grid/Ordinal"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Grid/Ordinal"]
 custom_minimum_size = Vector2(340, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 script = ExtResource("2_canvas")
 
-[node name="Identity" type="VBoxContainer" parent="Layout/Column/Grid"]
+[node name="Identity" type="VBoxContainer" parent="Scroll/Layout/Column/Grid"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Grid/Identity"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Grid/Identity"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -106,20 +118,20 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="View" type="Control" parent="Layout/Column/Grid/Identity"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Grid/Identity"]
 custom_minimum_size = Vector2(340, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 script = ExtResource("2_canvas")
 
-[node name="Diverging" type="VBoxContainer" parent="Layout/Column/Grid"]
+[node name="Diverging" type="VBoxContainer" parent="Scroll/Layout/Column/Grid"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Grid/Diverging"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Grid/Diverging"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -128,20 +140,20 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="View" type="Control" parent="Layout/Column/Grid/Diverging"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Grid/Diverging"]
 custom_minimum_size = Vector2(340, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 script = ExtResource("2_canvas")
 
-[node name="Band" type="VBoxContainer" parent="Layout/Column/Grid"]
+[node name="Band" type="VBoxContainer" parent="Scroll/Layout/Column/Grid"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Grid/Band"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Grid/Band"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -150,20 +162,20 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="View" type="Control" parent="Layout/Column/Grid/Band"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Grid/Band"]
 custom_minimum_size = Vector2(340, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 script = ExtResource("2_canvas")
 
-[node name="Radial" type="VBoxContainer" parent="Layout/Column/Grid"]
+[node name="Radial" type="VBoxContainer" parent="Scroll/Layout/Column/Grid"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="Caption" type="RichTextLabel" parent="Layout/Column/Grid/Radial"]
+[node name="Caption" type="RichTextLabel" parent="Scroll/Layout/Column/Grid/Radial"]
 layout_mode = 2
 custom_minimum_size = Vector2(1, 0)
 bbcode_enabled = true
@@ -172,14 +184,14 @@ fit_content = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="View" type="Control" parent="Layout/Column/Grid/Radial"]
+[node name="View" type="Control" parent="Scroll/Layout/Column/Grid/Radial"]
 custom_minimum_size = Vector2(340, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 script = ExtResource("2_canvas")
 
-[node name="NoCanvasNote" type="Label" parent="Layout/Column"]
+[node name="NoCanvasNote" type="Label" parent="Scroll/Layout/Column"]
 visible = false
 layout_mode = 2
 text = "no canvas: this demo needs a rendering device"

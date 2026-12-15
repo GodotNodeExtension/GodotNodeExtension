@@ -238,7 +238,11 @@ public class ChordMark : Mark
                 {
                     return new HitResult
                     {
-                        Hit = true, Row = ctx.Data[0], RowIndex = -1,
+                        // A node arc is not backed by a data row: the index says so (-1), and the row must
+                        // not claim one either - a consumer reading Row (ChartHoverEventArgs.Row, a tooltip)
+                        // used to get the first row of the table, which has nothing to do with the node
+                        // under the pointer. SankeyMark's node hit follows the same contract.
+                        Hit = true, Row = null, RowIndex = -1,
                         ScreenX = cx, ScreenY = cyP,
                         Label = node.Label,
                         MarkType = nameof(ChordMark),

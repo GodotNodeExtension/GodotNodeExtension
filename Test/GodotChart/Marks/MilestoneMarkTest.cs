@@ -9,6 +9,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Marks;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Behaviour specification for <see cref="MilestoneMark"/> - the event timeline: where a marker lands on
@@ -22,8 +23,6 @@ public class MilestoneMarkTest
     private static readonly string[] ShapeKeys = { "a", "b" };
     private static readonly string[] PhaseKeys = { "Alpha", "Beta" };
 
-    /// <summary>Local floating point comparison: mark geometry is never bit-exact.</summary>
-    private static bool Approx(double a, double b, double tol = 0.01) => Math.Abs(a - b) <= tol;
 
     private static DataRow D(params (string Field, object? Value)[] fields) => TestContexts.Row(fields);
 
@@ -69,9 +68,9 @@ public class MilestoneMarkTest
         // day 6 of the 0..12 axis is the middle of the 400px plot, and without lanes the middle line is
         // the vertical centre.
         AssertThat(canvas.Circles.Count).IsEqual(1);
-        AssertThat(Approx(canvas.Circles[0].Cx, 200)).IsTrue();
-        AssertThat(Approx(canvas.Circles[0].Cy, 150)).IsTrue();
-        AssertThat(Approx(canvas.Circles[0].Radius, 6)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Cx, 200, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Cy, 150, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 6, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -89,10 +88,10 @@ public class MilestoneMarkTest
         AssertThat(canvas.Circles.Count).IsEqual(2);
         // Lanes follow the ordinal scale like TimelineMark does: the first category of the domain sits in
         // the lower half of the plot ((0 + 0.5) / 2), the second in the upper half.
-        AssertThat(Approx(canvas.Circles[0].Cy, 225)).IsTrue();
-        AssertThat(Approx(canvas.Circles[1].Cy, 75)).IsTrue();
-        AssertThat(Approx(canvas.Circles[0].Cx, 100)).IsTrue();
-        AssertThat(Approx(canvas.Circles[1].Cx, 300)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Cy, 225, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[1].Cy, 75, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Cx, 100, 0.01)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[1].Cx, 300, 0.01)).IsTrue();
     }
 
     [TestCase]
@@ -282,8 +281,8 @@ public class MilestoneMarkTest
         mark.Render(ctx);
 
         AssertThat(canvas.Circles.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Circles[0].Cx, 100)).IsTrue();   // (0 + 0.5) / 2 of the plot
-        AssertThat(Approx(canvas.Circles[1].Cx, 300)).IsTrue();   // (1 + 0.5) / 2
+        AssertThat(IsApprox(canvas.Circles[0].Cx, 100, 0.01)).IsTrue();   // (0 + 0.5) / 2 of the plot
+        AssertThat(IsApprox(canvas.Circles[1].Cx, 300, 0.01)).IsTrue();   // (1 + 0.5) / 2
         AssertThat(canvas.Texts).Contains("feature freeze");
     }
 
@@ -311,8 +310,8 @@ public class MilestoneMarkTest
         mark.Render(ctx);
 
         AssertThat(canvas.Circles.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Circles[0].Cx, 0)).IsTrue();      // the first date is the axis minimum
-        AssertThat(Approx(canvas.Circles[1].Cx, 400)).IsTrue();    // the last one the axis maximum
+        AssertThat(IsApprox(canvas.Circles[0].Cx, 0, 0.01)).IsTrue();      // the first date is the axis minimum
+        AssertThat(IsApprox(canvas.Circles[1].Cx, 400, 0.01)).IsTrue();    // the last one the axis maximum
     }
 
     [TestCase]

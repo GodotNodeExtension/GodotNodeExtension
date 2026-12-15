@@ -68,8 +68,18 @@ public partial class Chart
         // its selection, because the indices stay inside the new range.
         if (_selectedRowIndex >= _data.Count) _selectedRowIndex = -1;
         if (_hoveredRowIndex >= _data.Count) _hoveredRowIndex = -1;
-        foreach (var ch in _autoFittedChannels)
-            _scales.Remove(ch);
+        DropAutoFittedScales();
+    }
+
+    /// <summary>
+    /// Drop the scales the last fit inferred, keeping every explicitly configured scale. A data or
+    /// transform change has to refit them: <see cref="AutoFitScales"/> only checks whether a scale
+    /// exists, so leaving an old automatic one in place makes it pin the previous data's domain.
+    /// </summary>
+    private void DropAutoFittedScales()
+    {
+        foreach (var channel in _autoFittedChannels)
+            _scales.Remove(channel);
         _autoFittedChannels.Clear();
     }
 
@@ -94,6 +104,12 @@ public partial class Chart
         // newly added transform would be silently ignored until the data set changes again.
         _transformedData = null;
         _transformedDataVersion = -1;
+        // The transformed rows are the data every mark and cache sees: bump the data version so a
+        // mark or layer cache keyed on it cannot keep serving the previous pipeline's result.
+        _dataVersion++;
+        // The fit runs only for channels without a scale, so the automatic ones have to go too -
+        // otherwise a chart that rendered once keeps its old domain while drawing transformed rows.
+        DropAutoFittedScales();
         InvalidateLayout();
         return this;
     }

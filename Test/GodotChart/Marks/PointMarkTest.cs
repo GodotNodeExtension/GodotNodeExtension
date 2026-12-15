@@ -54,7 +54,7 @@ public class PointMarkTest
             TestContexts.Mark(canvas, Points(), TestContexts.XyEncodes("x", "y"), scales));
 
         AssertThat(canvas.Circles.Count).IsEqual(3);
-        AssertThat(Approx(canvas.Circles[0].Radius, 7f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 7f, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -130,8 +130,8 @@ public class PointMarkTest
 
         var theme = ChartTheme.Dark();
         AssertThat(canvas.Circles.Count).IsEqual(2);
-        AssertThat(Approx(canvas.Circles[0].Radius, theme.PointSizeMin)).IsTrue();
-        AssertThat(Approx(canvas.Circles[1].Radius, theme.PointSizeMin + theme.PointSizeRange)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, theme.PointSizeMin, 1e-3f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[1].Radius, theme.PointSizeMin + theme.PointSizeRange, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -158,7 +158,7 @@ public class PointMarkTest
             TestContexts.Mark(canvas, rows, encodes, scales, theme: ChartTheme.Dark()));
 
         // A NaN size must not turn into a NaN radius (the backend would choke on it).
-        AssertThat(Approx(canvas.Circles[0].Radius, 7f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 7f, 1e-3f)).IsTrue();
     }
 
     [TestCase]
@@ -247,7 +247,7 @@ public class PointMarkTest
             canvas, Points(), TestContexts.XyEncodes("x", "y"), scales,
             theme: theme, hoveredRowIndex: 0));
 
-        AssertThat(Approx(canvas.Circles[0].Radius, 5f * 1.5f)).IsTrue();
+        AssertThat(IsApprox(canvas.Circles[0].Radius, 5f * 1.5f, 1e-3f)).IsTrue();
     }
 
     [TestCase]

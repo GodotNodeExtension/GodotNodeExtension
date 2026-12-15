@@ -19,7 +19,9 @@ public sealed record ChartRenderCase(
     string XField,
     string YField,
     string ColorField,
-    IReadOnlyList<DataRow> Rows)
+    IReadOnlyList<DataRow> Rows,
+    string SizeField = "",
+    float MinInkRatio = 0.02f)
 {
     /// <summary>Name used in test messages and in the PNG file name.</summary>
     public string Label => Kind.ToString();
@@ -208,5 +210,103 @@ public sealed record ChartRenderCase(
             Row(("week", 9.0), ("lane", "Docs"), ("label", "api ref")),
             Row(("week", 3.0), ("lane", "Infra"), ("label", "CI")),
         }),
+        // Geographic areas: the rows are the regions (one grid cell each, named by the category field) and
+        // the value column shades them, so this case needs no map file to be a map.
+        // Bubbles: the rows carry the coordinate themselves, so this kind places the table, not a map file.
+        new ChartRenderCase(ChartKind.GeoBubble, "lon", "lat", "value", new[]
+        {
+            Row(("city", "Lisbon"), ("lon", -9.1), ("lat", 38.7), ("value", 42.0)),
+            Row(("city", "Paris"), ("lon", 2.35), ("lat", 48.85), ("value", 78.0)),
+            Row(("city", "Berlin"), ("lon", 13.4), ("lat", 52.5), ("value", 55.0)),
+            Row(("city", "Rome"), ("lon", 12.5), ("lat", 41.9), ("value", 61.0)),
+            Row(("city", "Dublin"), ("lon", -6.26), ("lat", 53.35), ("value", 33.0)),
+            Row(("city", "Madrid"), ("lon", -3.7), ("lat", 40.42), ("value", 66.0)),
+            Row(("city", "Warsaw"), ("lon", 21.0), ("lat", 52.23), ("value", 38.0)),
+            Row(("city", "Vienna"), ("lon", 16.37), ("lat", 48.21), ("value", 51.0)),
+            Row(("city", "Amsterdam"), ("lon", 4.9), ("lat", 52.37), ("value", 44.0)),
+            Row(("city", "Copenhagen"), ("lon", 12.57), ("lat", 55.68), ("value", 29.0)),
+            Row(("city", "Prague"), ("lon", 14.42), ("lat", 50.09), ("value", 47.0)),
+            Row(("city", "Zurich"), ("lon", 8.54), ("lat", 47.37), ("value", 36.0)),
+        }, SizeField: "value"),
+        // Flows: two coordinates per row, a curve between them and the value as its width.
+        new ChartRenderCase(ChartKind.GeoFlow, "start_lon", "start_lat", "value", new[]
+        {
+            Row(("route", "LIS-CDG"), ("start_lon", -9.1), ("start_lat", 38.7), ("end_lon", 2.35), ("end_lat", 48.85), ("value", 60.0)),
+            Row(("route", "CDG-BER"), ("start_lon", 2.35), ("start_lat", 48.85), ("end_lon", 13.4), ("end_lat", 52.5), ("value", 45.0)),
+            Row(("route", "FCO-CDG"), ("start_lon", 12.5), ("start_lat", 41.9), ("end_lon", 2.35), ("end_lat", 48.85), ("value", 30.0)),
+            Row(("route", "MAD-BER"), ("start_lon", -3.7), ("start_lat", 40.42), ("end_lon", 13.4), ("end_lat", 52.5), ("value", 38.0)),
+            Row(("route", "DUB-AMS"), ("start_lon", -6.26), ("start_lat", 53.35), ("end_lon", 4.9), ("end_lat", 52.37), ("value", 22.0)),
+            Row(("route", "AMS-FCO"), ("start_lon", 4.9), ("start_lat", 52.37), ("end_lon", 12.5), ("end_lat", 41.9), ("value", 34.0)),
+            Row(("route", "VIE-DUB"), ("start_lon", 16.37), ("start_lat", 48.21), ("end_lon", -6.26), ("end_lat", 53.35), ("value", 27.0)),
+        }, SizeField: "value"),
+        new ChartRenderCase(ChartKind.GeoArea, "zone", "value", "value", new[]
+        {
+            Row(("zone", "North"), ("value", 42.0)),
+            Row(("zone", "East"), ("value", 18.0)),
+            Row(("zone", "South"), ("value", 63.0)),
+            Row(("zone", "West"), ("value", 27.0)),
+            Row(("zone", "Centre"), ("value", 35.0)),
+        }),
+        // Geographic paths with no map file: the categories are the same grid again, and each cell is drawn as
+        // its own outline - what a line layer draws when the geometry is generated rather than read.
+        new ChartRenderCase(ChartKind.GeoPath, "zone", "value", "value", new[]
+        {
+            Row(("zone", "North"), ("value", 42.0)),
+            Row(("zone", "East"), ("value", 18.0)),
+            Row(("zone", "South"), ("value", 63.0)),
+            Row(("zone", "West"), ("value", 27.0)),
+            Row(("zone", "Centre"), ("value", 35.0)),
+        }, MinInkRatio: 0.01f),
+        // Geographic hexbins: the rows are points, and the cells of a hexagonal grid take the count (and the
+        // value) of the points that fall in them.
+        new ChartRenderCase(ChartKind.GeoHexbin, "lon", "lat", "", Cities(), MinInkRatio: 0.01f),
+        // A field and its isolines read a table of stations, not a colour column: the mark interpolates the rows
+        // into a field and colours it with its own ramp (a field is continuous; a palette belongs to categories).
+        new ChartRenderCase(ChartKind.GeoFieldFill, "lon", "lat", "", Cities(), SizeField: "value"),
+        new ChartRenderCase(ChartKind.GeoContour, "lon", "lat", "", Cities(), SizeField: "value",
+                            MinInkRatio: 0.01f),
+        // A density heat map: the same stations summed through a kernel, so the picture is where they cluster.
+        new ChartRenderCase(ChartKind.GeoHeatmap, "lon", "lat", "", Cities(), MinInkRatio: 0.01f),
+        // A dot-density map: one dot per unit of each region's value, so the grid of categories fills with dots.
+        new ChartRenderCase(ChartKind.GeoDotDensity, "city", "", "", Cities(), SizeField: "value",
+                            MinInkRatio: 0.005f),
+
+        // A topological graph: the rows that carry a coordinate are the nodes, the rows that carry a source and a
+        // target are the edges, so one table describes a network - and the mark draws the lines and the stops.
+        new ChartRenderCase(ChartKind.GeoGraph, "lon", "lat", "", new[]
+        {
+            Row(("id", "lis"), ("lon", -9.1), ("lat", 38.7), ("name", "Lisbon")),
+            Row(("id", "par"), ("lon", 2.35), ("lat", 48.85), ("name", "Paris")),
+            Row(("id", "ber"), ("lon", 13.4), ("lat", 52.5), ("name", "Berlin")),
+            Row(("id", "mad"), ("lon", -3.7), ("lat", 40.42), ("name", "Madrid")),
+            Row(("id", "rom"), ("lon", 12.5), ("lat", 41.9), ("name", "Rome")),
+            Row(("id", "dub"), ("lon", -6.26), ("lat", 53.35), ("name", "Dublin")),
+            Row(("source", "lis"), ("target", "par"), ("value", 42.0)),
+            Row(("source", "par"), ("target", "ber"), ("value", 30.0)),
+            Row(("source", "par"), ("target", "dub"), ("value", 22.0)),
+            Row(("source", "mad"), ("target", "par"), ("value", 18.0)),
+            Row(("source", "mad"), ("target", "rom"), ("value", 14.0)),
+            Row(("source", "ber"), ("target", "rom"), ("value", 9.0)),
+        }, MinInkRatio: 0.01f),
     };
+
+    /// <summary>
+    /// A table of cities with a coordinate and a value each: what the point-based geographic kinds read, whether
+    /// they bin the points (hexbins), interpolate between them (a field) or trace its levels (isolines).
+    /// </summary>
+    private static DataRow[] Cities() =>
+    [
+        Row(("city", "Lisbon"), ("lon", -9.1), ("lat", 38.7), ("value", 42.0)),
+        Row(("city", "Paris"), ("lon", 2.35), ("lat", 48.85), ("value", 78.0)),
+        Row(("city", "Berlin"), ("lon", 13.4), ("lat", 52.5), ("value", 55.0)),
+        Row(("city", "Rome"), ("lon", 12.5), ("lat", 41.9), ("value", 61.0)),
+        Row(("city", "Dublin"), ("lon", -6.26), ("lat", 53.35), ("value", 33.0)),
+        Row(("city", "Madrid"), ("lon", -3.7), ("lat", 40.42), ("value", 66.0)),
+        Row(("city", "Warsaw"), ("lon", 21.0), ("lat", 52.23), ("value", 38.0)),
+        Row(("city", "Vienna"), ("lon", 16.37), ("lat", 48.21), ("value", 51.0)),
+        Row(("city", "Amsterdam"), ("lon", 4.9), ("lat", 52.37), ("value", 44.0)),
+        Row(("city", "Copenhagen"), ("lon", 12.57), ("lat", 55.68), ("value", 29.0)),
+        Row(("city", "Prague"), ("lon", 14.42), ("lat", 50.09), ("value", 47.0)),
+        Row(("city", "Zurich"), ("lon", 8.54), ("lat", 47.37), ("value", 36.0)),
+    ];
 }

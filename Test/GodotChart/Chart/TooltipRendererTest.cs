@@ -8,6 +8,7 @@ using GodotNodeExtension.Component.GodotChart;
 using GodotNodeExtension.Component.GodotChart.Canvas;
 using Support;
 using static GdUnit4.Assertions;
+using static GodotNodeExtension.Tests.GodotChart.Support.Asserts;
 
 /// <summary>
 /// Tests for <see cref="TooltipRenderer"/> and its content model (<see cref="TooltipLine"/> /
@@ -27,8 +28,6 @@ public class TooltipRendererTest
         return row;
     }
 
-    private static void Approx(float actual, float expected, float tolerance = 1e-3f)
-        => AssertThat(MathF.Abs(actual - expected) <= tolerance).IsTrue();
 
     private static (float X, float Y, float W, float H) DrawTooltip(
         TooltipRenderer renderer, FakeCanvas2D canvas, float screenX, float screenY,
@@ -62,7 +61,7 @@ public class TooltipRendererTest
 
         // Middle-right: the flipped box would leave the canvas, so it is clamped to the margin.
         var clamped = DrawTooltip(new TooltipRenderer(), new FakeCanvas2D(), 45f, 50f);
-        Approx(clamped.X, 4f);
+        Approx(clamped.X, 4f, 1e-3f);
         AssertThat(clamped.X + clamped.W <= 100f + 1e-3f).IsTrue();
 
         // Near the top: the box is moved below the pointer.
@@ -84,6 +83,28 @@ public class TooltipRendererTest
         canvas.Rects.Clear();
         renderer.Draw(canvas, 100, 100);
         AssertThat(canvas.Rects.Count).IsEqual(0);
+    }
+
+    [TestCase]
+    public void TooltipKeepsItsContentDuringTheFadeOut()
+    {
+        var canvas = new FakeCanvas2D();
+        var renderer = new TooltipRenderer();
+        DrawTooltip(renderer, canvas, 20f, 20f);
+
+        // One short frame after the hit is gone: still visible, so the last content has to be painted at a
+        // reduced opacity instead of vanishing the moment the pointer leaves.
+        renderer.Update(0.05f, null);
+        AssertThat(renderer.IsVisible).IsTrue();
+
+        canvas.Rects.Clear();
+        canvas.FillOpacities.Clear();
+        canvas.Texts.Clear();
+        renderer.Draw(canvas, 100, 100);
+
+        AssertThat(canvas.Rects.Count > 0).IsTrue();
+        AssertThat(canvas.Texts.Contains("value")).IsTrue();
+        AssertThat(canvas.FillOpacities[0] > 0f && canvas.FillOpacities[0] < 1f).IsTrue();
     }
 
     // ── Options / theme / fallback chain ────────────────────────────────────

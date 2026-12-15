@@ -134,8 +134,9 @@ public class SkiaBackendMarkSmokeTest
     public void MarksReuseTheirCachedDrawingObjects()
     {
         // The cheap, GPU-free counterpart: the objects a mark asked for through ShapePath/ShapePaint
-        // must still be usable on the next frame.
-        var canvas = new FakeCanvas2D();
+        // must still be usable on the next frame. The fake accepts the field marks' images, which are
+        // recorded rather than refused (the real backend runs the same table above).
+        var canvas = new FakeCanvas2D { AcceptImages = true };
         foreach (var c in MarkCases.All)
         {
             var chart = new Chart(canvas) { Width = 320, Height = 200 };
