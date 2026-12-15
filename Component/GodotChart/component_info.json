@@ -1,6 +1,6 @@
 {
   "name": "GodotChart",
-  "version": "0.4.0-dev",
+  "version": "0.5.0",
   "description": "A declarative chart library for Godot with a SkiaSharp backend: 32 chart kinds (30 kind-bearing Mark classes; 32 non-abstract Mark subclasses in all, including the SectionMark annotation mark and GeoFieldBandMark) across Cartesian, polar, hierarchical, flow and geographic layouts with auto-inferred scales, theming, animation and hit testing.",
   "author": "shitake2333",
   "license": "MIT",
