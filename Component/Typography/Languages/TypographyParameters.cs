@@ -20,6 +20,13 @@ namespace GodotNodeExtension.Component.Typography.Languages;
 public sealed class TypographyParameters
 {
     /// <summary>
+    /// Half a character: the room a beside-set annotation takes from the base character it annotates, and the same
+    /// space a paragraph keeps between its other characters when it carries such annotations (clreq §5.5.3.2 and its
+    /// note). The two are one quantity because the convention describes one space - the one the annotation sits in -
+    /// so a language that reserves one reserves the other.
+    /// </summary>
+    public const float BesideAnnotationRoomEm = 0.5f;
+    /// <summary>
     /// Boundary rule feature that decides break opportunities between characters: the Unicode line breaking
     /// algorithm by default, or a language's own prohibition rules (see
     /// <see cref="Core.TypographyFeatureRegistry"/>).
@@ -124,6 +131,70 @@ public sealed class TypographyParameters
     /// character in horizontal writing too (clreq §5.5.3.1).
     /// </summary>
     public RubyOrientation RubyOrientation { get; init; } = RubyOrientation.Horizontal;
+
+    /// <summary>
+    /// Inter-character space a paragraph keeps between its characters when this language sets its annotations beside
+    /// the base text in horizontal writing, as a fraction of the base font size.
+    /// <para>
+    /// clreq §5.5.3.2's note asks for at least half a character there, and asks for it to hold for the characters that
+    /// carry no annotation as well - punctuation, Western words and the spaces of a first-line indent included - which
+    /// is what keeps such a paragraph on a grid. It is the same space the annotated characters take (see
+    /// <see cref="RubyPlacement.ReserveBeside"/>), so this value decides whether the rest of the paragraph keeps it
+    /// too: 0 leaves them alone, which is what every language that does not annotate beside the text wants.
+    /// </para>
+    /// </summary>
+    public float AnnotationGridEm { get; init; }
+
+    /// <summary>
+    /// Whether a run whose annotation is wider than the run itself, at the start of a line, keeps the base text at
+    /// the line's start and spreads it to the annotation's width.
+    /// <para>
+    /// jlreq §3.3.9 states two ways to keep a long annotation inside the area: line the annotation's start up with the
+    /// line's start and push the base text in by the overhang, or line the <em>base text's</em> start up with the
+    /// line's start and change the two's relation. JIS X 4051 gives the distribution for the second as one gap
+    /// between the base characters plus one after the run, all equal. The engine can do either; this states which one
+    /// the language's own convention prefers, and it is the second only where the convention names it.
+    /// </para>
+    /// </summary>
+    public bool SpreadRubyBaseAtLineStart { get; init; }
+
+    /// <summary>
+    /// Smallest gap this language leaves between two neighbouring annotations, as a fraction of the base font size;
+    /// 0 when the language states none.
+    /// <para>
+    /// clreq §5.5.4.1 asks for at least the width of a Western word space - about a quarter of a character - between
+    /// two adjacent annotations, and allows them to reach over the neighbouring base characters to get it. jlreq's
+    /// conventions state no such figure: their 熟語ルビ rule only has neighbouring annotations borrow room from the
+    /// base so that each one stays centred over its own character, which is what the engine does for a jukugo
+    /// annotation. This is therefore a language's own value rather than an engine default.
+    /// </para>
+    /// </summary>
+    public float MinimumAnnotationGapEm { get; init; }
+
+    /// <summary>
+    /// Whether this language centres its pause and stop marks in their box rather than letting them hug one corner.
+    /// <para>
+    /// clreq names the two styles the Chinese conventions use: the mainland "GB" style, in which a comma or a full
+    /// stop sits against the lower-left of its em box, and the Hong Kong and Taiwan style, in which the same mark is
+    /// centred in it. Which one a face draws is its own design, and a face that knows only one of them gives the other
+    /// language the wrong mark, so the engine compensates by moving the ink where the language's style puts it. The
+    /// Japanese convention (jlreq §3.1.2: lower left in horizontal, upper right in vertical) is the former, and a
+    /// vertical run already gets the font's own vertical forms.
+    /// </para>
+    /// </summary>
+    public bool CentredPunctuation { get; init; }
+
+    /// <summary>
+    /// Which of an element's own baselines sits on the line's baseline by default in this language
+    /// (see <see cref="BaselineKind"/>).
+    /// <para>
+    /// This is a convention, not a style choice: scripts differ in where their text hangs. Latin, Greek and the
+    /// right-to-left scripts sit on the letters' seat; Han, kana and Hangul on the square frame's lower edge; and the
+    /// Indic scripts hang from their head line, with the text below it. The engine's default is the letters' seat,
+    /// which is what a language that states nothing gets.
+    /// </para>
+    /// </summary>
+    public BaselineKind Baseline { get; init; } = BaselineKind.Alphabetic;
 
     /// <summary>Which side of the base characters this language puts its emphasis marks on.</summary>
     public EmphasisSide EmphasisSide { get; init; } = EmphasisSide.Below;

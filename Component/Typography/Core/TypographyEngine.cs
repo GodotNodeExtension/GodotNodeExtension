@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Godot;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using GodotNodeExtension.Component.Typography.Core.Model;
 using GodotNodeExtension.Component.Typography.Languages;
 using GodotNodeExtension.Component.Typography.Server;
@@ -20,6 +22,20 @@ public class TypographyEngine : IDisposable
     private TypographySettings _settings;
     private readonly ContentPreparer _preparer;
     private readonly List<LayoutLine> _lines = [];
+
+    /// <summary>
+    /// Logger supplied by the host. There is no Godot or console logging inside the engine: until the host
+    /// injects a factory this is the no-op logger, and all diagnostics go through the same standard
+    /// <see cref="ILogger"/> contract.
+    /// </summary>
+    public ILogger<TypographyEngine> Logger { get; }
+
+    private static readonly Action<ILogger, string, string, Exception?> LogLintWarning =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Warning,
+            new EventId(2001, "TypographyLint"),
+            "{Code}: {Message}");
+
     private PreparedContent? _preparedContent;
     private int _streamSourceIndex;
     private bool _disposed;
@@ -71,9 +87,11 @@ public class TypographyEngine : IDisposable
     /// Create a new typography engine with the given settings.
     /// </summary>
     /// <param name="settings">Global typography configuration.</param>
-    public TypographyEngine(TypographySettings settings)
+    /// <param name="loggerFactory">Logger factory supplied by the host, or null for the no-op logger.</param>
+    public TypographyEngine(TypographySettings settings, ILoggerFactory? loggerFactory = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        Logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<TypographyEngine>();
         _preparer = new ContentPreparer();
     }
 
@@ -100,6 +118,17 @@ public class TypographyEngine : IDisposable
     /// Get all laid-out lines.
     /// </summary>
     public IReadOnlyList<LayoutLine> Lines => _lines;
+
+    /// <summary>
+    /// Number of pages the last layout produced: 1 for a continuous flow with content, the page count for a
+    /// request that limits both axes, and 0 for an empty layout.
+    /// </summary>
+    public int PageCount { get; private set; }
+
+    /// <summary>
+    /// Soft-rule warnings from the last layout. They are diagnostics only: geometry and content are unchanged.
+    /// </summary>
+    public IReadOnlyList<TypographyWarning> LastWarnings { get; private set; } = [];
 
     // ── Phase 1: Prepare (one-time, expensive) ──
 
@@ -165,7 +194,7 @@ public class TypographyEngine : IDisposable
         LastBoundaries = _boundaries;
 
         // L1: Line breaking
-        var breaker = new LineBreaker(typography, paragraphTypography);
+        var breaker = new LineBreaker(typography, paragraphTypography, ResolveRunTypography(prepared));
         long start = Stopwatch.GetTimestamp();
         var lines = breaker.BreakLines(prepared, LastBoundaries, out contentSize);
         double breakMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -177,6 +206,12 @@ public class TypographyEngine : IDisposable
         start = Stopwatch.GetTimestamp();
         adjuster.AdjustLines(lines, prepared, LastBoundaries, paragraphTypography);
         double adjustMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+
+        ApplyParagraphFlags(lines, prepared);
+        PageCount = Paginator.AssignPages(lines, _settings, typography);
+        EvaluateWarnings(typography, lines);
+        if (lines.Count > 0 && Paginator.IsPaged(_settings, typography))
+            contentSize = new Vector2(_settings.MaxWidth, _settings.MaxHeight);
 
         LastTimings = new LayoutTimings(_prepareMs, _boundaryMs, breakMs, adjustMs, _flattenMs);
 
@@ -190,6 +225,14 @@ public class TypographyEngine : IDisposable
         ContentSize = contentSize;
 
         return lines;
+    }
+
+    private void EvaluateWarnings(ResolvedTypography typography, IReadOnlyList<LayoutLine> lines)
+    {
+        LastWarnings = TypographyLinter.Lint(lines, typography.Requirements);
+
+        foreach (TypographyWarning warning in LastWarnings)
+            LogLintWarning(Logger, warning.Code, warning.Message, null);
     }
 
     // ── Convenience: Prepare + Layout in one call ──
@@ -267,6 +310,15 @@ public class TypographyEngine : IDisposable
             }
             ContentSize = new Vector2(maxWidth, lastLine.Y + lastLine.Height);
         }
+
+        var typography = LanguageProfileRegistry.Shared.Resolve(_settings);
+        if (_preparedContent is not null)
+            ApplyParagraphFlags(_lines, _preparedContent);
+
+        PageCount = Paginator.AssignPages(_lines, _settings, typography);
+        EvaluateWarnings(typography, _lines);
+        if (PageCount > 0 && Paginator.IsPaged(_settings, typography))
+            ContentSize = new Vector2(_settings.MaxWidth, _settings.MaxHeight);
     }
 
     /// <summary>
@@ -329,6 +381,17 @@ public class TypographyEngine : IDisposable
                 {
                     Axes = _preparedContent.Axes,
                 };
+
+                // The compile-phase metadata is indexed by source element, paragraph or document-wide
+                // cluster, not by position in the tail list, so it can be carried over unchanged. Without
+                // this the streamed tail lost the ruby groups that make an annotation atomic and the
+                // annotation-grid paragraphs that set their first-line indent.
+                foreach (var (sourceIndex, measured) in _preparedContent.Rubies)
+                    tailPrepared.Rubies[sourceIndex] = measured;
+
+                tailPrepared.InsideRubyGroup.UnionWith(_preparedContent.InsideRubyGroup);
+                tailPrepared.GridParagraphs.UnionWith(_preparedContent.GridParagraphs);
+
                 tailPrepared.BuildParagraphs();
 
                 // The tail is a separate segment list, so it needs its own compile-phase boundaries.
@@ -361,12 +424,21 @@ public class TypographyEngine : IDisposable
             }
         }
 
-        // Update content size
+        // Update content size and page assignment after the tail has been re-broken.
         if (_lines.Count > 0)
         {
             var lastLine = _lines[^1];
             ContentSize = new Vector2(_settings.MaxWidth, lastLine.Y + lastLine.Height);
         }
+
+        var typography = LanguageProfileRegistry.Shared.Resolve(_settings);
+        if (_preparedContent is not null)
+            ApplyParagraphFlags(_lines, _preparedContent);
+
+        PageCount = Paginator.AssignPages(_lines, _settings, typography);
+        EvaluateWarnings(typography, _lines);
+        if (PageCount > 0 && Paginator.IsPaged(_settings, typography))
+            ContentSize = new Vector2(_settings.MaxWidth, _settings.MaxHeight);
     }
 
     /// <summary>
@@ -400,25 +472,36 @@ public class TypographyEngine : IDisposable
 
         foreach (var line in _lines)
         {
-            foreach (var elem in line.Elements)
+            foreach (var sourceElement in line.Elements)
             {
+                LayoutElement elem = sourceElement;
+                elem.PageIndex = line.PageIndex;
+                int firstAdded = result.Count;
+
                 // Check for auto-size block (has sub-layout lines)
                 if (elem is { SubLines: not null, BlockInfo: not null })
                 {
                     ExpandAutoSizeBlock(result, elem, axes);
-                    continue;
                 }
 
                 // Check if this element is a fixed-size block-start marker
-                if (sourceElements != null &&
-                    elem.SourceIndex >= 0 && elem.SourceIndex < sourceElements.Length &&
-                    sourceElements[elem.SourceIndex].BlockInfo != null)
+                else if (sourceElements != null &&
+                         elem.SourceIndex >= 0 && elem.SourceIndex < sourceElements.Length &&
+                         sourceElements[elem.SourceIndex].BlockInfo != null)
                 {
                     ExpandFixedSizeBlock(result, elem, sourceElements);
                 }
                 else
                 {
                     result.Add(elem);
+                }
+
+                // Expanded block content is still on the page of the block that owns it.
+                for (int i = firstAdded; i < result.Count; i++)
+                {
+                    LayoutElement added = result[i];
+                    added.PageIndex = line.PageIndex;
+                    result[i] = added;
                 }
             }
         }
@@ -558,6 +641,7 @@ public class TypographyEngine : IDisposable
             var bgRect = new LayoutElement
             {
                 SourceIndex = srcIdx,
+                PageIndex = result[groupStart].PageIndex,
                 Position = bgPosition,
                 // A rectangle's baseline is its block-end edge, which is the bottom edge in horizontal writing:
                 // written through the axes it holds in either mode.
@@ -861,8 +945,6 @@ public class TypographyEngine : IDisposable
                 ElementId = src.ElementId,
                 ExtensionId = src.ExtensionId,
                 ExtensionContent = src.ExtensionContent,
-                ActionTag = src.ActionTag,
-                ActionPayload = src.ActionPayload,
                 CharacterIndex = src.CharacterIndex,
                 CharacterCount = src.CharacterCount,
                 TextEffectId = src.TextEffectId,
@@ -884,7 +966,22 @@ public class TypographyEngine : IDisposable
         _preparedContent = null;
         _streamSourceIndex = 0;
         ContentSize = Vector2.Zero;
+        PageCount = 0;
         InvalidateBoundaries();
+    }
+
+    /// <summary>Copy paragraph-level page flags (currently keep-with-next) onto their lines.</summary>
+    /// <param name="lines">Lines whose paragraph indices were assigned.</param>
+    /// <param name="prepared">Prepared content carrying paragraph settings.</param>
+    private static void ApplyParagraphFlags(IReadOnlyList<LayoutLine> lines, PreparedContent prepared)
+    {
+        foreach (LayoutLine line in lines)
+        {
+            if (line.ParagraphIndex < 0 || line.ParagraphIndex >= prepared.Paragraphs.Count)
+                continue;
+
+            line.KeepWithNext = prepared.Paragraphs[line.ParagraphIndex].Settings.KeepWithNext == true;
+        }
     }
 
     /// <summary>
@@ -902,7 +999,7 @@ public class TypographyEngine : IDisposable
 
         foreach (PreparedParagraph paragraph in prepared.Paragraphs)
         {
-            if (LanguageOf(prepared, paragraph) is not null)
+            if (LanguageOf(prepared, paragraph) is not null || paragraph.Settings.Requirements is not null)
             {
                 anyOverride = true;
                 break;
@@ -918,7 +1015,39 @@ public class TypographyEngine : IDisposable
         {
             // The registry merges the request's explicit overrides with the paragraph's own language - declared on
             // the element that opens it, or inferred from the paragraph's script when it named none.
-            resolved[i] = LanguageProfileRegistry.Shared.Resolve(_settings, LanguageOf(prepared, prepared.Paragraphs[i]));
+            resolved[i] = LanguageProfileRegistry.Shared.Resolve(
+                _settings,
+                LanguageOf(prepared, prepared.Paragraphs[i]),
+                prepared.Paragraphs[i].Settings.Requirements);
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// The resolved parameters of the languages the *runs* of this content use, keyed by language tag.
+    /// <para>
+    /// A run is one element's own text, and its language may differ from its paragraph's - because the element
+    /// declared one, or because its characters announced one (kana is Japanese, Hangul Korean, Bopomofo Traditional
+    /// Chinese). What belongs to a run rather than to its paragraph is resolved from this table, so the stages never
+    /// have to ask the registry during layout.
+    /// </para>
+    /// </summary>
+    /// <param name="prepared">Prepared content to read.</param>
+    /// <returns>The table, or null when every run uses its paragraph's language.</returns>
+    private Dictionary<string, ResolvedTypography>? ResolveRunTypography(PreparedContent prepared)
+    {
+        Dictionary<string, ResolvedTypography>? resolved = null;
+
+        foreach (TextSegment segment in prepared.Segments)
+        {
+            if (segment.LanguageTag is not { Length: > 0 } tag)
+                continue;
+
+            resolved ??= new Dictionary<string, ResolvedTypography>(StringComparer.Ordinal);
+
+            if (!resolved.ContainsKey(tag))
+                resolved[tag] = LanguageProfileRegistry.Shared.Resolve(_settings, tag);
         }
 
         return resolved;
@@ -955,6 +1084,12 @@ public class TypographyEngine : IDisposable
 
         foreach (PreparedParagraph paragraph in prepared.Paragraphs)
             builder.Append(paragraph.Settings.LanguageTag ?? "-").Append('|');
+
+        // The language a run of text is laid out with is not only its paragraph's: an element may declare one, and a
+        // run of kana or Hangul is read for what it is. Those decide boundary rules too, so they belong in the key -
+        // otherwise changing only a run's language would reuse boundaries computed for the previous one.
+        foreach (TextSegment segment in prepared.Segments)
+            builder.Append(segment.LanguageTag ?? "-").Append(segment.LanguageInferred ? "!" : ".").Append('|');
 
         return builder.ToString();
     }

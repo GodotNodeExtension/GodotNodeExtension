@@ -17,10 +17,14 @@ public enum RubyDistribution
     /// Per-character annotations whose run is kept together and laid out as a group, so an annotation wider than its
     /// character does not collide with its neighbour (jlreq's 熟語ルビ, §3.3.7).
     /// <para>
-    /// The base run widens to fit the annotations it carries: the shortfall between what the annotations ask for and
-    /// the width of the characters they belong to is added to the base text, up to a cap per position (the cap is an
-    /// engine value - the specification states the principle, not a number), which is why extremely wide annotations
-    /// can still meet. The run is atomic: nothing separates it from its annotation.
+    /// The run gets the inter-character spacing §F.3 asks for: a reading wider than its character first reaches over
+    /// the characters around it - the other characters of the compound word, then the kana and punctuation beside it,
+    /// up to an em of the ruby size (§3.3.8) - and what none of them can take is added to the base text. Only the
+    /// characters whose own reading is longer than two ruby characters receive it, in proportion to the length of
+    /// those readings, half before the character and half after. The spacing is part of the base text's own advance,
+    /// so line breaking, the element box and the pen all see it; a cap per gap is an engine value, which is why an
+    /// extremely long reading can still meet its neighbour. The run is atomic: nothing separates it from its
+    /// annotation.
     /// </para>
     /// </summary>
     Jukugo,
@@ -36,7 +40,16 @@ public enum RubyDistribution
 /// </summary>
 public sealed record RubySpec
 {
-    /// <summary>The annotation text.</summary>
+    /// <summary>
+    /// The annotation text.
+    /// <para>
+    /// Whitespace in it is a separator the caller writes for the eye, not a character of the reading: a reading is
+    /// written in whitespace-separated groups when the caller wants to say which part belongs to which character
+    /// (<c>"とう きょう"</c> over 東京, <c>"hàn yǔ pīn yīn"</c> over 汉语拼音). Such separators take no part in the
+    /// layout - they are not drawn, and they do not count towards a piece's length - and when the annotation has one
+    /// group per base character, it is cut where the caller cut it.
+    /// </para>
+    /// </summary>
     public string Text { get; init; } = string.Empty;
 
     /// <summary>How the annotation is distributed over the base text.</summary>
@@ -90,10 +103,29 @@ public sealed class MeasuredRuby
     public float InkExtent { get; init; }
 
     /// <summary>
-    /// Room added to the base run's inter-character spacing to keep neighbouring annotations apart (jukugo ruby);
-    /// 0 for every other distribution.
+    /// Room the base run's inter-character spacing gained for its annotations (jukugo ruby); 0 for every other
+    /// distribution.
+    /// <para>
+    /// It is jlreq §F.3's total - what the readings ask for beyond their own characters, less what the neighbouring
+    /// characters took - and it belongs to the characters whose reading is longer than two ruby characters, half
+    /// before each of them and half after. The room is already part of the base segments' widths, so this records
+    /// what the run carries rather than something a caller has to apply.
+    /// </para>
     /// </summary>
     public float Expansion { get; init; }
+
+    /// <summary>
+    /// Room the run's inter-character spacing now holds after each of its characters, indexed from
+    /// <see cref="GroupClusterStart"/>; empty for every distribution but jukugo.
+    /// <para>
+    /// The room sits *between* characters, which is what makes it different from a character's own advance: a
+    /// reading is centred over its character (jlreq §F.1), so the layout takes this amount back out of the box it
+    /// centres a piece on. Without that, a character given room beside itself would drag its own reading along by
+    /// half of it, and two readings that are wider than their characters would be pushed onto each other instead of
+    /// apart - which is the one thing the room exists to prevent.
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<float> SpacingAfterCharacter { get; init; } = [];
 
     /// <summary>
     /// Advance added to each annotated base cluster to make room for an annotation that sits beside it, in pixels;
@@ -135,6 +167,31 @@ public sealed class RubyPiece
 
     /// <summary>Descent of the annotation's font in pixels.</summary>
     public float Descent { get; init; }
+
+    /// <summary>
+    /// Start of the ink along the reading direction, in pixels from the piece's origin. It can be negative: a
+    /// checked-tone mark is hung outside the symbol cell and has no advance of its own.
+    /// </summary>
+    public float InkStart { get; init; }
+
+    /// <summary>
+    /// End of the ink along the reading direction, in pixels from the piece's origin. It can exceed
+    /// <see cref="Width"/>, which is the sum of the glyph advances and therefore excludes such a mark.
+    /// </summary>
+    public float InkEnd { get; init; }
+
+    /// <summary>
+    /// Where this piece's ink sits across its reading direction, in pixels, as an offset from the pen: above and
+    /// below the baseline when the annotation is set along a line, to either side of the pen when it runs down a
+    /// column.
+    /// <para>
+    /// A run's ink is not always centred on its pen: Bopomofo's tone mark is placed against the corner of the last
+    /// symbol and given no cell of its own (clreq 5.5.3.3), so it reaches out to one side. A placement that centres
+    /// the pen rather than the ink puts that reach on whatever is next to the annotation, which is exactly the
+    /// overlap the room beside an annotated character exists to prevent.
+    /// </para>
+    /// </summary>
+    public float InkOffset { get; init; }
 
     /// <summary>
     /// Room this piece's ink needs across its reading direction, in pixels: above and below the baseline when the
@@ -184,6 +241,18 @@ public readonly record struct RubyAnnotation
     public float Width { get; init; }
 
     /// <summary>
+    /// Start of the annotation's ink along its reading direction, relative to <see cref="Width"/>'s origin. It can
+    /// be negative when a tone mark hangs outside the first symbol's advance box.
+    /// </summary>
+    public float InkStart { get; init; }
+
+    /// <summary>
+    /// End of the annotation's ink along its reading direction. It can exceed <see cref="Width"/> when a tone mark
+    /// hangs outside the last symbol's advance box; layout and hit testing need the ink end, not the advance end.
+    /// </summary>
+    public float InkEnd { get; init; }
+
+    /// <summary>
     /// Room the layout reserved for this annotation across its reading direction, or 0 when it reserved none.
     /// <para>
     /// A Beside annotation is given half a base em of the base character's own advance
@@ -197,6 +266,12 @@ public readonly record struct RubyAnnotation
 
     /// <summary>Which way the annotation is set: along the line, or down a column of its own.</summary>
     public RubyOrientation Orientation { get; init; }
+
+    /// <summary>
+    /// How the annotation's glyphs are turned. A Romanized annotation in a column is turned a quarter turn
+    /// clockwise, the same way a Latin run is turned in vertical text; kana and Bopomofo stay upright.
+    /// </summary>
+    public GlyphRotation Rotation { get; init; }
 
     /// <summary>Why it sits where it sits, for a dump.</summary>
     public string? Reason { get; init; }

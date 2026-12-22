@@ -48,11 +48,30 @@ public class LayoutLine
     /// <summary>Elements in this line.</summary>
     public List<LayoutElement> Elements { get; } = [];
 
+    /// <summary>
+    /// Zero-based page this line was placed on, or 0 when the request is a continuous flow. A paginated request
+    /// assigns whole lines; the line's block coordinate stays in document coordinates, so a consumer draws it on
+    /// page <see cref="PageIndex"/> with the page's own offset applied.
+    /// </summary>
+    public int PageIndex { get; set; }
+
+    /// <summary>Zero-based column inside <see cref="PageIndex"/> for a document-model layout.</summary>
+    public int ColumnIndex { get; set; }
+
+    /// <summary>Zero-based flow region inside the column that produced this line.</summary>
+    public int RegionIndex { get; set; }
+
     /// <summary>Whether this line is finalized and won't change (for streaming mode).</summary>
     public bool IsFrozen { get; set; }
 
     /// <summary>Index of the paragraph this line belongs to.</summary>
     public int ParagraphIndex { get; init; }
+
+    /// <summary>
+    /// Whether this line's paragraph asked to stay with the first line of the following paragraph. The page
+    /// builder reads it; it is not a line-breaking decision.
+    /// </summary>
+    public bool KeepWithNext { get; set; }
 
     /// <summary>Whether this is the first line of its paragraph (for first-line indent).</summary>
     public bool IsFirstLineOfParagraph { get; init; }

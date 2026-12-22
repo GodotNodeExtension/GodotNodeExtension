@@ -32,11 +32,29 @@ public class ParagraphSettings
     /// <summary>Text alignment override for this paragraph (null = use global).</summary>
     public TextAlignment? Alignment { get; init; }
 
+    /// <summary>
+    /// Smallest line height for this paragraph in pixels (null = use the document's
+    /// <see cref="TypographySettings.LineHeight"/>); 0 or less leaves the line as tall as its content makes it.
+    /// </summary>
+    public float? LineHeight { get; init; }
+
+    /// <summary>
+    /// Which of their own baselines this paragraph's elements put on the line's baseline, when they state none
+    /// themselves (null = the document's <see cref="TypographySettings.Baseline"/>).
+    /// </summary>
+    public BaselineKind? Baseline { get; init; }
+
     /// <summary>Left margin indent for the entire paragraph (pixels). Used for blockquotes, list indents.</summary>
     public float LeftIndent { get; init; }
 
     /// <summary>Right margin indent for the entire paragraph (pixels).</summary>
     public float RightIndent { get; init; }
+
+    /// <summary>Keep this paragraph with at least the first line of the next one when paginating.</summary>
+    public bool? KeepWithNext { get; init; }
+
+    /// <summary>Soft typography requirements for this paragraph, or null for the document/region defaults.</summary>
+    public TypographyRequirements? Requirements { get; init; }
 }
 
 /// <summary>
@@ -81,14 +99,41 @@ public class TypographySettings
     public float MaxWidth { get; set; }
 
     /// <summary>
-    /// Maximum column height in pixels: the inline extent limit for vertical writing, ignored in horizontal
-    /// writing (where <see cref="MaxWidth"/> is the inline limit and the block axis is unbounded). Zero or less
-    /// means "no limit".
+    /// Maximum column height in pixels: the inline extent limit for vertical writing. In horizontal writing a
+    /// positive value together with a positive <see cref="MaxWidth"/> requests page layout: the page is
+    /// <c>MaxWidth × MaxHeight</c> and whole lines are assigned to pages. With no positive height the block axis
+    /// is unbounded. Zero or less means "no limit".
     /// </summary>
     public float MaxHeight { get; set; }
 
+    /// <summary>
+    /// Whether to paginate the result, or null to infer it. A horizontal request with both limits positive is paged
+    /// by convention; a vertical request has both limits meaningful in flow too, so it has to ask with
+    /// <c>true</c>. False forces flow layout even when both limits are positive.
+    /// </summary>
+    public bool? Paginate { get; set; }
+
     /// <summary>Extra line spacing in pixels.</summary>
     public float LineSpacing { get; init; }
+
+    /// <summary>
+    /// Which baseline this document's text sits on when an element and its paragraph state none; null takes the
+    /// language's own (see <see cref="BaselineKind"/>), which is the Indicate conventions' whole point for a script
+    /// that hangs from its head line.
+    /// </summary>
+    public BaselineKind? Baseline { get; init; }
+
+    /// <summary>
+    /// Smallest line height in pixels this document asks for; 0 or less leaves the line as tall as its content makes
+    /// it.
+    /// <para>
+    /// The difference between this and the line's own height is split evenly above and below the text, so the text
+    /// stays centred in the taller line - the half-leading CSS's <c>line-height</c> describes. A line that is already
+    /// taller than this - because an annotation band, an underline or an emphasis mark needs the room - keeps its own
+    /// height: the value is a floor, not a height.
+    /// </para>
+    /// </summary>
+    public float LineHeight { get; init; }
 
     /// <summary>Default paragraph spacing in pixels (used when ParagraphSettings.SpacingBefore/After is null).</summary>
     public float ParagraphSpacing { get; set; }
@@ -164,6 +209,12 @@ public class TypographySettings
     public float Padding { get; init; }
 
     /// <summary>
+    /// Document-level soft typography requirements. Null means "the language profile's requirements"; explicit
+    /// values override it. Geometry and language selection remain separate from this object.
+    /// </summary>
+    public TypographyRequirements? Requirements { get; init; }
+
+    /// <summary>
     /// Create an independent copy of these settings.
     /// <para>
     /// Used wherever a nested layout needs its own settings (an auto-size block re-lays-out its inner
@@ -183,7 +234,10 @@ public class TypographySettings
         WritingMode = WritingMode,
         MaxWidth = MaxWidth,
         MaxHeight = MaxHeight,
+        Paginate = Paginate,
         LineSpacing = LineSpacing,
+        LineHeight = LineHeight,
+        Baseline = Baseline,
         ParagraphSpacing = ParagraphSpacing,
         EnableLineProhibition = EnableLineProhibition,
         ProhibitionLevel = ProhibitionLevel,
@@ -201,6 +255,7 @@ public class TypographySettings
         DefaultTabStopEm = DefaultTabStopEm,
         WrapRegions = [.. WrapRegions],
         Padding = Padding,
+        Requirements = Requirements,
     };
 }
 

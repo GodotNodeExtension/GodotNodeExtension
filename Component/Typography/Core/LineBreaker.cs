@@ -19,6 +19,9 @@ public class LineBreaker
     private readonly ResolvedTypography _typography;
     private readonly ResolvedTypography[]? _paragraphTypography;
 
+    /// <summary>Resolved parameters of the languages the runs use, keyed by tag, or null when there are none.</summary>
+    private readonly Dictionary<string, ResolvedTypography>? _runTypography;
+
     /// <summary>
     /// Create a LineBreaker for one layout, reading the effective typography parameters it was given.
     /// </summary>
@@ -30,12 +33,19 @@ public class LineBreaker
     /// <paramref name="typography"/>. Geometry is always taken from <paramref name="typography"/>: a paragraph
     /// does not own the box it sits in, it only owns the language-governed defaults.
     /// </param>
+    /// <param name="runTypography">
+    /// Parameters per language the *runs* use, keyed by tag, for the decisions that follow a run rather than its
+    /// paragraph - how its annotation is set, which side an emphasis mark goes on; null keeps every run on its
+    /// paragraph's.
+    /// </param>
     public LineBreaker(
         ResolvedTypography typography,
-        ResolvedTypography[]? paragraphTypography = null)
+        ResolvedTypography[]? paragraphTypography = null,
+        Dictionary<string, ResolvedTypography>? runTypography = null)
     {
         _typography = typography;
         _paragraphTypography = paragraphTypography;
+        _runTypography = runTypography;
     }
 
     /// <summary>
@@ -81,7 +91,7 @@ public class LineBreaker
             return lines;
         }
 
-        var state = new BreakState(_typography, _paragraphTypography, prepared);
+        var state = new BreakState(_typography, _paragraphTypography, _runTypography, prepared);
 
         for (int i = 0; i < segments.Count; i++)
         {
@@ -248,6 +258,11 @@ public class LineBreaker
             // An annotation wider than the run it annotates may not be drawn outside the area when that run sits at
             // the line's start or end (jlreq §3.3.9), so the line pays for the overhang: it begins after it, and it
             // ends early enough to leave room for the annotation of the run ending there.
+            //
+            // A group annotation at the line's start pays for it differently (jlreq's second method, §3.3.9 / JIS X
+            // 4051): the run is laid out spread, so its own advance already covers the annotation and the whole
+            // overhang is charged to the run once, at its start. The total is the same either way, which is why
+            // where a line breaks does not depend on the choice.
             fitWidth += state.LeadingRubyOverhang(i, seg) + state.TrailingRubyOverhang(i, seg);
 
             // Check if segment fits on current line
@@ -368,6 +383,7 @@ public class LineBreaker
     {
         private readonly ResolvedTypography _typography;
         private readonly ResolvedTypography[]? _paragraphTypography;
+        private readonly Dictionary<string, ResolvedTypography>? _runTypography;
         private readonly PreparedContent _prepared;
         private readonly WrapRegionManager? _wrapMgr;
 
@@ -381,6 +397,18 @@ public class LineBreaker
         private float _maxAscent;
         private float _maxDescent;
         private float _maxExtraAbove;
+
+        /// <summary>
+        /// Gap the run that opened the current line is laid out with, in pixels; 0 when the line was not opened by a
+        /// spread run (see <see cref="GroupSpreadAtLineHead"/>).
+        /// </summary>
+        private float _lineHeadSpread;
+
+        /// <summary>First cluster of the run the current line's spread belongs to, or -1.</summary>
+        private int _lineHeadSpreadFrom = -1;
+
+        /// <summary>One past the last cluster of that run.</summary>
+        private int _lineHeadSpreadTo = -1;
         private float _maxExtraBelow;
 
         /// <summary>How many lines have been finished, which is the line index a float's lifecycle is measured in.</summary>
@@ -423,9 +451,11 @@ public class LineBreaker
         public BreakState(
             ResolvedTypography typography,
             ResolvedTypography[]? paragraphTypography,
+            Dictionary<string, ResolvedTypography>? runTypography,
             PreparedContent prepared)
         {
             _paragraphTypography = paragraphTypography;
+            _runTypography = runTypography;
 
             _typography = typography;
             _prepared = prepared;
@@ -518,7 +548,22 @@ public class LineBreaker
                     }
                 }
 
-                RubyOrientation orientation = TypographyFor(CurrentParagraphIndex).RubyOrientation;
+                // A jukugo run widened the base text between its characters, and that room belongs to the gap
+                // rather than to the character: a reading is centred over its own character (jlreq §F.1), so the
+                // room the character carries in the gap after it comes back out of the box it is centred on.
+                coveredWidth -= SpacingInside(piece, ruby);
+
+                // A run the line laid out spread covers the gaps it was given as well, which is what puts a group
+                // annotation's start at the run's own start (jlreq §3.3.9's second method).
+                if (_lineHeadSpread > 0f
+                    && piece.ClusterStart == _lineHeadSpreadFrom
+                    && piece.ClusterStart + piece.ClusterCount == _lineHeadSpreadTo)
+                    coveredWidth += piece.ClusterCount * _lineHeadSpread;
+
+                // The annotation is set the way the language of the run it annotates sets it: a kana run inside a
+                // Traditional Chinese paragraph carries its reading along the line (Japanese), not as a column beside
+                // the character (clreq). The paragraph's own typography still supplies everything about the line.
+                RubyOrientation orientation = TypographyForRun(segment.LanguageTag).RubyOrientation;
                 float inlinePos;
                 float blockPos;
                 float bandWidth;
@@ -541,8 +586,10 @@ public class LineBreaker
                     // the base advance (`SideReserve`, clreq §5.5.3.2's half an em), and it sits in the middle of
                     // that room rather than on its edge - the column's own ink is narrower than the room, so
                     // anchoring it at the edge both covered the base character and left the rest of the band empty.
-                    // This is CSS Ruby's initial `ruby-align: space-around`.
-                    inlinePos = x + coveredWidth - (ruby.SideReserve * 0.5f);
+                    // This is CSS Ruby's initial `ruby-align: space-around`, and it centres the annotation's *ink*:
+                    // an ink that is not centred on its pen - Bopomofo with a tone mark, which reaches past the
+                    // column - would otherwise be placed with that reach hanging over the next character.
+                    inlinePos = x + coveredWidth - (ruby.SideReserve * 0.5f) - piece.InkOffset;
                     // The column's own ink runs downwards from the pen, so centring it on the character is the box'
                     // middle minus half the column: adding the annotation's ascent here (which the older
                     // pen-as-baseline convention needed) drops the column onto the character's bottom edge.
@@ -551,9 +598,13 @@ public class LineBreaker
                 }
                 else
                 {
+                    // Every annotation on a line shares one baseline. The tone marks do not move it: a thinner
+                    // first-tone mark and a heavier fourth-tone mark have different ink extents, but they are
+                    // still the same font size and sit on the same baseline. The line's band holds the tallest
+                    // ink, while the baseline is the font's own descent below the text box.
                     inlinePos = x + ((coveredWidth - piece.Width) * 0.5f);
-                    blockPos = boxTop - piece.Descent;
-                    bandWidth = piece.Ascent + piece.Descent;
+                    blockPos = boxTop - ruby.Descent;
+                    bandWidth = band;
                 }
 
                 Vector2 point = axes.Point(inlinePos, blockPos);
@@ -568,7 +619,12 @@ public class LineBreaker
                     X = point.X,
                     BaselineY = point.Y,
                     Width = piece.Width,
+                    InkStart = piece.InkStart,
+                    InkEnd = piece.InkEnd,
                     BandWidth = bandWidth,
+                    Rotation = axes.IsVertical && IsRomanized(piece.Text)
+                        ? GlyphRotation.ClockwiseQuarter
+                        : GlyphRotation.None,
                     Reason = ruby.Distribution switch
                     {
                         RubyDistribution.Mono => "Ruby:Mono",
@@ -579,6 +635,28 @@ public class LineBreaker
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Whether an annotation is written in Latin letters, and therefore follows the turned-run convention in
+        /// vertical writing. Pinyin tone marks are Latin Extended letters, so they are included; kana and Bopomofo
+        /// are not Latin and stay upright.
+        /// </summary>
+        /// <param name="text">Annotation piece text.</param>
+        /// <returns>True when its first significant character is a Latin letter.</returns>
+        private static bool IsRomanized(string text)
+        {
+            foreach (char c in text)
+            {
+                if (char.IsWhiteSpace(c))
+                    continue;
+
+                return c is (>= '\u0041' and <= '\u005A')
+                    or (>= '\u0061' and <= '\u007A')
+                    or (>= '\u00C0' and <= '\u024F');
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -702,15 +780,38 @@ public class LineBreaker
             // Opening the line: give way for this run's annotation first, so the annotation starts where the line
             // does instead of being drawn past its edge. The positioning pass derives the same value from the line's
             // first segment, which is what keeps packing and geometry in step.
-            CurrentX += LeadingRubyOverhang(index, segment);
+            //
+            // A group annotation wider than its run is not given way for: it is laid out spread instead (jlreq
+            // §3.3.9's second method), so the run starts at the line's own start and every character of it - the last
+            // one included - is followed by the gap that gives the annotation its room.
+            if (_currentLineSegments.Count == 0)
+            {
+                float spread = GroupSpreadAtLineHead(index, segment, out int spreadCount);
+
+                if (spread > 0f)
+                {
+                    _lineHeadSpread = spread;
+                    _lineHeadSpreadFrom = index;
+                    _lineHeadSpreadTo = index + spreadCount;
+                }
+                else
+                {
+                    CurrentX += HeadRubyGiveWay(index, segment);
+                }
+            }
 
             _currentLineSegments.Add(new LineEntry(index, segment, _spanIndex));
             CurrentX += segment.Width;
 
-            if (segment.Ascent > _maxAscent)
-                _maxAscent = segment.Ascent;
-            if (segment.Descent > _maxDescent)
-                _maxDescent = segment.Descent;
+            if (_lineHeadSpread > 0f && index >= _lineHeadSpreadFrom && index < _lineHeadSpreadTo)
+                CurrentX += _lineHeadSpread;
+
+            (float baselineAbove, float baselineBelow) = BaselineMetrics(segment);
+
+            if (baselineAbove > _maxAscent)
+                _maxAscent = baselineAbove;
+            if (baselineBelow > _maxDescent)
+                _maxDescent = baselineBelow;
 
             (float above, float below) = LineExtrasOf(index, segment);
 
@@ -748,20 +849,26 @@ public class LineBreaker
             {
                 // The band holds the annotation's ink, its line metrics being the floor (an annotation is still a
                 // text run): a tone mark rises above the font's ascent, so a band measured with line metrics alone
-                // hides part of the mark it exists for.
-                float band = System.MathF.Max(ruby.InkExtent, ruby.Ascent + ruby.Descent);
-
-                bool beside = TypographyFor(CurrentParagraphIndex).RubyPlacement == RubyPlacement.ReserveBeside;
+                // hides part of the mark it exists for. Along a line the annotation sits on a common baseline, so
+                // the room above the box is its descent plus the highest ink above that baseline; using the ink
+                // height alone is short whenever the mark's lowest ink does not reach the font descent.
+                bool beside = TypographyForRun(segment.LanguageTag).RubyPlacement == RubyPlacement.ReserveBeside;
                 bool vertical = _typography.WritingMode != WritingMode.HorizontalTb;
+
+                float band = vertical
+                    ? System.MathF.Max(ruby.InkExtent, ruby.Ascent + ruby.Descent)
+                    : InterlinearBandAbove(ruby);
 
                 if (beside && !vertical)
                 {
                     // The room the annotation itself occupies is already part of the base character's advance; what
-                    // the line has to find is the part of the column that reaches past the text box. The column is
-                    // centred on its base character, so the overhang is split evenly between the two sides.
-                    float overhang = System.MathF.Max(0f, ColumnHeightOf(ruby) - segment.Ascent - segment.Descent) * 0.5f;
-                    above += overhang;
-                    below += overhang;
+                    // the line has to find is the part of the column that reaches past the text box. A tone mark is
+                    // hung outside a symbol and has no advance of its own, so use the column's actual ink extent:
+                    // splitting the column height symmetrically used the level-tone shape and clipped the checked
+                    // tone, which reaches below its symbol.
+                    (float overAbove, float overBelow) = BesideOverhang(ruby, clusterIndex, segment);
+                    above += overAbove;
+                    below += overBelow;
                 }
                 else
                 {
@@ -781,7 +888,7 @@ public class LineBreaker
             // the line, or the mark lands in the line above/below it.
             if (segment.Source.EmphasisMark != EmphasisMarkStyle.None)
             {
-                ResolvedTypography typography = TypographyFor(CurrentParagraphIndex);
+                ResolvedTypography typography = TypographyForRun(segment.LanguageTag);
                 float mark = (segment.Source.FontSize > 0 ? segment.Source.FontSize : DefaultFontSize)
                              * typography.EmphasisMarkSizeEm;
 
@@ -822,15 +929,37 @@ public class LineBreaker
                     || clusterIndex >= piece.ClusterStart + piece.ClusterCount)
                     continue;
 
-                float covered = 0f;
+                return System.MathF.Max(0f, (piece.Width - OwnAdvanceOf(piece, ruby)) * 0.5f);
+            }
 
-                for (int c = piece.ClusterStart; c < piece.ClusterStart + piece.ClusterCount; c++)
-                {
-                    if (c >= 0 && c < _prepared.Segments.Count)
-                        covered += _prepared.Segments[c].Width;
-                }
+            return 0f;
+        }
 
-                return System.MathF.Max(0f, (piece.Width - covered) * 0.5f);
+        /// <summary>
+        /// Room the line has to leave at its end for the annotation of the run that ends with this segment - which is
+        /// the run's <em>last</em> cluster, because an annotated run never breaks across lines.
+        /// <para>
+        /// A run laid out spread takes no room here: its own advance already includes the gap the annotation ends in,
+        /// which the fit test charged at the run's start instead.
+        /// </para>
+        /// </summary>
+        /// <param name="clusterIndex">Index of the segment in the document's segment list.</param>
+        /// <param name="segment">The segment that would end the run.</param>
+        /// <returns>The overhang in pixels, or 0 when no annotated run ends here.</returns>
+        public float TrailingRubyOverhang(int clusterIndex, in TextSegment segment)
+        {
+            if (_lineHeadSpread > 0f
+                && clusterIndex >= _lineHeadSpreadFrom
+                && clusterIndex < _lineHeadSpreadTo)
+                return 0f;
+
+            if (!_prepared.Rubies.TryGetValue(segment.SourceIndex, out MeasuredRuby? ruby))
+                return 0f;
+
+            foreach (RubyPiece piece in ruby.Pieces)
+            {
+                if (piece.ClusterStart + piece.ClusterCount - 1 == clusterIndex)
+                    return RubyOverhangBeyondRun(clusterIndex, segment);
             }
 
             return 0f;
@@ -845,12 +974,136 @@ public class LineBreaker
         /// past that room. A Japanese first line indented by a character, or a canvas with padding, therefore keeps
         /// its position while the annotation still stays inside the area.
         /// </para>
+        /// <para>
+        /// A group annotation wider than the run it annotates is charged here in full instead: such a run is laid out
+        /// spread (jlreq §3.3.9's second method), so the run's own advance carries the gaps and the line has nothing
+        /// to give way for - the total the fit test has to find is the same either way.
+        /// </para>
         /// </summary>
         /// <param name="clusterIndex">Index of the segment in the document's segment list.</param>
         /// <param name="segment">The segment that would open the line.</param>
         /// <returns>The room to give way for, in pixels, or 0 when this segment does not open the line.</returns>
-        public float LeadingRubyOverhang(int clusterIndex, in TextSegment segment) =>
-            _currentLineSegments.Count == 0 ? HeadRubyOverhangOf(clusterIndex, segment) : 0f;
+        public float LeadingRubyOverhang(int clusterIndex, in TextSegment segment)
+        {
+            if (_currentLineSegments.Count != 0)
+                return 0f;
+
+            float spread = GroupSpreadAtLineHead(clusterIndex, segment, out int spreadCount);
+
+            return spread > 0f ? spread * spreadCount : HeadRubyOverhangOf(clusterIndex, segment);
+        }
+
+        /// <summary>
+        /// Room the line gives way for when it opens on a run: the same figure the fit test charged, unless the run is
+        /// laid out spread, in which case the run starts at the line's own start and nothing is given way for.
+        /// </summary>
+        /// <param name="clusterIndex">Index of the segment in the document's segment list.</param>
+        /// <param name="segment">The segment that opens the line.</param>
+        /// <returns>The room to advance by, in pixels.</returns>
+        private float HeadRubyGiveWay(int clusterIndex, in TextSegment segment) =>
+            GroupSpreadAtLineHead(clusterIndex, segment, out _) > 0f
+                ? 0f
+                : HeadRubyOverhangOf(clusterIndex, segment);
+
+        /// <summary>
+        /// Gap a group annotation at the line's start gives every character of its run, or 0 when this run is not
+        /// laid out that way.
+        /// <para>
+        /// jlreq §3.3.9's second method puts the base text's start at the line's start and changes the annotation's
+        /// relation to it; JIS X 4051 states the distribution for a group annotation as one gap between the base
+        /// characters and one after the run, all of them equal - so a run of n characters gets n gaps and the
+        /// annotation, whose width is what the run covers, starts at the run's own start and ends where the last gap
+        /// does.
+        /// </para>
+        /// </summary>
+        /// <param name="clusterIndex">Index of the segment in the document's segment list.</param>
+        /// <param name="segment">Segment that would open the line.</param>
+        /// <param name="clusterCount">Output: the number of clusters the spread run covers.</param>
+        /// <returns>The gap per character, in pixels; 0 when the run is not spread.</returns>
+        private float GroupSpreadAtLineHead(int clusterIndex, in TextSegment segment, out int clusterCount)
+        {
+            clusterCount = 0;
+
+            if (_currentLineSegments.Count != 0
+                || !TypographyForRun(segment.LanguageTag).SpreadRubyBaseAtLineStart
+                || !_prepared.Rubies.TryGetValue(segment.SourceIndex, out MeasuredRuby? ruby)
+                || ruby.Distribution != RubyDistribution.Group)
+                return 0f;
+
+            foreach (RubyPiece piece in ruby.Pieces)
+            {
+                if (piece.ClusterStart != clusterIndex || piece.ClusterCount < 1)
+                    continue;
+
+                float covered = OwnAdvanceOf(piece, ruby);
+
+                if (piece.Width <= covered)
+                    return 0f;
+
+                // Spreading only replaces the line's way when the spread run fits the line: an annotation the line
+                // cannot hold at all is left to the first method, whose result - the annotation at the line's start
+                // and the run pushed in behind it - at least keeps the annotation inside the area's start.
+                if (LineLeft + piece.Width > LineRight)
+                    return 0f;
+
+                clusterCount = piece.ClusterCount;
+
+                return (piece.Width - covered) / piece.ClusterCount;
+            }
+
+            return 0f;
+        }
+
+        /// <summary>Width the base clusters of one annotation piece cover, in pixels.</summary>
+        /// <param name="piece">Annnotation piece to measure against.</param>
+        /// <returns>The sum of the widths of the clusters it annotates.</returns>
+        private float CoveredWidthOf(in RubyPiece piece)
+        {
+            float covered = 0f;
+
+            for (int c = piece.ClusterStart; c < piece.ClusterStart + piece.ClusterCount; c++)
+            {
+                if (c >= 0 && c < _prepared.Segments.Count)
+                    covered += _prepared.Segments[c].Width;
+            }
+
+            return covered;
+        }
+
+        /// <summary>
+        /// Width the base characters a piece covers take up on their own: what its clusters cover, less the room a
+        /// jukugo run put between them.
+        /// <para>
+        /// The two are not the same thing, and this is the one a reading is centred on. The room between characters
+        /// is not part of any one of them - jlreq §F.3 expands inter-character spacing - so counting it in would
+        /// slide a reading off its own character by half of a room that belongs to the gap beside it, which is how
+        /// two readings wider than their characters end up on top of each other.
+        /// </para>
+        /// </summary>
+        /// <param name="piece">Annotation piece to measure against.</param>
+        /// <param name="ruby">The run it belongs to, which records the room between its characters.</param>
+        /// <returns>The width of the characters themselves, in pixels.</returns>
+        private float OwnAdvanceOf(in RubyPiece piece, MeasuredRuby ruby) =>
+            CoveredWidthOf(piece) - SpacingInside(piece, ruby);
+
+        /// <summary>Room a piece's own clusters carry between them and the characters after them.</summary>
+        /// <param name="piece">Annotation piece to measure against.</param>
+        /// <param name="ruby">The run it belongs to.</param>
+        /// <returns>The room in pixels, 0 for a run whose characters carry none.</returns>
+        private static float SpacingInside(in RubyPiece piece, MeasuredRuby ruby)
+        {
+            float room = 0f;
+
+            for (int c = piece.ClusterStart; c < piece.ClusterStart + piece.ClusterCount; c++)
+            {
+                int index = c - ruby.GroupClusterStart;
+
+                if (index >= 0 && index < ruby.SpacingAfterCharacter.Count)
+                    room += ruby.SpacingAfterCharacter[index];
+            }
+
+            return room;
+        }
 
         /// <summary>
         /// Shortfall of an annotation that starts a line, once the room before that line's content is counted.
@@ -862,44 +1115,52 @@ public class LineBreaker
             System.MathF.Max(0f, RubyOverhangBeyondRun(clusterIndex, segment) - LineLeft);
 
         /// <summary>
-        /// Room the line has to leave at its end for the annotation of the run that ends with this segment - which is
-        /// the run's <em>last</em> cluster, because an annotated run never breaks across lines.
+        /// Room an interlinear annotation needs above the text box when its glyphs share one baseline. The
+        /// baseline is the font's descent below the box, so the band is that descent plus the highest ink above
+        /// the baseline, with the font ascent as the floor.
         /// </summary>
-        /// <param name="clusterIndex">Index of the segment in the document's segment list.</param>
-        /// <param name="segment">The segment that would end the run.</param>
-        /// <returns>The overhang in pixels, or 0 when no annotated run ends here.</returns>
-        public float TrailingRubyOverhang(int clusterIndex, in TextSegment segment)
+        /// <param name="ruby">Measured annotation of the source element.</param>
+        /// <returns>The band above the text box, in pixels.</returns>
+        private static float InterlinearBandAbove(MeasuredRuby ruby)
         {
-            if (!_prepared.Rubies.TryGetValue(segment.SourceIndex, out MeasuredRuby? ruby))
-                return 0f;
+            float inkAbove = ruby.Ascent;
 
             foreach (RubyPiece piece in ruby.Pieces)
-            {
-                if (piece.ClusterStart + piece.ClusterCount - 1 == clusterIndex)
-                    return RubyOverhangBeyondRun(clusterIndex, segment);
-            }
+                inkAbove = System.MathF.Max(inkAbove, (piece.InkExtent * 0.5f) - piece.InkOffset);
 
-            return 0f;
+            return ruby.Descent + inkAbove;
         }
 
         /// <summary>
-        /// Extent of one annotation along its own reading direction: the piece that starts at the cluster this segment
-        /// ends, whose width is the column's height when the annotation reads downwards and the band's width when it
-        /// reads along the line.
+        /// How far a beside annotation's column ink reaches above and below the base text box. The column is
+        /// centred on the character, but a tone mark has no advance of its own; using the column's ink rather than
+        /// its advance box keeps a checked tone from hanging outside the line.
         /// </summary>
         /// <param name="ruby">Measured annotation of the source element.</param>
-        /// <returns>The extent in pixels, or 0 when no piece starts here.</returns>
-        private float ColumnHeightOf(MeasuredRuby ruby)
+        /// <param name="clusterIndex">Cluster whose piece starts the column.</param>
+        /// <param name="segment">Base segment the column belongs to.</param>
+        /// <returns>Room to add above and below the text box, in pixels.</returns>
+        private static (float Above, float Below) BesideOverhang(
+            MeasuredRuby ruby,
+            int clusterIndex,
+            in TextSegment segment)
         {
-            int cluster = _currentLineSegments[^1].Index;
-
             foreach (RubyPiece piece in ruby.Pieces)
             {
-                if (piece.ClusterStart == cluster)
-                    return piece.Width;
+                if (piece.ClusterStart != clusterIndex)
+                    continue;
+
+                float height = segment.Ascent + segment.Descent;
+                float columnStart = (height - piece.Width) * 0.5f;
+
+                // The column is centred on the base character. Its actual ink may start before or end after the
+                // advance box because a tone mark has no cell of its own; only that overhang belongs to the line.
+                return (
+                    System.MathF.Max(0f, -(columnStart + piece.InkStart)),
+                    System.MathF.Max(0f, columnStart + piece.InkEnd - height));
             }
 
-            return 0f;
+            return (0f, 0f);
         }
 
         /// <summary>
@@ -978,10 +1239,12 @@ public class LineBreaker
             _maxExtraBelow = 0;
             foreach (var entry in _currentLineSegments)
             {
-                if (entry.Segment.Ascent > _maxAscent)
-                    _maxAscent = entry.Segment.Ascent;
-                if (entry.Segment.Descent > _maxDescent)
-                    _maxDescent = entry.Segment.Descent;
+                (float entryAbove, float entryBelow) = BaselineMetrics(entry.Segment);
+
+                if (entryAbove > _maxAscent)
+                    _maxAscent = entryAbove;
+                if (entryBelow > _maxDescent)
+                    _maxDescent = entryBelow;
 
                 (float above, float below) = LineExtrasOf(entry.Index, entry.Segment);
 
@@ -1034,24 +1297,41 @@ public class LineBreaker
             if (lineHeight <= 0) lineHeight = lineSpacing;
             lineHeight += lineSpacing;
 
+            // A minimum line height the request asks for is met by adding half of the difference on each side, so the
+            // text stays centred in the taller line - the half-leading CSS's line-height describes. It is a floor: a
+            // line that already needs more room (an annotation band, an underline, an emphasis mark) keeps its own.
+            float lineHeightFloor = ResolveParagraphSettings().LineHeight
+                                    ?? TypographyFor(CurrentParagraphIndex).LineHeight;
+
+            if (lineHeightFloor > lineHeight)
+            {
+                float half = (lineHeightFloor - lineHeight) * 0.5f;
+                extraAbove += half;
+                extraBelow += half;
+                lineHeight = lineHeightFloor;
+            }
+
             bool isFirstLineOfParagraph = lines.Count == 0 ||
                 (lines.Count > 0 && lines[^1].ParagraphIndex != CurrentParagraphIndex);
 
-            // A character-based indent is measured in ems, one em being the run's font size.
+            // A character-based indent is measured in ems, one em being the run's font size. A paragraph on the
+            // annotation grid counts its indent in grid cells instead, because that is what keeps the indented
+            // characters - the convention's own example - on the same grid as the rest (clreq §5.5.3.2's note).
             float indent = 0f;
             if (isFirstLineOfParagraph)
             {
                 var paraSettings = ResolveParagraphSettings();
                 indent = (paraSettings.FirstLineIndent ?? paragraphTypography.FirstLineIndent)
-                         * EstimateEmWidth();
+                         * EstimateEmWidth() * GridPitch();
             }
 
             // Room this line gave way for at its start: an annotation on the run that opens the line, when it is
             // wider than that run *and* wider than the room the line's own start already leaves free, decides where
             // its content begins (jlreq §3.3.9's first method - the annotation's own start lines up with the line
-            // head, and nothing is drawn outside the area). The shortfall is what the packing pass reserved.
+            // head, and nothing is drawn outside the area). The shortfall is what the packing pass reserved - and it
+            // is nothing at all for a run the line laid out spread, whose characters start at the line's own start.
             float headOverhang = _currentLineSegments.Count > 0
-                ? HeadRubyOverhangOf(_currentLineSegments[0].Index, _currentLineSegments[0].Segment)
+                ? HeadRubyGiveWay(_currentLineSegments[0].Index, _currentLineSegments[0].Segment)
                 : 0f;
 
             var line = new LayoutLine
@@ -1142,8 +1422,9 @@ public class LineBreaker
                         yOffset = 0;
                         break;
                     default:
-                        // Baseline alignment: position Y so baseline aligns, under the annotation band.
-                        yOffset = extraAbove + _maxAscent - seg.Ascent;
+                        // Baseline alignment: position Y so the element's own chosen baseline lands on the line's,
+                        // under the annotation band.
+                        yOffset = extraAbove + _maxAscent - BaselineMetrics(seg).Above;
                         break;
                 }
 
@@ -1172,14 +1453,28 @@ public class LineBreaker
                 // vertical writing (the vertical renderer places its glyphs from the element's inline start instead).
                 LayoutAxes axes = new(_typography.WritingMode, _typography.MaxWidth);
 
+                // A character of the run the line laid out spread carries its gap in its own box: the box then tiles
+                // the annotation's width, and a later pass that repositions elements end to end (line adjustment)
+                // keeps the gap instead of closing it.
+                float spread = _lineHeadSpread > 0f
+                               && clusterIndex >= _lineHeadSpreadFrom
+                               && clusterIndex < _lineHeadSpreadTo
+                    ? _lineHeadSpread
+                    : 0f;
+
+                Vector2 elementSize = axes.Size(seg.Width, elementHeight);
+
+                if (spread > 0f)
+                    elementSize = axes.Size(axes.Inline(elementSize) + spread, axes.BlockExtent(elementSize));
+
                 var layoutElement = LayoutElement.FromSegment(
                     seg,
                     axes.Point(x, CurrentY + yOffset),
-                    // The baseline sits `seg.Ascent` along the block axis from the box' block-start edge, which
-                    // makes this correct for every alignment mode (text, Middle, Bottom, Top) and for non-text
-                    // elements whose ascent was assigned from their vertical alignment.
-                    CurrentY + yOffset + seg.Ascent,
-                    axes.Size(seg.Width, elementHeight),
+                    // The baseline sits along the block axis from the box' block-start edge, at the line the element
+                    // chose to put on the line's baseline - which is what makes an element's own geometry say where
+                    // its text (or its drawing) really is, for every alignment mode and for objects alike.
+                    CurrentY + yOffset + BaselineMetrics(seg).Above,
+                    elementSize,
                     // The cluster index is the segment's index in the document, not its offset on the
                     // line: a line skips segments (leading spaces, block content), so offsets rewind.
                     clusterIndex,
@@ -1188,7 +1483,8 @@ public class LineBreaker
                     _currentLineSegments[clusterOffset].SpanIndex,
                     BuildRuby(clusterIndex, seg, x, seg.Width, CurrentY + yOffset, elementHeight,
                         extraAbove, axes),
-                    BuildEmphasis(seg, x, seg.Width, CurrentY + yOffset, elementHeight, paragraphTypography, axes),
+                    BuildEmphasis(seg, x, seg.Width, CurrentY + yOffset, elementHeight,
+                        TypographyForRun(seg.LanguageTag), axes),
                     // A Latin run is turned a quarter turn in vertical writing, so that it reads on down the column
                     // when the head is tilted; an ideograph stays upright, which is what clreq and jlreq prescribe.
                     axes.IsVertical && seg.CharClass == CharacterClass.Latin
@@ -1209,7 +1505,7 @@ public class LineBreaker
                 }
 
                 line.Elements.Add(layoutElement);
-                x += seg.Width;
+                x += seg.Width + spread;
             }
 
             lines.Add(line);
@@ -1222,6 +1518,9 @@ public class LineBreaker
             _maxExtraBelow = 0;
             _lineCount++;
             _currentLineSegments.Clear();
+            _lineHeadSpread = 0f;
+            _lineHeadSpreadFrom = -1;
+            _lineHeadSpreadTo = -1;
             LineStartSegIndex = NextSegToAdd;
             _isFirstLineOfParagraph = false;
 
@@ -1298,10 +1597,10 @@ public class LineBreaker
                         // X as "the inline start" would be right in horizontal writing and wrong by a whole page in
                         // vertical writing - the values only mean something through the axes.
                         float annotationEnd = axes.IsVertical
-                            ? ruby.BaselineY + ruby.Width
+                            ? ruby.BaselineY + System.MathF.Max(ruby.Width, ruby.InkEnd)
                             : ruby.Orientation == RubyOrientation.Vertical
                                 ? ruby.X + ruby.BandWidth
-                                : ruby.X + ruby.Width;
+                                : ruby.X + System.MathF.Max(ruby.Width, ruby.InkEnd);
 
                         inlineExtent = System.MathF.Max(inlineExtent, annotationEnd);
                     }
@@ -1329,6 +1628,9 @@ public class LineBreaker
             _maxAscent = 0;
             _maxDescent = 0;
             _currentLineSegments.Clear();
+            _lineHeadSpread = 0f;
+            _lineHeadSpreadFrom = -1;
+            _lineHeadSpreadTo = -1;
             LineStartSegIndex = NextSegToAdd;
 
             ApplyParagraphIndents();
@@ -1424,6 +1726,56 @@ public class LineBreaker
                 : _typography;
 
         /// <summary>
+        /// How much of an element's box stands above and below the baseline it puts on the line.
+        /// <para>
+        /// A line has one baseline; every element on it says which of its own baselines sits there, and the line has to
+        /// hold what is above that line and below it. The four kinds are read from the box the face measured - its
+        /// ascent and descent - so Han can sit on its square bottom, Latin on the letters' seat, and an object on the
+        /// edge the caller means, without any font table beyond those two numbers.
+        /// </para>
+        /// </summary>
+        /// <param name="segment">Segment whose baseline is being placed.</param>
+        /// <returns>The extent above the chosen baseline and below it, in pixels.</returns>
+        private (float Above, float Below) BaselineMetrics(in TextSegment segment)
+        {
+            BaselineKind kind = segment.Source.Baseline
+                                ?? ResolveParagraphSettings().Baseline
+                                ?? _typography.Baseline;
+
+            float height = segment.Ascent + segment.Descent;
+
+            float above = kind switch
+            {
+                BaselineKind.Hanging => 0f,
+                BaselineKind.Central => height * 0.5f,
+                BaselineKind.Ideographic => height,
+                _ => segment.Ascent,
+            };
+
+            return (above, height - above);
+        }
+
+        /// <summary>
+        /// The typography a run of text is laid out with, chosen by the run's own language rather than its
+        /// paragraph's.
+        /// <para>
+        /// What belongs to a *run* - how its annotation is set, which side an emphasis mark goes on, whether a long
+        /// run keeps the line's start - follows the language of that run, which may be one the element declared or one
+        /// its own characters announced. What belongs to the *paragraph* - alignment, indent, prohibition, spacing -
+        /// stays with the paragraph.
+        /// </para>
+        /// </summary>
+        /// <param name="languageTag">Language the run resolved to, or null.</param>
+        /// <returns>The resolved parameters for it.</returns>
+        private ResolvedTypography TypographyForRun(string? languageTag)
+        {
+            if (languageTag is null || _runTypography is null)
+                return _typography;
+
+            return _runTypography.TryGetValue(languageTag, out ResolvedTypography? run) ? run : _typography;
+        }
+
+        /// <summary>
         /// Left edge of an interval, falling back to the line's own left edge when the line has no interval
         /// list yet (a line placed by a block rather than by the breaker).
         /// </summary>
@@ -1437,9 +1789,20 @@ public class LineBreaker
             if (!_isFirstLineOfParagraph) return;
             var paraSettings = ResolveParagraphSettings();
             float indent = (paraSettings.FirstLineIndent ?? TypographyFor(CurrentParagraphIndex).FirstLineIndent)
-                * EstimateEmWidth();
+                * EstimateEmWidth() * GridPitch();
             CurrentX += indent;
         }
+
+        /// <summary>
+        /// How tall one character of the current paragraph stands, as a multiple of the em: 1 for a paragraph that
+        /// states its indent in characters alone, and one plus the grid space for a paragraph that keeps the
+        /// annotation grid (clreq §5.5.3.2's note).
+        /// </summary>
+        /// <returns>The pitch of one grid cell, in ems.</returns>
+        private float GridPitch() =>
+            _prepared.GridParagraphs.Contains(CurrentParagraphIndex)
+                ? 1f + TypographyFor(CurrentParagraphIndex).AnnotationGridEm
+                : 1f;
 
         /// <summary>
         /// One em in pixels, used wherever a distance is specified in characters (first-line indent,
@@ -1449,8 +1812,22 @@ public class LineBreaker
         /// </summary>
         private readonly float EstimateEmWidth()
         {
+            // The em belongs to the text the distance is measured in, and a first-line indent is stated in characters
+            // of the paragraph it indents. Reading the document's first segment instead gave every paragraph the size
+            // of whatever the document opens with: a 26px body under a 34px heading was indented by 2.6 characters,
+            // which reads as "the indent is two and a half cells".
             var segments = _prepared.Segments;
-            for (int i = 0; i < segments.Count; i++)
+            List<PreparedParagraph> paragraphs = _prepared.Paragraphs;
+            int from = 0;
+            int to = segments.Count;
+
+            if (CurrentParagraphIndex >= 0 && CurrentParagraphIndex < paragraphs.Count)
+            {
+                from = System.Math.Clamp(paragraphs[CurrentParagraphIndex].StartSegmentIndex, 0, segments.Count);
+                to = System.Math.Clamp(paragraphs[CurrentParagraphIndex].EndSegmentIndex, from, segments.Count);
+            }
+
+            for (int i = from; i < to; i++)
             {
                 int fontSize = segments[i].Source.FontSize;
                 if (fontSize > 0)

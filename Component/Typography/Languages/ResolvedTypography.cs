@@ -61,6 +61,18 @@ public sealed record ResolvedTypography
     /// <summary>Extra line spacing in pixels.</summary>
     public float LineSpacing { get; init; }
 
+    /// <summary>
+    /// Smallest line height in pixels the request asks for, or 0 when it leaves the line as tall as its content makes
+    /// it (see <see cref="Core.Model.TypographySettings.LineHeight"/>).
+    /// </summary>
+    public float LineHeight { get; init; }
+
+    /// <summary>
+    /// Which baseline the document's text sits on when nothing finer states one
+    /// (see <see cref="Core.Model.BaselineKind"/>).
+    /// </summary>
+    public BaselineKind Baseline { get; init; }
+
     /// <summary>Paragraph spacing in pixels.</summary>
     public float ParagraphSpacing { get; init; }
 
@@ -138,11 +150,43 @@ public sealed record ResolvedTypography
     /// <summary>Which way the annotation itself is set, independently of the writing mode.</summary>
     public RubyOrientation RubyOrientation { get; init; }
 
+    /// <summary>
+    /// Inter-character space this paragraph keeps between its characters when it carries annotations beside the base
+    /// text in horizontal writing, as a fraction of the base font size; 0 leaves the unannotated characters alone
+    /// (clreq §5.5.3.2's note, see <see cref="TypographyParameters.AnnotationGridEm"/>).
+    /// </summary>
+    public float AnnotationGridEm { get; init; }
+
+    /// <summary>
+    /// Whether a run whose annotation is wider than itself, at a line's start, keeps the base text at that start and
+    /// spreads it to the annotation's width (jlreq §3.3.9's second method, JIS X 4051).
+    /// </summary>
+    public bool SpreadRubyBaseAtLineStart { get; init; }
+
+    /// <summary>
+    /// Smallest gap this paragraph leaves between two neighbouring annotations, as a fraction of the base font size
+    /// (clreq §5.5.4.1); 0 when its language states none.
+    /// </summary>
+    public float MinimumAnnotationGapEm { get; init; }
+
+    /// <summary>
+    /// Whether this language centres its pause and stop marks in their box rather than letting them hug a corner
+    /// (clreq's mainland "GB" style versus the Hong Kong and Taiwan style), so the engine moves their ink.
+    /// </summary>
+    public bool CentredPunctuation { get; init; }
+
     /// <summary>Side the language puts emphasis marks on.</summary>
     public EmphasisSide EmphasisSide { get; init; }
 
     /// <summary>Emphasis mark size in ems.</summary>
     public float EmphasisMarkSizeEm { get; init; }
+
+    /// <summary>
+    /// Soft typography requirements after language defaults and request overrides have been merged. Layout
+    /// stages keep reading the typed fields above; this object is the single resolved value the linter and
+    /// diagnostics use, so layout and lint cannot disagree about what was requested.
+    /// </summary>
+    public TypographyRequirements Requirements { get; init; } = new();
 
     /// <summary>
     /// Identifier of the profile in effect, for diagnostics and golden dumps. Kept as a string so a
@@ -171,7 +215,10 @@ public sealed record ResolvedTypography
         || EnableLineProhibition != other.EnableLineProhibition
         || ProhibitionLevel != other.ProhibitionLevel
         || EnableCjkLatinSpacing != other.EnableCjkLatinSpacing
-        || !CjkLatinSpacingEm.Equals(other.CjkLatinSpacingEm);
+        || !CjkLatinSpacingEm.Equals(other.CjkLatinSpacingEm)
+        || !CjkLatinSpacingMinEm.Equals(other.CjkLatinSpacingMinEm)
+        || !CjkLatinSpacingMaxEm.Equals(other.CjkLatinSpacingMaxEm)
+        || !ReferenceEquals(ProhibitionClassSet, other.ProhibitionClassSet);
 
     /// <summary>
     /// Derive a copy for a nested layout (an auto-size block lays its content out at a narrower width).

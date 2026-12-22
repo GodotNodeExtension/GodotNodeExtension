@@ -112,7 +112,23 @@ public class Segmenter
             // paragraph, and a declared language is never overridden.
             language ??= LanguageInference.FromText(segment.Source.Text);
 
-            segment.LanguageTag = language;
+            // The language of one run of text, in order of authority: what the element itself declares, what its own
+            // characters say (a run of kana is Japanese whatever the paragraph around it is), and then the paragraph,
+            // which itself falls back to the request. This is the layer between the paragraph and the document: a
+            // document that quotes a Japanese phrase inside a Chinese paragraph gets the Japanese conventions for
+            // that phrase - its punctuation, its glyph forms, its line breaking - without the caller having to cut
+            // the paragraph in two.
+            string? runLanguage = segment.Source.LanguageTag;
+
+            if (runLanguage is null)
+            {
+                runLanguage = LanguageInference.FromText(segment.Text);
+
+                if (runLanguage is not null)
+                    segment.LanguageInferred = true;
+            }
+
+            segment.LanguageTag = runLanguage ?? language;
             segments[i] = segment;
         }
     }
@@ -246,24 +262,15 @@ public class Segmenter
             case DrawElement.ElementType.Image:
             case DrawElement.ElementType.Rect:
             case DrawElement.ElementType.Line:
-            case DrawElement.ElementType.ExtensionRegion:
-                segments.Add(CreateNonTextSegment(ref element, sourceIndex));
+            case DrawElement.ElementType.ExtensionInline:
+                // An inline object: it takes its own width and sits in the line with its neighbours.
+                segments.Add(CreateNonTextSegment(ref element, sourceIndex, CharacterClass.NonText));
                 break;
 
-            case DrawElement.ElementType.Action:
-                // Action elements are zero-width markers
-                segments.Add(new TextSegment
-                {
-                    SourceIndex = sourceIndex,
-                    CharOffset = 0,
-                    CharLength = 0,
-                    Text = string.Empty,
-                    CharClass = CharacterClass.NonText,
-                    Width = 0,
-                    CanBreakAfter = false,
-                    ParagraphIndex = _currentParagraphIndex,
-                    Source = element,
-                });
+            case DrawElement.ElementType.ExtensionBlock:
+                // A block-level object: it stands on a line of its own between the paragraphs around it and never
+                // shares a line with text, which is what its class tells the line breaker.
+                segments.Add(CreateNonTextSegment(ref element, sourceIndex, CharacterClass.Block));
                 break;
         }
     }
@@ -493,7 +500,15 @@ public class Segmenter
         });
     }
 
-    private TextSegment CreateNonTextSegment(ref DrawElement element, int sourceIndex)
+    /// <summary>
+    /// Turn a non-text element into its segment: an inline object takes its own width in the line, a block-level one
+    /// stands on a line of its own, and which of the two it is is the class it is given here.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="sourceIndex">Index of the element in the source list.</param>
+    /// <param name="charClass">Class the segment is given: an inline object, or a block-level one.</param>
+    /// <returns>The segment.</returns>
+    private TextSegment CreateNonTextSegment(ref DrawElement element, int sourceIndex, CharacterClass charClass)
     {
         return new TextSegment
         {
@@ -501,7 +516,7 @@ public class Segmenter
             CharOffset = 0,
             CharLength = 0,
             Text = string.Empty,
-            CharClass = CharacterClass.NonText,
+            CharClass = charClass,
             Width = element.Size.X,
             CanBreakAfter = true,
             ParagraphIndex = _currentParagraphIndex,

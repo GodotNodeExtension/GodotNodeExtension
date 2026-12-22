@@ -67,11 +67,58 @@ public enum InlineVerticalAlignment
     /// <summary>Top of element aligns with top of line (ascent = height, descent = 0).</summary>
     Top,
 
-    /// <summary>Center of element aligns with text baseline (ascent = height/2, descent = height/2).</summary>
+    /// <summary>
+    /// Centre of the element on the middle of the text box (ascent = descent = height / 2): the middle of the line,
+    /// which is what a box sharing a line with text is aligned to.
+    /// </summary>
     Middle,
 
     /// <summary>Bottom of element aligns with bottom of line (ascent = 0, descent = height).</summary>
     Bottom,
+}
+
+/// <summary>
+/// Which of the element's own baselines sits on the line's baseline.
+/// <para>
+/// A line has one baseline and everything on it refers to that: a run of text states which line of its own box is the
+/// one that lands there, so text and objects of different scripts line up the way their conventions put them - Han
+/// against its square bottom, Latin on the letters' seat, an image on whichever edge the caller means. The positions
+/// are read from the box the face itself measures, so no font table beyond ascent and descent is needed.
+/// </para>
+/// </summary>
+public enum BaselineKind
+{
+    /// <summary>The letters' seat: the baseline the face measures its ascent and descent from.</summary>
+    Alphabetic,
+
+    /// <summary>The lower edge of the box: where a square (Han, kana, Hangul) character's frame ends.</summary>
+    Ideographic,
+
+    /// <summary>The middle of the box: what vertical writing uses as the line's own reference.</summary>
+    Central,
+
+    /// <summary>The upper edge of the box: where scripts that hang from a head-line (Indic) sit.</summary>
+    Hanging,
+}
+
+/// <summary>
+/// Where a block-level self-drawn region sits along the line it stands on.
+/// <para>
+/// A block region stands on a line of its own between the paragraphs around it, so the one position it has to state
+/// is where it goes along that line - left, centred, or right. Its own value wins over the paragraph's alignment,
+/// which says where *text* sits in its box rather than where a caller's region goes.
+/// </para>
+/// </summary>
+public enum BlockAlignment
+{
+    /// <summary>At the line's start edge.</summary>
+    Left,
+
+    /// <summary>Centred on the line.</summary>
+    Center,
+
+    /// <summary>At the line's end edge.</summary>
+    Right,
 }
 
 /// <summary>

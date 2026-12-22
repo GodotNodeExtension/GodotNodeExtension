@@ -118,6 +118,19 @@ public struct LayoutElement
     /// </summary>
     public int LineIndex { get; init; }
 
+    /// <summary>
+    /// Zero-based page this element was placed on, or 0 when the request is a continuous flow. Page layout is
+    /// requested when both <see cref="TypographySettings.MaxWidth"/> and <see cref="TypographySettings.MaxHeight"/>
+    /// are positive; the consumer selects the page and offsets the element's content-coordinate position by it.
+    /// </summary>
+    public int PageIndex { get; set; }
+
+    /// <summary>Zero-based column inside <see cref="PageIndex"/> for a document-model layout.</summary>
+    public int ColumnIndex { get; set; }
+
+    /// <summary>Zero-based flow region inside the column that produced this element.</summary>
+    public int RegionIndex { get; set; }
+
     /// <summary>Base text direction in effect for this element.</summary>
     public TextDirection Direction { get; init; }
 
@@ -241,15 +254,13 @@ public struct LayoutElement
     /// <summary>Raw content passed to the block extension.</summary>
     public string? ExtensionContent { get; init; }
 
-    // ── Action ──
-
-    /// <summary>Action identifier.</summary>
-    public string? ActionTag { get; init; }
-
-    /// <summary>Optional data passed with the action signal.</summary>
-    public Variant ActionPayload { get; init; }
-
     // ── Playback ──
+
+    /// <summary>
+    /// Where this element sits along its line when it is a block-level region; carried through from the source as it
+    /// was asked for (see <see cref="DrawElement.BlockAlignment"/>).
+    /// </summary>
+    public BlockAlignment BlockAlignment { get; init; }
 
     /// <summary>Global character index for typewriter progress.</summary>
     public int CharacterIndex { get; init; }
@@ -403,8 +414,7 @@ public struct LayoutElement
             ElementId = src.ElementId,
             ExtensionId = src.ExtensionId,
             ExtensionContent = src.ExtensionContent,
-            ActionTag = src.ActionTag,
-            ActionPayload = src.ActionPayload,
+            BlockAlignment = src.BlockAlignment,
             CharacterIndex = src.CharacterIndex + segment.CharOffset,
             CharacterCount = segment.CharLength,
             TextEffectId = src.TextEffectId,

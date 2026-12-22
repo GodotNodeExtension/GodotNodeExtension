@@ -21,6 +21,12 @@ public struct TextSegment
     /// <summary>Character class of this segment (all chars share the same class).</summary>
     public CharacterClass CharClass { get; init; }
 
+    /// <summary>
+    /// Whether <see cref="LanguageTag"/> was read from this segment's own characters rather than declared by the
+    /// element that produced it or inherited from its paragraph.
+    /// </summary>
+    public bool LanguageInferred { get; set; }
+
     /// <summary>Measured natural width via HarfBuzz shaping (pixels). 0 until measured.</summary>
     public float Width { get; set; }
 

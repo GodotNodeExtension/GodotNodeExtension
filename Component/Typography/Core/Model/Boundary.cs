@@ -37,8 +37,14 @@ public enum ScriptRole
     /// <summary>Character class carries no script-bearing information (break, marker, unknown).</summary>
     Neutral,
 
-    /// <summary>CJK ideograph, kana or hangul, as far as the current classifier can tell.</summary>
+    /// <summary>A Han ideograph.</summary>
     Han,
+
+    /// <summary>Japanese kana (hiragana or katakana).</summary>
+    Kana,
+
+    /// <summary>Hangul.</summary>
+    Hangul,
 
     /// <summary>A Latin letter or word character.</summary>
     LatinLetter,
@@ -140,6 +146,21 @@ public readonly struct Boundary
 
     /// <summary>Whether the adjustment stages may not add space here (separation prohibition).</summary>
     public bool ForbiddenToStretch { get; init; }
+
+    /// <summary>
+    /// Language in effect from this boundary on: the language of the cluster on its right, after the element-level
+    /// declaration, the characters' own script and the paragraph have had their say.
+    /// <para>
+    /// A boundary is where the context changes, so it is where "the text from here is Japanese" belongs: a reader of a
+    /// layout - or of a dump - sees exactly where the language turns over, the same way it sees where the spacing
+    /// changes. The value is a copy of what the compile phase resolved onto the segment; the segment keeps it because
+    /// shaping runs before any boundary exists.
+    /// </para>
+    /// </summary>
+    public string? Language { get; init; }
+
+    /// <summary>Whether <see cref="Language"/> was read from the characters rather than declared or inherited.</summary>
+    public bool LanguageInferred { get; init; }
 
     /// <summary>Machine-readable explanation of how this boundary was decided.</summary>
     public string Reason { get; init; }

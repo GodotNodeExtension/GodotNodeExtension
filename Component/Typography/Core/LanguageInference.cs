@@ -31,6 +31,12 @@ internal static class LanguageInference
 
             if (IsKorean(c))
                 return "ko";
+
+            if (IsBopomofo(c))
+                return "zh-Hant";
+
+            if (IndicLanguage(c) is { } indic)
+                return indic;
         }
 
         return null;
@@ -46,6 +52,45 @@ internal static class LanguageInference
     private static bool IsJapanese(char c) =>
         (c >= '\u3040' && c <= '\u30FF')     // hiragana + katakana (includes U+30FC, the prolonged sound mark)
         || (c >= '\uFF66' && c <= '\uFF9D'); // half-width katakana
+
+    /// <summary>
+    /// The language of an Indic script, or null when the character is not written in one.
+    /// <para>
+    /// The Indic conventions are written for a script (ilreq) and the engine has one profile per script, so a run of
+    /// one of these scripts in a document that declared nothing else is read as that profile's language - which is
+    /// the language the script is most used for, not a claim about the text. A document that declares another
+    /// language of the same script states its own tag and lands on the same profile by name.
+    /// </para>
+    /// </summary>
+    /// <param name="c">Character to test.</param>
+    /// <returns>The language tag of its script, or null.</returns>
+    private static string? IndicLanguage(char c) => c switch
+    {
+        // Devanagari (with its extended block and the Vedic extensions used with it).
+        >= 'ऀ' and <= 'ॿ' or >= '꣠' and <= 'ꣿ' or >= '᳐' and <= '᳿' => "hi",
+
+        >= 'ঀ' and <= '৿' => "bn", // Bengali
+        >= '਀' and <= '੿' => "pa", // Gurmukhi
+        >= '઀' and <= '૿' => "gu", // Gujarati
+        >= '஀' and <= '௿' => "ta", // Tamil
+        >= 'ఀ' and <= '౿' => "te", // Telugu
+        >= 'ಀ' and <= '೿' => "kn", // Kannada
+        >= 'ഀ' and <= 'ൿ' => "ml", // Malayalam
+        >= '඀' and <= '෿' => "si", // Sinhala
+
+        // Oriya (U+0B00–U+0B7F) has no profile yet, so it is not guessed at either.
+        _ => null,
+    };
+
+    /// <summary>
+    /// Whether a character is Bopomofo: a phonetic annotation of Mandarin written as its own symbols, which only
+    /// Traditional Chinese uses (clreq §5.5.3), so a run of it is Traditional Chinese whatever the document says.
+    /// </summary>
+    /// <param name="c">Character to test.</param>
+    /// <returns>True for the Bopomofo blocks, tone marks included.</returns>
+    private static bool IsBopomofo(char c) =>
+        (c >= '㄀' && c <= 'ㄯ')     // Bopomofo
+        || (c >= 'ㆠ' && c <= 'ㆿ'); // Bopomofo extended (dialectal letters and checked tone marks)
 
     /// <summary>
     /// Whether a character is Hangul: its presence is what separates Korean from Chinese and Japanese text.

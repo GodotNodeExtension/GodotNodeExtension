@@ -58,6 +58,18 @@ public class PreparedContent
     public HashSet<int> InsideRubyGroup { get; } = [];
 
     /// <summary>
+    /// Paragraphs that keep an annotation grid: a paragraph that carries annotations beside its base characters in
+    /// horizontal writing holds the half-character space between <em>all</em> its characters, not only the annotated
+    /// ones (clreq §5.5.3.2's note).
+    /// <para>
+    /// The compile phase decides this once, where it already knows which paragraphs carry annotations, and the line
+    /// breaker reads it for the one distance that is stated in characters rather than measured - the first-line indent,
+    /// which is as many grid cells as the paragraph asks for characters.
+    /// </para>
+    /// </summary>
+    public HashSet<int> GridParagraphs { get; } = [];
+
+    /// <summary>
     /// Create an empty PreparedContent.
     /// </summary>
     public PreparedContent()

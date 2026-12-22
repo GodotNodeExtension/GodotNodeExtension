@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GodotNodeExtension.Component.Typography.Core.Model;
+using GodotNodeExtension.Component.Typography.Core.Unicode;
 using GodotNodeExtension.Component.Typography.Languages;
 
 namespace GodotNodeExtension.Component.Typography.Core;
@@ -182,6 +183,11 @@ public static class BoundaryBuilder
             ForbiddenAtLineEnd = forbiddenAtLineEnd,
             ForbiddenToBreak = forbiddenToBreak,
             ForbiddenToStretch = false,
+            // The language the text from here on is laid out with. A boundary is where the context changes, so this
+            // is where a reader of a dump sees the language turn over - the same way the spacing it carries says
+            // where the gap changes.
+            Language = right.LanguageTag,
+            LanguageInferred = right.LanguageInferred,
             Reason = reason,
         };
     }
@@ -323,10 +329,17 @@ public static class BoundaryBuilder
     private static bool IsObject(in TextSegment segment) => segment.CharClass is
         CharacterClass.NonText or CharacterClass.Block or CharacterClass.BlockStart or CharacterClass.BlockEnd;
 
-    /// <summary>Whether a script role is part of the CJK group.</summary>
+    /// <summary>
+    /// Whether a script role is part of the CJK group.
+    /// <para>
+    /// The group is Han, kana and Hangul together: the roles are split so that a boundary can say which script each
+    /// side is written in, but every rule about CJK as a whole - the gap against Latin, the inter-character case -
+    /// still treats the three as one, because that is what they are for those rules.
+    /// </para>
+    /// </summary>
     /// <param name="role">The role to test.</param>
     /// <returns>True for the CJK group.</returns>
-    private static bool IsCjk(ScriptRole role) => role == ScriptRole.Han;
+    private static bool IsCjk(ScriptRole role) => role is ScriptRole.Han or ScriptRole.Kana or ScriptRole.Hangul;
 
     /// <summary>
     /// Whether a script role belongs to the Western group for the purpose of the CJK/Latin gap.
@@ -342,6 +355,25 @@ public static class BoundaryBuilder
     /// <returns>True for Latin letters and digits.</returns>
     private static bool IsWestern(ScriptRole role) =>
         role is ScriptRole.LatinLetter or ScriptRole.Digit;
+
+    /// <summary>
+    /// Which script an ideograph-class segment is written in: the classifier groups Han, kana and Hangul together,
+    /// and the boundary asks the script table so a layout can say "kana here" without re-reading the characters.
+    /// </summary>
+    /// <param name="segment">The segment to classify.</param>
+    /// <returns>The role of its first character.</returns>
+    private static ScriptRole RoleOfIdeograph(in TextSegment segment)
+    {
+        if (string.IsNullOrEmpty(segment.Text))
+            return ScriptRole.Han;
+
+        return ScriptData.Lookup(segment.Text[0]) switch
+        {
+            ScriptValue.Hiragana or ScriptValue.Katakana => ScriptRole.Kana,
+            ScriptValue.Hangul => ScriptRole.Hangul,
+            _ => ScriptRole.Han,
+        };
+    }
 
     /// <summary>Whether a segment is punctuation of any class.</summary>
     /// <param name="segment">The segment to test.</param>
@@ -366,7 +398,7 @@ public static class BoundaryBuilder
         switch (segment.CharClass)
         {
             case CharacterClass.Ideograph:
-                return ScriptRole.Han;
+                return RoleOfIdeograph(segment);
 
             case CharacterClass.Space or CharacterClass.Tab:
                 return ScriptRole.Space;

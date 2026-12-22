@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using GodotNodeExtension.Component.Typography.Core.Model;
+using GodotNodeExtension.Component.Typography.Languages.Profiles;
 
 namespace GodotNodeExtension.Component.Typography.Languages;
 
@@ -10,9 +11,8 @@ namespace GodotNodeExtension.Component.Typography.Languages;
 /// explicit overrides of a request.
 /// <para>
 /// Matching walks from the most specific tag to the least: <c>zh-Hant-HK</c> → <c>zh-Hant</c> →
-/// <c>zh</c> → the profile's own fallback chain → <see cref="Und"/>. An unregistered language never
-/// silently becomes Chinese; it lands on <see cref="Und"/>, which is the explicit "no language
-/// assumption" path.
+/// <c>zh</c> → <see cref="Und"/>. An unregistered language never silently becomes Chinese; it lands on
+/// <see cref="Und"/>, which is the explicit "no language assumption" path.
 /// </para>
 /// </summary>
 public sealed class LanguageProfileRegistry
@@ -51,6 +51,17 @@ public sealed class LanguageProfileRegistry
         registry.Register(BuiltInProfiles.Korean);
         registry.Register(BuiltInProfiles.Arabic);
         registry.Register(BuiltInProfiles.Hebrew);
+        registry.Register(BuiltInProfiles.Hindi);
+        registry.Register(BuiltInProfiles.Marathi);
+        registry.Register(BuiltInProfiles.Nepali);
+        registry.Register(BuiltInProfiles.Bengali);
+        registry.Register(BuiltInProfiles.Punjabi);
+        registry.Register(BuiltInProfiles.Gujarati);
+        registry.Register(BuiltInProfiles.Tamil);
+        registry.Register(BuiltInProfiles.Telugu);
+        registry.Register(BuiltInProfiles.Kannada);
+        registry.Register(BuiltInProfiles.Malayalam);
+        registry.Register(BuiltInProfiles.Sinhala);
 
         return registry;
     }
@@ -135,19 +146,6 @@ public sealed class LanguageProfileRegistry
                 return profile;
         }
 
-        // Then the fallback chain of the closest registered ancestor (if any).
-        for (string candidate = tag; candidate.Length > 0; candidate = Parent(candidate))
-        {
-            if (!_profiles.TryGetValue(candidate, out var profile))
-                continue;
-
-            foreach (string fallbackTag in profile.Fallback)
-            {
-                if (_profiles.TryGetValue(Normalize(fallbackTag), out var fallback))
-                    return fallback;
-            }
-        }
-
         return Und;
     }
 
@@ -181,10 +179,16 @@ public sealed class LanguageProfileRegistry
     {
         ArgumentNullException.ThrowIfNull(settings);
 
-        if (paragraph?.LanguageTag is null or "")
+        if (paragraph is null)
             return Resolve(settings);
 
-        return Resolve(settings, Resolve(paragraph.LanguageTag));
+        if (paragraph.LanguageTag is null or "" && paragraph.Requirements is null)
+            return Resolve(settings);
+
+        return Resolve(
+            settings,
+            Resolve(paragraph.LanguageTag ?? settings.LanguageTag),
+            paragraph.Requirements);
     }
 
     /// <summary>
@@ -210,14 +214,44 @@ public sealed class LanguageProfileRegistry
     }
 
     /// <summary>
+    /// Merge a request's settings with a paragraph's language and paragraph-local requirements.
+    /// </summary>
+    /// <param name="settings">Request-level settings.</param>
+    /// <param name="paragraphLanguageTag">Language of the paragraph, or null when it declares none.</param>
+    /// <param name="paragraphRequirements">Paragraph-local requirements, or null.</param>
+    /// <returns>The effective typography parameters for that paragraph.</returns>
+    internal ResolvedTypography Resolve(
+        TypographySettings settings,
+        string? paragraphLanguageTag,
+        TypographyRequirements? paragraphRequirements)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (paragraphLanguageTag is null or "" && paragraphRequirements is null)
+            return Resolve(settings);
+
+        return Resolve(
+            settings,
+            Resolve(paragraphLanguageTag ?? settings.LanguageTag),
+            paragraphRequirements);
+    }
+
+    /// <summary>
     /// Merge a request's settings with one profile.
     /// </summary>
     /// <param name="settings">Request-level settings.</param>
     /// <param name="profile">Profile whose defaults fill in what the request leaves open.</param>
+    /// <param name="paragraphRequirements">Paragraph-local requirements, or null.</param>
     /// <returns>The effective typography parameters.</returns>
-    private static ResolvedTypography Resolve(TypographySettings settings, LanguageProfile profile)
+    private static ResolvedTypography Resolve(
+        TypographySettings settings,
+        LanguageProfile profile,
+        TypographyRequirements? paragraphRequirements = null)
     {
         var parameters = profile.Parameters;
+        TypographyRequirements? requirements = paragraphRequirements is null
+            ? settings.Requirements
+            : paragraphRequirements.Merge(settings.Requirements);
 
         return new ResolvedTypography
         {
@@ -231,35 +265,54 @@ public sealed class LanguageProfileRegistry
             TabStops = settings.TabStops,
             DefaultTabStopEm = settings.DefaultTabStopEm,
             LineSpacing = settings.LineSpacing,
-            ParagraphSpacing = settings.ParagraphSpacing,
-            Alignment = settings.Alignment ?? parameters.Alignment,
-            FirstLineIndent = settings.FirstLineIndent ?? parameters.FirstLineIndent,
+            LineHeight = settings.LineHeight,
+            Baseline = requirements?.Baseline ?? settings.Baseline ?? parameters.Baseline,
+            ParagraphSpacing = requirements?.ParagraphSpacing ?? settings.ParagraphSpacing,
+            Alignment = requirements?.Alignment ?? settings.Alignment ?? parameters.Alignment,
+            FirstLineIndent = requirements?.FirstLineIndent ?? settings.FirstLineIndent ?? parameters.FirstLineIndent,
             BoundaryRuleFeature = parameters.BoundaryRuleFeature,
-            EnableLineProhibition = settings.EnableLineProhibition ?? parameters.EnableLineProhibition,
-            ProhibitionLevel = settings.ProhibitionLevel ?? parameters.ProhibitionLevel,
-            EnableCjkLatinSpacing = settings.EnableCjkLatinSpacing ?? parameters.EnableCjkLatinSpacing,
-            CjkLatinSpacingEm = settings.CjkLatinSpacingEm ?? parameters.CjkLatinSpacingEm,
-            EnablePunctuationCompression =
-                settings.EnablePunctuationCompression ?? parameters.EnablePunctuationCompression,
+            EnableLineProhibition = requirements?.EnableLineProhibition
+                                    ?? settings.EnableLineProhibition
+                                    ?? parameters.EnableLineProhibition,
+            ProhibitionLevel = requirements?.ProhibitionLevel
+                               ?? settings.ProhibitionLevel
+                               ?? parameters.ProhibitionLevel,
+            EnableCjkLatinSpacing = requirements?.EnableCjkLatinSpacing
+                                    ?? settings.EnableCjkLatinSpacing
+                                    ?? parameters.EnableCjkLatinSpacing,
+            CjkLatinSpacingEm = requirements?.CjkLatinSpacingEm
+                                ?? settings.CjkLatinSpacingEm
+                                ?? parameters.CjkLatinSpacingEm,
+            EnablePunctuationCompression = requirements?.EnablePunctuationCompression
+                                           ?? settings.EnablePunctuationCompression
+                                           ?? parameters.EnablePunctuationCompression,
             Direction = settings.Direction ?? parameters.Direction,
             OpenTypeLanguageTag = parameters.OpenTypeLanguageTag,
-            EnableLetterformSubstitution =
-                settings.EnableLetterformSubstitution ?? parameters.EnableLetterformSubstitution,
+            EnableLetterformSubstitution = requirements?.EnableLetterformSubstitution
+                                           ?? settings.EnableLetterformSubstitution
+                                           ?? parameters.EnableLetterformSubstitution,
             Letterforms = parameters.Letterforms,
             ProhibitionClassSet = KinsokuClassSets.Find(parameters.ProhibitionClassSetId)
                                   ?? KinsokuClassSets.Legacy,
-            CjkLatinSpacingMinEm = parameters.CjkLatinSpacingMinEm,
-            CjkLatinSpacingMaxEm = parameters.CjkLatinSpacingMaxEm,
-            LineEndPunctuation = parameters.LineEndPunctuation,
+            CjkLatinSpacingMinEm = requirements?.CjkLatinSpacingMinEm ?? parameters.CjkLatinSpacingMinEm,
+            CjkLatinSpacingMaxEm = requirements?.CjkLatinSpacingMaxEm ?? parameters.CjkLatinSpacingMaxEm,
+            LineEndPunctuation = requirements?.LineEndPunctuation ?? parameters.LineEndPunctuation,
             WritingMode = ResolveWritingMode(settings.WritingMode, parameters.WritingMode),
-            HangingPunctuation = parameters.HangingPunctuation,
+            HangingPunctuation = requirements?.HangingPunctuation ?? parameters.HangingPunctuation,
             Hyphenation = Core.Hyphenation.HyphenationPatternSets.Find(parameters.HyphenationPatternsId),
-            EnableHyphenation = settings.EnableHyphenation ?? true,
-            HalfWidthOpeningBracketAtLineHead = parameters.HalfWidthOpeningBracketAtLineHead,
-            RubyPlacement = parameters.RubyPlacement,
-            RubyOrientation = parameters.RubyOrientation,
-            EmphasisSide = parameters.EmphasisSide,
-            EmphasisMarkSizeEm = parameters.EmphasisMarkSizeEm,
+            EnableHyphenation = requirements?.EnableHyphenation ?? settings.EnableHyphenation ?? true,
+            HalfWidthOpeningBracketAtLineHead = requirements?.HalfWidthOpeningBracketAtLineHead
+                                                 ?? parameters.HalfWidthOpeningBracketAtLineHead,
+            RubyPlacement = requirements?.RubyPlacement ?? parameters.RubyPlacement,
+            RubyOrientation = requirements?.RubyOrientation ?? parameters.RubyOrientation,
+            AnnotationGridEm = parameters.AnnotationGridEm,
+            SpreadRubyBaseAtLineStart = requirements?.SpreadRubyBaseAtLineStart
+                                        ?? parameters.SpreadRubyBaseAtLineStart,
+            MinimumAnnotationGapEm = requirements?.MinimumAnnotationGapEm ?? parameters.MinimumAnnotationGapEm,
+            CentredPunctuation = requirements?.CentredPunctuation ?? parameters.CentredPunctuation,
+            EmphasisSide = requirements?.EmphasisSide ?? parameters.EmphasisSide,
+            EmphasisMarkSizeEm = requirements?.EmphasisMarkSizeEm ?? parameters.EmphasisMarkSizeEm,
+            Requirements = TypographyRequirementsResolver.Resolve(parameters, requirements, null),
         };
     }
 
@@ -309,286 +362,4 @@ public sealed class LanguageProfileRegistry
         int separator = tag.LastIndexOf('-');
         return separator <= 0 ? string.Empty : tag[..separator];
     }
-}
-
-/// <summary>
-/// The profiles the engine ships with.
-/// <para>
-/// The CJK profiles now carry the values their conventions prescribe (clreq's two-character indent, jlreq's and
-/// klreq's one-character indent, justifying alignment, the quarter-em CJK/Latin gap with its compressible range)
-/// and their own prohibition class sets and display forms. Nothing here is a default for another language: a
-/// document that declares no language keeps the engine's historical behaviour through
-/// <see cref="NoLanguageAssumption"/>, and that is deliberately the only profile that does.
-/// </para>
-/// </summary>
-internal static class BuiltInProfiles
-{
-    /// <summary>
-    /// The historical CJK-friendly parameter set, used by the profile that declares no language.
-    /// <para>
-    /// These are the values the engine had before language profiles existed, kept for the one case where the
-    /// caller has not said which language the text is: applying a convention to it would be inventing one.
-    /// </para>
-    /// </summary>
-    private static TypographyParameters LegacyCjkFriendly() => new()
-    {
-        BoundaryRuleFeature = Core.TypographyFeatureRegistry.KinsokuBoundaryRuleId,
-        EnableLineProhibition = true,
-        ProhibitionLevel = ProhibitionLevel.Basic,
-        EnableCjkLatinSpacing = true,
-        CjkLatinSpacingEm = 0.25f,
-        EnablePunctuationCompression = true,
-        FirstLineIndent = 0,
-        Alignment = TextAlignment.Left,
-        Direction = TextDirection.LeftToRight,
-    };
-
-    /// <summary>
-    /// Parameters shared by the CJK conventions: prohibition rules, punctuation compression, the quarter-em
-    /// CJK/Latin gap and its compressible and stretchable bounds (clreq §6.3.3, jlreq §3.2.6 state the range as
-    /// 1/8 to 1/2 em), justifying alignment and left-to-right direction.
-    /// </summary>
-    /// <param name="indent">First-line indent in ems (two characters for Chinese, one for Japanese and Korean).</param>
-    /// <param name="classSetId">Identifier of the language's prohibition class set.</param>
-    /// <param name="openTypeLanguageTag">OpenType language tag the language shapes with.</param>
-    /// <param name="letterforms">Display forms the language prefers.</param>
-    /// <param name="lineEndPunctuation">What the language does with punctuation that ends a line.</param>
-    /// <param name="rubyPlacement">What the language does with the room an annotation needs.</param>
-    /// <param name="emphasisSide">Side the language puts emphasis marks on.</param>
-    /// <param name="halfWidthOpeningBracketAtLineHead">
-    /// Whether an opening bracket at the head of a line may be trimmed to half width.
-    /// </param>
-    /// <param name="hangingPunctuation">Whether the language lets punctuation hang past the line edge.</param>
-    /// <param name="rubyOrientation">
-    /// Which way the language sets its annotations; horizontal unless the language writes them as a column.
-    /// </param>
-    /// <returns>The parameter set.</returns>
-    private static TypographyParameters Cjk(
-        int indent,
-        string classSetId,
-        string openTypeLanguageTag,
-        IReadOnlyList<LetterformSubstitution> letterforms,
-        LineEndPunctuationPolicy lineEndPunctuation,
-        RubyPlacement rubyPlacement = RubyPlacement.ReserveAbove,
-        EmphasisSide emphasisSide = EmphasisSide.Below,
-        bool halfWidthOpeningBracketAtLineHead = false,
-        HangingPunctuationPolicy hangingPunctuation = HangingPunctuationPolicy.None,
-        RubyOrientation rubyOrientation = RubyOrientation.Horizontal) => new()
-    {
-        BoundaryRuleFeature = Core.TypographyFeatureRegistry.KinsokuBoundaryRuleId,
-        EnableLineProhibition = true,
-        ProhibitionLevel = ProhibitionLevel.Basic,
-        EnableCjkLatinSpacing = true,
-        CjkLatinSpacingEm = 0.25f,
-        CjkLatinSpacingMinEm = 0.125f,
-        CjkLatinSpacingMaxEm = 0.5f,
-        EnablePunctuationCompression = true,
-        FirstLineIndent = indent,
-        Alignment = TextAlignment.Justify,
-        Direction = TextDirection.LeftToRight,
-        OpenTypeLanguageTag = openTypeLanguageTag,
-        Letterforms = letterforms,
-        ProhibitionClassSetId = classSetId,
-        LineEndPunctuation = lineEndPunctuation,
-        HalfWidthOpeningBracketAtLineHead = halfWidthOpeningBracketAtLineHead,
-        HangingPunctuation = hangingPunctuation,
-        RubyPlacement = rubyPlacement,
-        RubyOrientation = rubyOrientation,
-        EmphasisSide = emphasisSide,
-        WritingMode = WritingMode.HorizontalTb,
-    };
-
-    /// <summary>
-    /// The "no language assumption" profile. It carries the legacy CJK-friendly values because that is
-    /// what the engine did for every document; it is a statement about history, not a claim that
-    /// undeclared text is Chinese. It also names no OpenType language, so undeclared text shapes exactly as
-    /// it always did.
-    /// </summary>
-    internal static readonly LanguageProfile NoLanguageAssumption = new(
-        "und",
-        [],
-        LegacyCjkFriendly(),
-        "no language declared; keeps the pre-profile behaviour");
-
-    /// <summary>
-    /// English: Western line breaking per UAX #14, and none of the CJK-only behaviours — no prohibition
-    /// rules, no CJK/Latin gap, no punctuation squeezing, and a left-aligned paragraph with no indent.
-    /// </summary>
-    internal static readonly LanguageProfile English = new(
-        "en",
-        [],
-        new TypographyParameters
-        {
-            BoundaryRuleFeature = Core.TypographyFeatureRegistry.UnicodeBoundaryRuleId,
-            EnableLineProhibition = false,
-            EnableCjkLatinSpacing = false,
-            EnablePunctuationCompression = false,
-            FirstLineIndent = 0,
-            Alignment = TextAlignment.Left,
-            Direction = TextDirection.LeftToRight,
-            OpenTypeLanguageTag = "ENG",
-            HyphenationPatternsId = Core.Hyphenation.HyphenationPatternSets.EnUsId,
-        },
-        "Western line breaking (UAX #14) and American English hyphenation");
-
-    /// <summary>
-    /// British English: the same shape as <c>en</c> with its own hyphenation patterns (the spelling differs from
-    /// American English, and so do the places a word may break).
-    /// </summary>
-    internal static readonly LanguageProfile EnglishBritish = new(
-        "en-GB",
-        ["en"],
-        new TypographyParameters
-        {
-            BoundaryRuleFeature = Core.TypographyFeatureRegistry.UnicodeBoundaryRuleId,
-            EnableLineProhibition = false,
-            EnableCjkLatinSpacing = false,
-            EnablePunctuationCompression = false,
-            FirstLineIndent = 0,
-            Alignment = TextAlignment.Left,
-            Direction = TextDirection.LeftToRight,
-            OpenTypeLanguageTag = "ENG",
-            HyphenationPatternsId = Core.Hyphenation.HyphenationPatternSets.EnGbId,
-        },
-        "British English: Western line breaking with British hyphenation patterns");
-
-    /// <summary>
-    /// German: Western line breaking with German hyphenation. The 1996 orthography's patterns are the ones the
-    /// hyph-utf8 package carries as <c>de-1996</c>.
-    /// </summary>
-    internal static readonly LanguageProfile German = new(
-        "de",
-        ["de-DE"],
-        new TypographyParameters
-        {
-            BoundaryRuleFeature = Core.TypographyFeatureRegistry.UnicodeBoundaryRuleId,
-            EnableLineProhibition = false,
-            EnableCjkLatinSpacing = false,
-            EnablePunctuationCompression = false,
-            FirstLineIndent = 0,
-            Alignment = TextAlignment.Left,
-            Direction = TextDirection.LeftToRight,
-            OpenTypeLanguageTag = "DEU",
-            HyphenationPatternsId = Core.Hyphenation.HyphenationPatternSets.GermanId,
-        },
-        "German: Western line breaking with German hyphenation patterns");
-
-    /// <summary>French: Western line breaking with French hyphenation.</summary>
-    internal static readonly LanguageProfile French = new(
-        "fr",
-        ["fr-FR"],
-        new TypographyParameters
-        {
-            BoundaryRuleFeature = Core.TypographyFeatureRegistry.UnicodeBoundaryRuleId,
-            EnableLineProhibition = false,
-            EnableCjkLatinSpacing = false,
-            EnablePunctuationCompression = false,
-            FirstLineIndent = 0,
-            Alignment = TextAlignment.Left,
-            Direction = TextDirection.LeftToRight,
-            OpenTypeLanguageTag = "FRA",
-            HyphenationPatternsId = Core.Hyphenation.HyphenationPatternSets.FrenchId,
-        },
-        "French: Western line breaking with French hyphenation patterns");
-
-    /// <summary>
-    /// Simplified Chinese (clreq): two-character first-line indent, justifying alignment, the Chinese
-    /// prohibition classes (whose basic level does not prohibit the ellipsis at line start — that is the strict
-    /// level) and the Chinese line-end punctuation width.
-    /// </summary>
-    internal static readonly LanguageProfile ChineseSimplified = new(
-        "zh-Hans",
-        ["zh"],
-        Cjk(2, KinsokuClassSets.ChineseId, "ZHS", [], LineEndPunctuationPolicy.HalfWidthOnOverflow,
-            RubyPlacement.ReserveAbove, EmphasisSide.Below, true, HangingPunctuationPolicy.Allowed),
-        "clreq: two-character indent, Chinese classes, Chinese punctuation width, hanging punctuation");
-
-    /// <summary>
-    /// Traditional Chinese: the simplified values with the traditional display forms (corner brackets and the
-    /// centered ellipsis), and Bopomofo where the convention puts it - beside the base character, in a column of
-    /// its own (clreq §5.5.3.1/§5.5.3.2). The annotation takes its room from the base advance rather than from
-    /// the line's height, so the line is the same height with or without annotations, which is what §5.5.3.2's
-    /// notes ask for.
-    /// </summary>
-    internal static readonly LanguageProfile ChineseTraditional = new(
-        "zh-Hant",
-        ["zh"],
-        Cjk(2, KinsokuClassSets.ChineseId, "ZHT", LetterformSets.TraditionalChinese,
-            LineEndPunctuationPolicy.HalfWidthOnOverflow,
-            RubyPlacement.ReserveBeside, EmphasisSide.Below, true, HangingPunctuationPolicy.VerticalOnly,
-            rubyOrientation: RubyOrientation.Vertical),
-        "clreq: two-character indent, traditional display forms, Bopomofo beside the base text");
-
-    /// <summary>
-    /// The languages written right to left: their direction belongs to the language (a paragraph that says it is
-    /// Arabic is telling the layout which way its text runs), and none of the CJK tailoring applies. What they do
-    /// not yet have is bidi resolution for the Latin and digit runs they usually contain; that is the algorithm the
-    /// levels and the visual-order assembly are for.
-    /// </summary>
-    /// <param name="openTypeLanguageTag">OpenType language tag the language shapes with.</param>
-    /// <returns>The parameter set.</returns>
-    private static TypographyParameters RightToLeft(
-        string openTypeLanguageTag) => new()
-    {
-        BoundaryRuleFeature = Core.TypographyFeatureRegistry.UnicodeBoundaryRuleId,
-        EnableLineProhibition = false,
-        EnableCjkLatinSpacing = false,
-        EnablePunctuationCompression = false,
-        FirstLineIndent = 0,
-        Alignment = TextAlignment.Left,
-        Direction = TextDirection.RightToLeft,
-        OpenTypeLanguageTag = openTypeLanguageTag,
-        WritingMode = WritingMode.HorizontalTb,
-    };
-
-    /// <summary>Arabic: right-to-left, with the Unicode line breaking algorithm and no CJK tailoring.</summary>
-    internal static readonly LanguageProfile Arabic = new(
-        "ar",
-        ["ar-EG"],
-        RightToLeft("ARA"),
-        "right-to-left, Unicode line breaking, no CJK tailoring (bidi resolution not implemented yet)");
-
-    /// <summary>Hebrew: the same shape as Arabic, with its own OpenType language tag.</summary>
-    internal static readonly LanguageProfile Hebrew = new(
-        "he",
-        ["he-IL"],
-        RightToLeft("IWR"),
-        "right-to-left, Unicode line breaking, no CJK tailoring (bidi resolution not implemented yet)");
-
-    /// <summary>Generic Chinese, the fallback for any <c>zh-*</c> tag; currently the simplified parameter set.</summary>
-    internal static readonly LanguageProfile GenericChinese = new(
-        "zh",
-        ["zh-Hans"],
-        Cjk(2, KinsokuClassSets.ChineseId, "ZHS", [], LineEndPunctuationPolicy.HalfWidthOnOverflow),
-        "generic Chinese; currently defers to the simplified parameter set");
-
-    /// <summary>
-    /// Japanese (jlreq): one-character indent, the Japanese prohibition classes (which stop lines at small kana
-    /// and prolonged sound marks, and which Chinese does not) and the half em after a line-ending stop kept
-    /// uncompressible (jlreq §3.1.9) instead of being trimmed the way Chinese trims it.
-    /// </summary>
-    internal static readonly LanguageProfile Japanese = new(
-        "ja",
-        ["ja-JP"],
-        Cjk(1, KinsokuClassSets.JapaneseId, "JAN", LetterformSets.Japanese,
-            LineEndPunctuationPolicy.PreserveHalfEm,
-            RubyPlacement.OverflowBetweenLines, EmphasisSide.Above, true,
-            HangingPunctuationPolicy.NotInMixedText),
-        "jlreq: one-character indent, Japanese prohibition classes, half em after a stop preserved");
-
-    /// <summary>
-    /// Korean (klreq): one-character indent, the Korean prohibition classes, and the narrow sentence marks of
-    /// horizontal writing as display forms (klreq §6.1.2).
-    /// <para>
-    /// The CJK/Latin gap is left at the quarter em the other CJK profiles use: klreq §7.3.2 states that mixing
-    /// Hangul with Latin has its own spacing, but this engine has no value from the specification to encode
-    /// yet, and a placeholder that says so is better than a citation that does not exist.
-    /// </para>
-    /// </summary>
-    internal static readonly LanguageProfile Korean = new(
-        "ko",
-        ["ko-KR"],
-        Cjk(1, KinsokuClassSets.KoreanId, "KOR", LetterformSets.Korean,
-            LineEndPunctuationPolicy.None),
-        "klreq: one-character indent, Korean prohibition classes, narrow sentence marks");
 }

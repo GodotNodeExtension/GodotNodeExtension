@@ -22,14 +22,34 @@ public struct DrawElement
         Line,
         /// <summary>Image/texture.</summary>
         Image,
-        /// <summary>Block extension custom draw region.</summary>
-        ExtensionRegion,
-        /// <summary>Non-visual trigger point (game actions).</summary>
-        Action,
+
+        /// <summary>
+        /// A region a consumer draws itself, in the inline flow: it is an inline object like an image, so it takes
+        /// its own width, sits in the line with its neighbours and can be moved by the line's adjustments.
+        /// </summary>
+        ExtensionInline,
+
+        /// <summary>
+        /// A region a consumer draws itself, between paragraphs: an atomic block that stands on a line of its own
+        /// between the paragraphs around it, and never shares a line with text.
+        /// </summary>
+        ExtensionBlock,
     }
 
     /// <summary>The element type.</summary>
     public ElementType Type { get; set; }
+
+    /// <summary>
+    /// Language of this element's own text, or null to let the engine work it out.
+    /// <para>
+    /// This is the innermost of the three scopes a language can come from: the element, the paragraph it sits in
+    /// (see <see cref="ParagraphSettings.LanguageTag"/>), and the request. A caller that already knows what a run is
+    /// - because it is marking up a quotation, say - states it here; one that does not leaves it null, and the
+    /// engine reads it from the characters (a run of kana is Japanese, of Hangul Korean, of Bopomofo Traditional
+    /// Chinese). A Han run says nothing by itself and keeps the paragraph's language.
+    /// </para>
+    /// </summary>
+    public string? LanguageTag { get; set; }
 
     /// <summary>Position relative to content origin.</summary>
     public Vector2 Position { get; set; }
@@ -83,6 +103,12 @@ public struct DrawElement
     /// <summary>Color for rendering.</summary>
     public Color Color { get; set; }
 
+    /// <summary>
+    /// Dynamic page field this text resolves at page-generation time, or null for literal text. Used by header and
+    /// footer bands for values such as the current page label or section title.
+    /// </summary>
+    public PageFieldKind? PageField { get; set; }
+
     // ── Text specific ──
 
     /// <summary>Text content to render.</summary>
@@ -122,14 +148,6 @@ public struct DrawElement
 
     /// <summary>Raw content passed to the block extension (e.g. code inside fenced block).</summary>
     public string? ExtensionContent { get; set; }
-
-    // ── Action specific ──
-
-    /// <summary>Action identifier (e.g. "shake", "sfx").</summary>
-    public string? ActionTag { get; set; }
-
-    /// <summary>Optional data passed with the action signal.</summary>
-    public Variant ActionPayload { get; set; }
 
     // ── Playback metadata ──
 
@@ -247,8 +265,33 @@ public struct DrawElement
     /// Vertical alignment for inline non-text elements (images).
     /// Controls how the element's height is distributed between ascent and descent
     /// during typography layout. Default is <see cref="InlineVerticalAlignment.Top"/>.
+    /// <para>
+    /// This is the block-axis position of an inline object - an image, a rule, or an
+    /// <see cref="ElementType.ExtensionInline"/> region: the top of the line, its middle, its bottom, or sitting on the
+    /// text baseline. In vertical writing the same choice happens across the column, because the axes turn the block
+    /// axis into it.
+    /// </para>
     /// </summary>
     public InlineVerticalAlignment VerticalAlignment { get; set; }
+
+    /// <summary>
+    /// Where a block-level region sits along its own line. Only <see cref="ElementType.ExtensionBlock"/> uses it: such
+    /// an element stands on a line of its own between the paragraphs around it, and this says whether it goes at the
+    /// line's start edge, in its middle or at its end edge - and it wins over the paragraph's alignment, which says
+    /// where text sits rather than where a caller's region goes.
+    /// </summary>
+    public BlockAlignment BlockAlignment { get; set; }
+
+    /// <summary>
+    /// Which of this element's own baselines sits on the line's baseline, or null to take its paragraph's
+    /// (see <see cref="BaselineKind"/>).
+    /// <para>
+    /// This is how a caller lines things up the way the script wants: Han text and a Latin run state different
+    /// baselines and each keeps its own seat, and an object states the edge it should stand on - an image on the square
+    /// bottom of the Han characters around it, or on the letters' seat.
+    /// </para>
+    /// </summary>
+    public BaselineKind? Baseline { get; set; }
 
     // ── Background decoration ──
 
@@ -317,8 +360,6 @@ public struct DrawElement
             ElementId = le.ElementId,
             ExtensionId = le.ExtensionId,
             ExtensionContent = le.ExtensionContent,
-            ActionTag = le.ActionTag,
-            ActionPayload = le.ActionPayload,
             CharacterIndex = le.CharacterIndex,
             CharacterCount = le.CharacterCount,
             TextEffectId = le.TextEffectId,

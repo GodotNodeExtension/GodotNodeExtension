@@ -94,6 +94,12 @@ public class ContentPreparer : IDisposable
         var result = new PreparedContent(segments, [], elements.Length) { Axes = AxesFor(TypographyFor(null)) };
         result.BuildParagraphs();
         MeasureRubies(result, segments, 0, segments.Count);
+
+        // The gaps between neighbouring annotations first, then the grid: both widen the base, and the grid reads the
+        // room the annotations took so that the characters that carry a reading are not given a second space
+        // (clreq §5.5.3.2's note).
+        ApplyAnnotationGaps(result, segments, 0, segments.Count);
+        ApplyAnnotationGrid(result, segments, 0, segments.Count);
         return result;
     }
 
@@ -138,6 +144,8 @@ public class ContentPreparer : IDisposable
         // Rebuild paragraphs (could be optimized to only update the tail)
         content.BuildParagraphs();
         MeasureRubies(content, content.Segments, segmentsBefore, content.Segments.Count);
+        ApplyAnnotationGaps(content, content.Segments, segmentsBefore, content.Segments.Count);
+        ApplyAnnotationGrid(content, content.Segments, segmentsBefore, content.Segments.Count);
     }
 
     /// <summary>
@@ -568,7 +576,8 @@ public class ContentPreparer : IDisposable
                 continue;
 
             string? display = LetterformResolver.Substitute(
-                segment.DisplayText ?? segment.Text, segment.CharClass, typography.Letterforms);
+                segment.DisplayText ?? segment.Text, segment.CharClass, typography.Letterforms,
+                typography.WritingMode);
 
             if (display is null)
                 continue;
@@ -576,6 +585,27 @@ public class ContentPreparer : IDisposable
             segment.DisplayText = display;
             segments[i] = segment;
         }
+    }
+
+    /// <summary>
+    /// Whether an annotation is written in Latin letters. Pinyin tone marks are Latin Extended letters, so they
+    /// count; kana and Bopomofo do not.
+    /// </summary>
+    /// <param name="text">Annotation text.</param>
+    /// <returns>True when its first significant character is a Latin letter.</returns>
+    private static bool IsRomanized(string text)
+    {
+        foreach (char c in text)
+        {
+            if (char.IsWhiteSpace(c))
+                continue;
+
+            return c is (>= '\u0041' and <= '\u005A')
+                or (>= '\u0061' and <= '\u007A')
+                or (>= '\u00C0' and <= '\u024F');
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -630,10 +660,17 @@ public class ContentPreparer : IDisposable
             if (!FontCatalog.Shared.TryGetTypeface(fontId, out SKTypeface? typeface) || typeface is null)
                 continue;
 
-            float baseSize = first.Source.FontSize > 0 ? first.Source.FontSize : 16f;
+            float baseSize = first.Source.FontSize > 0 ? first.Source.FontSize : DefaultRubyBaseSize;
+
             float rubySize = baseSize * (spec.SizeRatio > 0f ? spec.SizeRatio : 0.5f);
             ResolvedTypography annotationTypography = TypographyFor(first.LanguageTag);
             RubyPlacement placement = annotationTypography.RubyPlacement;
+
+            // A Romanized annotation is a horizontal text run even when it is the forced-vertical exception: the
+            // layout measures and spaces the whole annotation along a line, and only the finished run is turned.
+            // Shaping it vertically would give the glyphs vertical origins and advances, and rotating those again
+            // is what made the pinyin overlap and drift out of its band.
+            bool romanized = IsRomanized(spec.Text);
             var options = new ShapingOptions
             {
                 Language = annotationTypography.OpenTypeLanguageTag,
@@ -644,15 +681,16 @@ public class ContentPreparer : IDisposable
                 // every annotation down its column. Shaping a column along the line leaves each glyph with a
                 // horizontal origin and no vertical one, and the renderer then draws every symbol above its own pen
                 // - which is what put the whole column up and to the right of where the layout placed it.
-                IsVertical = annotationTypography.RubyOrientation == RubyOrientation.Vertical
-                             || annotationTypography.WritingMode != WritingMode.HorizontalTb,
+                IsVertical = !romanized
+                             && (annotationTypography.RubyOrientation == RubyOrientation.Vertical
+                                 || annotationTypography.WritingMode != WritingMode.HorizontalTb),
             };
 
             MeasuredRuby annotation = ShapeAnnotation(spec, rubySize, baseSize, clusters, fontId, typeface, options);
 
-            float expansion = annotation.Distribution == RubyDistribution.Jukugo
+            (float expansion, IReadOnlyList<float> spacing) = annotation.Distribution == RubyDistribution.Jukugo
                 ? WidenBaseForAnnotations(annotation, segments, baseSize)
-                : 0f;
+                : (0f, []);
 
             // An annotation that sits beside its base character takes its room from that character's own advance
             // (clreq §5.5.3.2, note 2), so the base text carries the annotation through the rest of the pipeline:
@@ -662,6 +700,14 @@ public class ContentPreparer : IDisposable
             // column, clreq §5.5.3.1), so the room cannot come from the base's advance there: the breaker reserves it
             // on the block axis instead, the way it reserves the band above the line in horizontal writing.
             bool verticalLayout = annotationTypography.WritingMode != WritingMode.HorizontalTb;
+
+            // A Romanized annotation is measured as a horizontal run. In a column it must be given enough room
+            // along the reading direction, or consecutive readings overlap; that is the forced-vertical exception.
+            // Along a line the convention keeps the annotation compact and centred on its base, allowing it to
+            // reach over its neighbours (clreq §5.5.4.1); a reading that needs room belongs in Jukugo, which has its
+            // own distribution above. Do not turn every long pinyin into extra base spacing.
+            if (romanized && verticalLayout && annotation.Distribution != RubyDistribution.Jukugo)
+                WidenBaseForRomanization(annotation, segments);
 
             float sideReserve = placement == RubyPlacement.ReserveBeside && !verticalLayout
                 ? WidenBaseBesideAnnotations(annotation, segments, baseSize)
@@ -680,6 +726,7 @@ public class ContentPreparer : IDisposable
                 InkExtent = annotation.InkExtent,
                 Expansion = expansion,
                 SideReserve = sideReserve,
+                SpacingAfterCharacter = spacing,
             };
 
             content.Rubies[sourceIndex] = annotation;
@@ -692,51 +739,298 @@ public class ContentPreparer : IDisposable
     }
 
     /// <summary>
-    /// Widen the inter-character spacing of a jukugo run so neighbouring annotations do not collide, which is what
-    /// jlreq §3.3.7 asks for (熟語ルビ): each annotation is centred on its own character, and a character whose
-    /// annotation is wider than itself borrows room from its neighbours.
+    /// Give a jukugo run the inter-character spacing its annotations ask for, which is jlreq §F.3's last step: an
+    /// annotation wider than the character it belongs to first borrows room from the characters around it - the other
+    /// characters of the same compound word, then the kana and punctuation beside it - and only what none of them can
+    /// take widens the base text.
     /// <para>
-    /// The room is added to the base segments' widths, so it is part of the layout the breaker sees. The cap per
-    /// gap is an engine choice: the convention states the principle, not a number, so the limit is recorded here
-    /// instead of being implied.
+    /// What is handed out is §F.3's total: what the annotations ask for beyond their own characters, less what the
+    /// neighbours took. It goes only to the characters whose own reading is longer than two ruby characters (a
+    /// reading of one or two fits inside its character at the half size annotations are measured with, which is what
+    /// §3.3.7 turns into a rule), in proportion to the length of each of those readings, and each of them is given
+    /// half of its share before itself and half after - §F.4's worked example asks for one ruby character of room for
+    /// three ruby characters on one base character and states it as a quarter em of the base size on either side.
+    /// </para>
+    /// <para>
+    /// The room is added to the base segments' widths, so it is part of the layout the breaker sees. The cap per gap
+    /// is an engine choice: the convention states the principle, not a number, so the limit is recorded here instead
+    /// of being implied - and a reading long enough to reach it can still meet its neighbour, which is the one case
+    /// where the method does not fit the annotation.
     /// </para>
     /// </summary>
     /// <param name="annotation">The measured jukugo annotation.</param>
     /// <param name="segments">Prepared segments, widened in place.</param>
     /// <param name="baseSize">Base font size in pixels.</param>
-    /// <returns>The total room added, in pixels.</returns>
-    private static float WidenBaseForAnnotations(
+    /// <returns>The total room added, in pixels, and the room added after each character of the run.</returns>
+    private static (float Total, IReadOnlyList<float> Spacing) WidenBaseForAnnotations(
         MeasuredRuby annotation,
         List<TextSegment> segments,
         float baseSize)
     {
+        // One em of the ruby size is the limit §F.1 gives a reading for reaching over a neighbouring character, and
+        // §F.3 keeps it; the cap per gap is this engine's own value (see the summary).
+        const float maxOverhangEm = 1f;
         const float maxPerGapEm = 0.5f;
-        float cap = baseSize * maxPerGapEm;
-        float total = 0f;
+
+        // Two ruby characters at half size occupy exactly one base character, so a reading of one or two is what its
+        // character holds by itself; §F.3 expands the spacing for the longer readings only.
+        const int longestReadingThatFits = 2;
+
         IReadOnlyList<RubyPiece> pieces = annotation.Pieces;
+        int count = pieces.Count;
 
-        for (int p = 0; p + 1 < pieces.Count; p++)
+        if (count == 0)
+            return (0f, []);
+
+        float overhangCap = annotation.FontSize * maxOverhangEm;
+        var own = new float[count];
+        var demand = new float[count];
+        float asked = 0f;
+
+        for (int p = 0; p < count; p++)
         {
-            RubyPiece left = pieces[p];
-            RubyPiece right = pieces[p + 1];
+            own[p] = CoveredWidthOf(segments, pieces[p]);
 
-            if (left.ClusterStart + left.ClusterCount != right.ClusterStart)
-                continue;
-
-            float required = (left.Width + right.Width) * 0.5f;
-            float available = (segments[left.ClusterStart].Width + segments[right.ClusterStart].Width) * 0.5f;
-            float extra = MathF.Min(MathF.Max(0f, required - available), cap);
-
-            if (extra <= 0f)
-                continue;
-
-            TextSegment widened = segments[left.ClusterStart];
-            widened.Width += extra;
-            segments[left.ClusterStart] = widened;
-            total += extra;
+            if (pieces[p].Text.Length > longestReadingThatFits)
+            {
+                demand[p] = MathF.Max(0f, pieces[p].Width - own[p]);
+                asked += demand[p];
+            }
         }
 
-        return total;
+        if (asked <= 0f)
+            return (0f, []);
+
+        // What each gap can take before any of it is handed out: inside the run it is the free half of the
+        // neighbouring character's own box (the annotation sitting there leaves that half empty), and at either end
+        // of the run it is the neighbouring character itself, when the convention lets a reading reach over it.
+        var room = new float[count + 1];
+
+        for (int p = 1; p < count; p++)
+            room[p] = MathF.Min(MathF.Max(0f, (own[p] - pieces[p].Width) * 0.5f), overhangCap);
+
+        room[0] = OverhangRoom(segments, pieces[0].ClusterStart - 1, overhangCap);
+        room[count] = OverhangRoom(segments, pieces[^1].ClusterStart + pieces[^1].ClusterCount, overhangCap);
+
+        // §F.2's order for what is left: the following character is the first choice, the preceding one comes second.
+        float total = 0f;
+        float weight = 0f;
+
+        for (int p = 0; p < count; p++)
+        {
+            if (demand[p] <= 0f)
+                continue;
+
+            float after = MathF.Min(demand[p], room[p + 1]);
+            room[p + 1] -= after;
+            float before = MathF.Min(demand[p] - after, room[p]);
+            room[p] -= before;
+
+            total += demand[p] - after - before;
+            weight += pieces[p].Text.Length;
+        }
+
+        if (total <= 0f)
+            return (0f, []);
+
+        float gapCap = baseSize * maxPerGapEm;
+        var used = new float[segments.Count];
+        float added = 0f;
+
+        for (int p = 0; p < count; p++)
+        {
+            if (demand[p] <= 0f)
+                continue;
+
+            float share = total * pieces[p].Text.Length / weight;
+            int first = pieces[p].ClusterStart;
+            int last = first + pieces[p].ClusterCount - 1;
+
+            // The gap before a character is carried by the advance of the character in front of it and the gap after
+            // it by its own advance, which is what an inter-character space is made of.
+            added += AddInterCharacterSpace(segments, used, first - 1, share * 0.5f, gapCap);
+            added += AddInterCharacterSpace(segments, used, last, share * 0.5f, gapCap);
+        }
+
+        // What each character of the run now carries in the gap after it, indexed from the run's first cluster:
+        // the layout reads this back to keep a reading centred on its own character rather than on the box the room
+        // beside it widened.
+        var spacing = new float[annotation.GroupClusterCount];
+
+        for (int i = 0; i < spacing.Length; i++)
+        {
+            int cluster = annotation.GroupClusterStart + i;
+
+            if (cluster >= 0 && cluster < used.Length)
+                spacing[i] = used[cluster];
+        }
+
+        return (added, spacing);
+    }
+
+    /// <summary>Width the base clusters of one annotation piece cover, in pixels.</summary>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="piece">Annotation piece to measure against.</param>
+    /// <returns>The sum of the widths of the clusters it annotates.</returns>
+    private static float CoveredWidthOf(List<TextSegment> segments, in RubyPiece piece)
+    {
+        float covered = 0f;
+
+        for (int c = piece.ClusterStart; c < piece.ClusterStart + piece.ClusterCount; c++)
+        {
+            if (c >= 0 && c < segments.Count)
+                covered += segments[c].Width;
+        }
+
+        return covered;
+    }
+
+    /// <summary>
+    /// Room the character at a cluster can take of a neighbouring reading: the limit when the convention lets a
+    /// reading reach over that character (jlreq §3.3.8), and none when it does not.
+    /// <para>
+    /// The convention's finer rules - the half em space after a closing bracket, what a line's own adjustment leaves
+    /// of it - are not modelled: the room is measured against the one em of the ruby size §F.1 gives every
+    /// reach-over, which is the limit §F.3 subtracts with.
+    /// </para>
+    /// </summary>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="cluster">Cluster of the neighbouring character.</param>
+    /// <param name="cap">Limit for one reach-over, in pixels.</param>
+    /// <returns>The room that character can take, in pixels.</returns>
+    private static float OverhangRoom(List<TextSegment> segments, int cluster, float cap)
+    {
+        if (cluster < 0 || cluster >= segments.Count)
+            return 0f;
+
+        return AllowsAnnotationOverhang(segments[cluster]) ? cap : 0f;
+    }
+
+    /// <summary>
+    /// Whether a reading may reach over this character (jlreq §3.3.8): not over the ideographic characters, but over
+    /// hiragana and katakana - the prolonged sound mark among them - and over the punctuation marks.
+    /// </summary>
+    /// <param name="segment">Character next to the annotated run.</param>
+    /// <returns>True when a reading may reach over it.</returns>
+    private static bool AllowsAnnotationOverhang(in TextSegment segment)
+    {
+        switch (segment.CharClass)
+        {
+            case CharacterClass.PunctuationOpen:
+            case CharacterClass.PunctuationClose:
+            case CharacterClass.PunctuationPauseStop:
+            case CharacterClass.PunctuationDash:
+            case CharacterClass.PunctuationEllipsis:
+            case CharacterClass.PunctuationInterpunct:
+                return true;
+
+            case CharacterClass.Ideograph:
+                // The classifier groups Han, kana and Hangul together, so the script table is what tells the kana -
+                // which a reading may reach over - from the ideographic characters, which it may not.
+                return !string.IsNullOrEmpty(segment.Text)
+                       && (ScriptData.Lookup(segment.Text[0]) is ScriptValue.Hiragana or ScriptValue.Katakana
+                           || IsKanaSoundMark(segment.Text[0]));
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether a character is the prolonged sound mark or the kana double hyphen: both are written in the kana block
+    /// but carry the Common script, so the script table alone does not count them as kana - and jlreq §3.3.8 names
+    /// the prolonged sound mark among the characters a reading may reach over.
+    /// </summary>
+    /// <param name="c">Character to test.</param>
+    /// <returns>True for either mark.</returns>
+    private static bool IsKanaSoundMark(char c) => c is '\u30FC' or '\u30A0';
+
+    /// <summary>
+    /// Add room to the gap that follows one cluster - that cluster's own advance, which is what an inter-character
+    /// space is made of - up to the engine's cap for one gap, and report what was added.
+    /// <para>
+    /// The room is dropped when the cluster carries no text of its own: a paragraph break, an image or a block's own
+    /// boundary has an advance the text does not space, so the gap beside it has nowhere to go.
+    /// </para>
+    /// </summary>
+    /// <param name="segments">The prepared segments, widened in place.</param>
+    /// <param name="used">Room already given to each gap, indexed by the cluster that carries it.</param>
+    /// <param name="cluster">Cluster whose advance carries the gap.</param>
+    /// <param name="amount">Room asked for, in pixels.</param>
+    /// <param name="cap">Limit for one gap, in pixels.</param>
+    /// <returns>The room actually added, in pixels.</returns>
+    private static float AddInterCharacterSpace(
+        List<TextSegment> segments,
+        float[] used,
+        int cluster,
+        float amount,
+        float cap)
+    {
+        if (amount <= 0f || cluster < 0 || cluster >= segments.Count)
+            return 0f;
+
+        TextSegment target = segments[cluster];
+
+        if (!CarriesInterCharacterSpace(target))
+            return 0f;
+
+        float room = cap - used[cluster];
+
+        if (room <= 0f)
+            return 0f;
+
+        float added = MathF.Min(amount, room);
+        used[cluster] += added;
+        target.Width += added;
+        segments[cluster] = target;
+        return added;
+    }
+
+    /// <summary>Whether this cluster's advance is one the text can space.</summary>
+    /// <param name="segment">Cluster to test.</param>
+    /// <returns>True when an inter-character space can be added after it.</returns>
+    private static bool CarriesInterCharacterSpace(in TextSegment segment) => segment.CharClass is not (
+        CharacterClass.Break or CharacterClass.Block or CharacterClass.BlockStart or CharacterClass.BlockEnd
+        or CharacterClass.NonText or CharacterClass.Tab);
+
+    /// <summary>
+    /// Give a Romanized annotation's base characters the room its ink needs along the reading direction. The run
+    /// is measured horizontally and only turned later in a column, so its ink can start before the first advance
+    /// and end after the last one (a tone mark has no cell of its own); the base characters must grow by the
+    /// difference or consecutive readings crowd together.
+    /// </summary>
+    /// <param name="annotation">Measured Romanized annotation.</param>
+    /// <param name="segments">Base segments, widened in place.</param>
+    private static void WidenBaseForRomanization(
+        MeasuredRuby annotation,
+        List<TextSegment> segments)
+    {
+        foreach (RubyPiece piece in annotation.Pieces)
+        {
+            if (piece.ClusterCount <= 0)
+                continue;
+
+            float own = CoveredWidthOf(segments, piece);
+            float inkStart = MathF.Min(0f, piece.InkStart);
+            float inkEnd = MathF.Max(piece.Width, piece.InkEnd);
+            float demand = (inkEnd - inkStart) - own;
+
+            if (demand <= 0f)
+                continue;
+
+            float perCluster = demand / piece.ClusterCount;
+
+            for (int offset = 0; offset < piece.ClusterCount; offset++)
+            {
+                int cluster = piece.ClusterStart + offset;
+                if (cluster < 0 || cluster >= segments.Count)
+                    continue;
+
+                TextSegment widened = segments[cluster];
+                widened.Width += perCluster;
+                segments[cluster] = widened;
+            }
+        }
     }
 
     /// <summary>
@@ -765,7 +1059,11 @@ public class ContentPreparer : IDisposable
         List<TextSegment> segments,
         float baseSize)
     {
-        float reserve = baseSize * BesideReserveEm;
+        // Half the base size is what clreq 5.5.3.2 asks for, and it is also what the column's own ink has to fit
+        // in. A Bopomofo tone mark is not a symbol of the reading (clreq 5.5.3.3): it sits against the corner of
+        // the last symbol and has no cell of its own, so it reaches past the column - and a room measured with
+        // the convention's number alone left that reach sitting on the next character.
+        float reserve = MathF.Max(baseSize * TypographyParameters.BesideAnnotationRoomEm, annotation.InkExtent);
 
         foreach (RubyPiece piece in annotation.Pieces)
         {
@@ -783,10 +1081,263 @@ public class ContentPreparer : IDisposable
     }
 
     /// <summary>
-    /// Fraction of the base font size an annotation that sits beside its base character takes from that
-    /// character's advance (clreq §5.5.3.2, note 2: half the size of the base character).
+    /// Keep a paragraph that carries beside-set annotations on a grid, the way clreq §5.5.3.2's note asks: the spaces
+    /// between the base characters, where the annotations sit, hold for the characters that carry none as well -
+    /// punctuation marks, Western words and the spaces of a first-line indent included.
+    /// <para>
+    /// A character that already carries the room its own annotation needed is left alone, so the grid is one space per
+    /// character either way; the pass also reaches the rest of the base characters of a group annotation, which the
+    /// annotation's own room never covered, and which the convention's "every character" asks for.
+    /// </para>
+    /// <para>
+    /// The pass runs only where the convention asks for it: a paragraph whose language sets its annotations beside the
+    /// base text, in horizontal writing - in vertical writing the annotation lives in the line gap instead (the note
+    /// under the same clause) - and that carries at least one annotation, since a paragraph with none has no such
+    /// space to keep. Everything else is left exactly as measured.
+    /// </para>
     /// </summary>
-    private const float BesideReserveEm = 0.5f;
+    /// <param name="content">Content the annotations were recorded on.</param>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="from">First segment of the range.</param>
+    /// <param name="to">One past the last segment of the range.</param>
+    private void ApplyAnnotationGrid(PreparedContent content, List<TextSegment> segments, int from, int to)
+    {
+        int index = from;
+
+        while (index < to)
+        {
+            // A paragraph is the run of segments up to its break, which is the unit the convention talks about
+            // ("the spaces between the base characters").
+            int end = index;
+
+            while (end < to && !IsParagraphBoundary(segments[end].CharClass))
+                end++;
+
+            ApplyGridToParagraph(content, segments, index, end);
+            index = end + 1;
+        }
+    }
+
+    /// <summary>Whether a segment of this class ends the run a paragraph is made of.</summary>
+    /// <param name="characterClass">Class to test.</param>
+    /// <returns>True for the classes that open a new paragraph or block.</returns>
+    private static bool IsParagraphBoundary(CharacterClass characterClass) =>
+        characterClass is CharacterClass.Break or CharacterClass.Block or CharacterClass.BlockStart
+            or CharacterClass.BlockEnd;
+
+    /// <summary>Give the characters of one paragraph the grid space the convention asks for, where it does.</summary>
+    /// <param name="content">Content the annotations were recorded on.</param>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="from">First segment of the paragraph.</param>
+    /// <param name="to">One past its last segment.</param>
+    private void ApplyGridToParagraph(PreparedContent content, List<TextSegment> segments, int from, int to)
+    {
+        if (to <= from)
+            return;
+
+        ResolvedTypography typography = TypographyFor(segments[from].LanguageTag);
+
+        if (typography.AnnotationGridEm <= 0f
+            || typography.RubyPlacement != RubyPlacement.ReserveBeside
+            || typography.WritingMode != WritingMode.HorizontalTb)
+            return;
+
+        bool annotated = false;
+
+        for (int i = from; i < to && !annotated; i++)
+            annotated = content.Rubies.ContainsKey(segments[i].SourceIndex);
+
+        if (!annotated)
+            return;
+
+        content.GridParagraphs.Add(segments[from].ParagraphIndex);
+
+        for (int i = from; i < to; i++)
+        {
+            if (!CarriesGridSpace(content, segments, i))
+                continue;
+
+            TextSegment segment = segments[i];
+            float baseSize = segment.Source.FontSize > 0 ? segment.Source.FontSize : DefaultRubyBaseSize;
+
+            segment.Width += baseSize * typography.AnnotationGridEm;
+            segments[i] = segment;
+        }
+    }
+
+    /// <summary>
+    /// Whether one segment carries the paragraph's grid space, i.e. whether it is the last character of a grid item.
+    /// <para>
+    /// A grid item is one character - a Han character, a punctuation mark, a full-width space, an inline image - or a
+    /// whole Western word: the space between two characters of a Western word is the word's own spacing ("Godot" is
+    /// one item, not five), which is why only the last segment of a Latin run takes it. A character that already
+    /// carries the room for its own annotation takes nothing more.
+    /// </para>
+    /// </summary>
+    /// <param name="content">Content the annotations were recorded on.</param>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="index">Index of the segment in the document.</param>
+    /// <returns>True when the segment should be widened.</returns>
+    private static bool CarriesGridSpace(PreparedContent content, List<TextSegment> segments, int index)
+    {
+        TextSegment segment = segments[index];
+
+        if (segment.Text.Length == 0 || segment.CharClass == CharacterClass.Tab)
+            return false;
+
+        // Where the reading of one character is placed, that character's own room is the grid space already.
+        foreach (MeasuredRuby ruby in content.Rubies.Values)
+        {
+            foreach (RubyPiece piece in ruby.Pieces)
+            {
+                if (piece.ClusterStart + piece.ClusterCount - 1 == index)
+                    return false;
+            }
+        }
+
+        // A Western word is one item: its letters keep their own spacing and the item ends where the run does.
+        if (IsWesternRunClass(segment.CharClass))
+            return index + 1 >= segments.Count || !IsWesternRunClass(segments[index + 1].CharClass);
+
+        return true;
+    }
+
+    /// <summary>Whether a segment of this class is part of a Western word rather than a character of its own.</summary>
+    /// <param name="characterClass">Class to test.</param>
+    /// <returns>True for Latin letters, digits and the spaces between them.</returns>
+    private static bool IsWesternRunClass(CharacterClass characterClass) =>
+        characterClass is CharacterClass.Latin or CharacterClass.Space;
+
+    /// <summary>
+    /// Base font size used when a source element declares none, so the grid space is a fraction of something.
+    /// </summary>
+    private const float DefaultRubyBaseSize = 16f;
+
+    /// <summary>
+    /// Keep the minimum gap a language asks for between two neighbouring annotations (clreq §5.5.4.1: at least the
+    /// width of a Western word space, about a quarter of a character, with the annotations allowed to reach over the
+    /// neighbouring base characters to get it).
+    /// <para>
+    /// The room goes to the base text: the last cluster of the piece on the left is widened, so the base text between
+    /// the two runs grows and the annotations move apart with it. Widening a cluster moves the piece that owns it by
+    /// half of the widening and everything after it by the whole of it, which is why the amount added is twice the
+    /// shortfall - that is what makes the resulting gap the one the convention asks for.
+    /// </para>
+    /// <para>
+    /// This is measured between the pieces of a paragraph in document order, not per line: a break between two
+    /// annotations would separate them anyway, so the room is given whether or not they end up on one line. The cap
+    /// per gap is an engine choice - the convention states a minimum, not how far a paragraph may be spread for it -
+    /// and it is the same cap the jukugo rule uses.
+    /// </para>
+    /// </summary>
+    /// <param name="content">Content the annotations were recorded on.</param>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="from">First segment of the range.</param>
+    /// <param name="to">One past the last segment of the range.</param>
+    private void ApplyAnnotationGaps(PreparedContent content, List<TextSegment> segments, int from, int to)
+    {
+        int index = from;
+
+        while (index < to)
+        {
+            int end = index;
+
+            while (end < to && !IsParagraphBoundary(segments[end].CharClass))
+                end++;
+
+            ApplyGapsInParagraph(content, segments, index, end);
+            index = end + 1;
+        }
+    }
+
+    /// <summary>Raise the gaps between the annotations of one paragraph to what its language asks for.</summary>
+    /// <param name="content">Content the annotations were recorded on.</param>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="from">First segment of the paragraph.</param>
+    /// <param name="to">One past its last segment.</param>
+    private void ApplyGapsInParagraph(PreparedContent content, List<TextSegment> segments, int from, int to)
+    {
+        if (to <= from)
+            return;
+
+        ResolvedTypography typography = TypographyFor(segments[from].LanguageTag);
+
+        // An annotation beside its base character takes its room from that character's own advance, so the gap
+        // between two beside-set annotations is the reserve's business rather than this pass's.
+        if (typography.MinimumAnnotationGapEm <= 0f || typography.RubyPlacement == RubyPlacement.ReserveBeside)
+            return;
+
+        var pieces = new List<(int Start, int End, float Width, float BaseSize)>();
+
+        for (int i = from; i < to; i++)
+        {
+            if (!content.Rubies.TryGetValue(segments[i].SourceIndex, out MeasuredRuby? ruby))
+                continue;
+
+            float baseSize = segments[i].Source.FontSize > 0 ? segments[i].Source.FontSize : DefaultRubyBaseSize;
+
+            foreach (RubyPiece piece in ruby.Pieces)
+            {
+                if (piece.ClusterStart != i || piece.ClusterCount < 1)
+                    continue;
+
+                pieces.Add((piece.ClusterStart, piece.ClusterStart + piece.ClusterCount, piece.Width, baseSize));
+            }
+        }
+
+        if (pieces.Count < 2)
+            return;
+
+        pieces.Sort((a, b) => a.Start.CompareTo(b.Start));
+
+        float cap = typography.MinimumAnnotationGapEm * 2f;
+
+        for (int p = 0; p + 1 < pieces.Count; p++)
+        {
+            (int startLeft, int endLeft, float widthLeft, float baseSize) = pieces[p];
+            (int startRight, _, float widthRight, _) = pieces[p + 1];
+
+            if (endLeft <= startLeft || startRight >= to)
+                continue;
+
+            // Centres of the two annotations along the line: a piece is centred on the base text it covers, so the
+            // distance between the centres and the two widths give the gap between the annotations themselves.
+            float leftCentre = (OffsetOf(segments, from, startLeft) + OffsetOf(segments, from, endLeft)) * 0.5f;
+            float rightCentre = (OffsetOf(segments, from, startRight) + OffsetOf(segments, from, startRight + 1)) * 0.5f;
+            float gap = (rightCentre - (widthRight * 0.5f)) - (leftCentre + (widthLeft * 0.5f));
+            float wanted = typography.MinimumAnnotationGapEm * baseSize;
+
+            if (gap >= wanted)
+                continue;
+
+            // Half of what is added ends up before the piece that owns the cluster and half after it, so twice the
+            // shortfall is what the gap actually grows by.
+            float extra = MathF.Min((wanted - gap) * 2f, baseSize * cap);
+            int last = endLeft - 1;
+
+            if (last < 0 || last >= segments.Count || extra <= 0f)
+                continue;
+
+            TextSegment widened = segments[last];
+            widened.Width += extra;
+            segments[last] = widened;
+        }
+    }
+
+    /// <summary>Distance from the start of a paragraph to a cluster of it, in pixels.</summary>
+    /// <param name="segments">The prepared segments.</param>
+    /// <param name="from">First segment of the paragraph.</param>
+    /// <param name="cluster">Cluster index to measure to.</param>
+    /// <returns>The distance in pixels.</returns>
+    private static float OffsetOf(List<TextSegment> segments, int from, int cluster)
+    {
+        float offset = 0f;
+
+        for (int i = from; i < cluster && i < segments.Count; i++)
+            offset += segments[i].Width;
+
+        return offset;
+    }
 
     /// <summary>
     /// Shape the annotation and cut it into the pieces its distribution asks for.
@@ -794,6 +1345,13 @@ public class ContentPreparer : IDisposable
     /// Mono gives every base cluster its own piece. A run whose annotation is shorter than the number of base
     /// characters cannot be cut that way without inventing characters, so it is measured as one group piece
     /// instead, and the recorded distribution says so.
+    /// </para>
+    /// <para>
+    /// Whitespace works the way the caller wrote it: a reading is written in whitespace-separated groups when the
+    /// caller wants to say which part belongs to which character (<c>"とう きょう"</c> over 東京, <c>"hàn yǔ pīn
+    /// yīn"</c> over 汉语拼音), and those separators are not read - they are dropped here, and when there is one group
+    /// per base character the annotation is cut where the caller cut it, which is what keeps a reading of uneven
+    /// groups (<c>hàn</c> and <c>yǔ</c>) on its own character.
     /// </para>
     /// </summary>
     /// <param name="spec">What the caller asked for.</param>
@@ -814,7 +1372,7 @@ public class ContentPreparer : IDisposable
         in ShapingOptions options)
     {
         var pieces = new List<RubyPiece>();
-        string text = spec.Text;
+        (string text, List<int> groups) = WithoutSeparators(spec.Text);
         RubyDistribution distribution = spec.Distribution;
 
         // Jukugo is a per-character run like mono; what distinguishes it is that the *whole run* is one unit, so
@@ -825,6 +1383,19 @@ public class ContentPreparer : IDisposable
         if (distribution == RubyDistribution.Group)
         {
             pieces.Add(ShapePiece(text, rubySize, baseSize, clusters[0], clusters.Count, fontId, typeface, options));
+        }
+        else if (groups.Count == clusters.Count)
+        {
+            // One group per character: cut where the caller cut, which is the only cut that keeps a reading whose
+            // groups have different lengths on the characters they belong to.
+            for (int p = 0; p < clusters.Count; p++)
+            {
+                int start = groups[p];
+                int end = p + 1 < groups.Count ? groups[p + 1] : text.Length;
+
+                pieces.Add(ShapePiece(
+                    text[start..end], rubySize, baseSize, clusters[p], 1, fontId, typeface, options));
+            }
         }
         else
         {
@@ -866,6 +1437,45 @@ public class ContentPreparer : IDisposable
             Descent = descent,
             InkExtent = ink,
         };
+    }
+
+    /// <summary>
+    /// An annotation's text without the whitespace the caller wrote as a separator, and where each of those groups
+    /// of non-whitespace starts in it.
+    /// <para>
+    /// A reading is written in whitespace-separated groups when the caller wants to say which part belongs to which
+    /// character (<c>"とう きょう"</c> over 東京, <c>"hàn yǔ pīn yīn"</c> over 汉语拼音). The separators are not part
+    /// of the reading: drawn, they push the annotation off the centre of its character, and counted, they make the
+    /// count-based cut fall in the middle of a syllable. So they are dropped here, and the groups are kept so an
+    /// annotation with one group per character can be cut where the caller already cut it.
+    /// </para>
+    /// </summary>
+    /// <param name="annotation">Annotation text as the caller wrote it.</param>
+    /// <returns>The text without separators, and the start offset of each group in it.</returns>
+    private static (string Text, List<int> GroupStarts) WithoutSeparators(string annotation)
+    {
+        var text = new System.Text.StringBuilder(annotation.Length);
+        var starts = new List<int>();
+        bool afterASeparator = false;
+
+        foreach (char c in annotation)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                afterASeparator = true;
+                continue;
+            }
+
+            // A group starts at the first character of the text, and at the first one that follows a separator; the
+            // start is recorded before the character that opens the group is appended.
+            if (starts.Count == 0 || afterASeparator)
+                starts.Add(text.Length);
+
+            afterASeparator = false;
+            text.Append(c);
+        }
+
+        return (text.ToString(), starts);
     }
 
     /// <summary>Shape one annotation piece at the annotation font size.</summary>
@@ -913,6 +1523,10 @@ public class ContentPreparer : IDisposable
             ascent + descent,
             options.IsVertical ? inkRight - inkLeft : inkBottom - inkTop);
 
+        // The ink's own centre across the reading direction; see RubyPiece.InkOffset. A tone mark is placed by moving
+        // a glyph's offsets, which is why this has to be read off the glyphs rather than assumed to be zero.
+        float inkOffset = options.IsVertical ? (inkLeft + inkRight) * 0.5f : (inkTop + inkBottom) * 0.5f;
+
         return new RubyPiece
         {
             Text = text,
@@ -922,7 +1536,10 @@ public class ContentPreparer : IDisposable
             Width = width,
             Ascent = ascent,
             Descent = descent,
+            InkStart = options.IsVertical ? inkTop : inkLeft,
+            InkEnd = options.IsVertical ? inkBottom : inkRight,
             InkExtent = inkExtent,
+            InkOffset = inkOffset,
         };
     }
 
@@ -1107,6 +1724,19 @@ public class ContentPreparer : IDisposable
         // (it splits the text into runs by glyph coverage).
         string shapedText = segment.DisplayText ?? segment.Text;
         Glyph[] shaped = shaper.ShapeGlyphs(shapedText, fontId, _fontManager);
+
+        // A language whose convention centres its pause and stop marks gets them centred here, whatever corner the
+        // face happens to draw them in: the ink is moved inside the glyph's own advance box, so the layout (which
+        // measures advances) does not change at all and only the drawing moves (clreq's mainland style against the
+        // Hong Kong and Taiwan one). The Japanese convention is the former, and a vertical run reads the font's own
+        // vertical forms instead - the corner they sit in is then the font's business.
+        if (segmentTypography.CentredPunctuation
+            && segmentTypography.WritingMode == WritingMode.HorizontalTb
+            && segment.CharClass == CharacterClass.PunctuationPauseStop)
+        {
+            CentrePunctuationInk(shaped, typeface, fontSize, metricsOf: shaper.GetMetrics(), 0f);
+        }
+
         segment.Glyphs = shaped;
         segment.FontId = fontId;
         segment.GlyphAdvances = new float[shaped.Length];
@@ -1131,6 +1761,51 @@ public class ContentPreparer : IDisposable
         var metrics = shaper.GetMetrics();
         segment.Ascent = metrics.Ascent;
         segment.Descent = metrics.Descent;
+    }
+
+    /// <summary>
+    /// Move the ink of pause and stop marks to the middle of their own advance box.
+    /// <para>
+    /// The box a mark stands in is the advance it occupies, so centring its ink means putting the ink's centre at
+    /// half the advance and, across the line, at the middle of the font's ascent and descent - the two halves of the
+    /// element's own box. Only the glyph's offsets move: its advance is untouched, which is what keeps line breaking,
+    /// justification and every geometry the layout publishes exactly as they were, and makes the change visible in
+    /// the picture rather than in a dump.
+    /// </para>
+    /// </summary>
+    /// <param name="glyphs">Shaped glyphs of one segment, adjusted in place.</param>
+    /// <param name="typeface">Face the glyphs are drawn with.</param>
+    /// <param name="fontSize">Size they are drawn at.</param>
+    /// <param name="metricsOf">Ascent and descent of that face at that size.</param>
+    /// <param name="unused">Unused; kept out of the signature so callers read the same way.</param>
+    private static void CentrePunctuationInk(
+        Glyph[] glyphs, SKTypeface typeface, float fontSize, (float Ascent, float Descent, float LineHeight) metricsOf,
+        float unused)
+    {
+        _ = unused;
+
+        using var font = new SKFont(typeface, fontSize);
+
+        for (int g = 0; g < glyphs.Length; g++)
+        {
+            Glyph glyph = glyphs[g];
+
+            if (glyph.Id > ushort.MaxValue)
+                continue;
+
+            using SKPath? path = font.GetGlyphPath((ushort)glyph.Id);
+
+            if (path is null)
+                continue;
+
+            SKRect bounds = path.Bounds;
+
+            glyphs[g] = glyph with
+            {
+                OffsetX = (glyph.Advance * 0.5f) - ((bounds.Left + bounds.Right) * 0.5f),
+                OffsetY = ((metricsOf.Descent - metricsOf.Ascent) * 0.5f) - ((bounds.Top + bounds.Bottom) * 0.5f),
+            };
+        }
     }
 
     /// <summary>
