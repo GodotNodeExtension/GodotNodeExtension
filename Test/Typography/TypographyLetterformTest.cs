@@ -38,6 +38,84 @@ public class TypographyLetterformTest
     }
 
     /// <summary>
+    /// Simplified Chinese writes curved quotation marks horizontally and corner brackets vertically (clreq §5.2).
+    /// The table is one table with a writing-mode column, so the choice is still language data rather than a
+    /// renderer rule.
+    /// </summary>
+    [TestCase]
+    public void SimplifiedChineseQuotesDependOnWritingMode()
+    {
+        var horizontal = LanguageProfileRegistry.Shared.Resolve(new TypographySettings
+        {
+            LanguageTag = "zh-Hans",
+            WritingMode = WritingMode.HorizontalTb,
+        });
+        AssertThat((object?)LetterformResolver.Substitute(
+            "\u201C", CharacterClass.PunctuationOpen, horizontal.Letterforms, horizontal.WritingMode)).IsNull();
+
+        var vertical = LanguageProfileRegistry.Shared.Resolve(new TypographySettings
+        {
+            LanguageTag = "zh-Hans",
+            WritingMode = WritingMode.VerticalRl,
+        });
+        AssertThat(LetterformResolver.Substitute(
+            "\u201C", CharacterClass.PunctuationOpen, vertical.Letterforms, vertical.WritingMode))
+            .IsEqual("\u300C");
+        AssertThat(LetterformResolver.Substitute(
+            "\u201D", CharacterClass.PunctuationClose, vertical.Letterforms, vertical.WritingMode))
+            .IsEqual("\u300D");
+    }
+
+    /// <summary>
+    /// Korean's narrow sentence marks are a horizontal-writing form (klreq §6.1.2); a vertical Korean column
+    /// keeps the written full stop and comma.
+    /// </summary>
+    [TestCase]
+    public void KoreanSentenceMarksAreHorizontalOnly()
+    {
+        var horizontal = LanguageProfileRegistry.Shared.Resolve(new TypographySettings
+        {
+            LanguageTag = "ko",
+            WritingMode = WritingMode.HorizontalTb,
+        });
+        AssertThat(LetterformResolver.Substitute(
+            "\u3002", CharacterClass.PunctuationPauseStop, horizontal.Letterforms, horizontal.WritingMode))
+            .IsEqual(".");
+
+        var vertical = LanguageProfileRegistry.Shared.Resolve(new TypographySettings
+        {
+            LanguageTag = "ko",
+            WritingMode = WritingMode.VerticalRl,
+        });
+        AssertThat((object?)LetterformResolver.Substitute(
+            "\u3002", CharacterClass.PunctuationPauseStop, vertical.Letterforms, vertical.WritingMode))
+            .IsNull();
+    }
+
+    /// <summary>The writing-mode choice reaches the output element, not only the resolver.</summary>
+    [TestCase]
+    public void TheVerticalQuoteReachesTheOutput()
+    {
+        LayoutElement horizontal = LayOutFirstText("“引號”", new TypographySettings
+        {
+            MaxWidth = 200f,
+            LanguageTag = "zh-Hans",
+            WritingMode = WritingMode.HorizontalTb,
+        });
+        AssertThat((object?)horizontal.DisplayText).IsNull();
+
+        LayoutElement vertical = LayOutFirstText("“引號”", new TypographySettings
+        {
+            MaxWidth = 200f,
+            MaxHeight = 400f,
+            LanguageTag = "zh-Hans",
+            WritingMode = WritingMode.VerticalRl,
+        });
+        AssertThat(vertical.Text).IsEqual("“");
+        AssertThat(vertical.DisplayText).IsEqual("「");
+    }
+
+    /// <summary>
     /// A mark the segmenter classified as Western punctuation belongs to Western text and keeps its form, even
     /// inside a paragraph whose language prefers another one. This is why the substitution asks for the class
     /// rather than the code point alone.
@@ -93,6 +171,33 @@ public class TypographyLetterformTest
         });
 
         AssertThat((object?)element.DisplayText).IsNull();
+    }
+
+    /// <summary>Lay out the text and return its first text element.</summary>
+    private static LayoutElement LayOutFirstText(string text, TypographySettings settings)
+    {
+        DrawElement[] elements =
+        [
+            new()
+            {
+                Type = DrawElement.ElementType.Text,
+                Text = text,
+                Font = ThemeDB.FallbackFont,
+                FontSize = 16,
+                Color = new Color(0.1f, 0.1f, 0.1f),
+            },
+        ];
+
+        using var engine = new TypographyEngine(settings);
+        engine.PrepareAndLayout(elements, out _);
+
+        foreach (LayoutElement element in engine.GetLayoutElements(elements))
+        {
+            if (element.Type == DrawElement.ElementType.Text)
+                return element;
+        }
+
+        throw new InvalidOperationException("the text segment was not laid out");
     }
 
     /// <summary>Lay out the text and return the element that holds the pair of ellipsis characters.</summary>

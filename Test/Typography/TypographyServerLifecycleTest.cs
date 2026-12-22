@@ -8,27 +8,19 @@ using GodotNodeExtension.Component.Typography.Server;
 using static GdUnit4.Assertions;
 
 /// <summary>
-/// Specification for the layout-handle lifecycle and for the diagnostics a result carries.
-/// <para>
-/// These cases exist because both failure modes are silent: a stale handle produced no result and no
-/// error (a canvas stayed blank forever), and the cost of a layout was unobservable, so the claim that
-/// a resize only re-runs the cheap half could not be checked at all.
-/// </para>
+/// Specification for the layout-handle lifecycle: shutdown invalidates handles, stale requests are rejected,
+/// and document requests publish both the document result and the flattened element/line view.
 /// </summary>
 [TestSuite]
 [RequireGodotRuntime]
 public class TypographyServerLifecycleTest
 {
-    /// <summary>
-    /// A shutdown invalidates the handles of the previous generation, requests on them are rejected
-    /// instead of queued, and a fresh handle works again.
-    /// </summary>
     [TestCase]
     public void ShutdownInvalidatesHandlesAndRejectsTheirRequests()
     {
         var server = TypographyServer.Instance;
         var stale = server.CreateHandle();
-        long acceptedId = server.RequestFullLayout(stale, BuildElements(), Settings());
+        long acceptedId = server.RequestDocumentLayout(stale, BuildDocument());
         AssertThat(acceptedId > 0).OverrideFailureMessage(
             "a live handle must accept a request").IsTrue();
         AssertThat(server.IsHandleValid(stale)).IsTrue();
@@ -38,12 +30,11 @@ public class TypographyServerLifecycleTest
         AssertThat(server.IsHandleValid(stale)).OverrideFailureMessage(
             "a handle from before the shutdown must not be valid").IsFalse();
 
-        long rejectedId = server.RequestFullLayout(stale, BuildElements(), Settings());
+        long rejectedId = server.RequestDocumentLayout(stale, BuildDocument());
         AssertThat(rejectedId).OverrideFailureMessage(
             "a request on a stale handle must report that nothing was submitted")
             .IsEqual(TypographyServer.NotSubmitted);
 
-        // A new handle belongs to the new generation and works.
         server.EnsureStarted();
         var fresh = server.CreateHandle();
         try
@@ -52,11 +43,12 @@ public class TypographyServerLifecycleTest
             AssertThat(fresh.Generation != stale.Generation).OverrideFailureMessage(
                 "the new handle must belong to the new server generation").IsTrue();
 
-            long requestId = server.RequestFullLayout(fresh, BuildElements(), Settings());
+            long requestId = server.RequestDocumentLayout(fresh, BuildDocument());
             AssertThat(requestId > 0).IsTrue();
             var result = WaitForResult(server, fresh, requestId);
             AssertThat(result.Error).IsNull();
             AssertThat(result.Elements is { Count: > 0 }).IsTrue();
+            AssertThat(result.Document).IsNotNull();
         }
         finally
         {
@@ -64,9 +56,6 @@ public class TypographyServerLifecycleTest
         }
     }
 
-    /// <summary>
-    /// A released handle is rejected too, and the rejection is counted so a consumer bug cannot hide.
-    /// </summary>
     [TestCase]
     public void ReleasedHandlesAreRejectedAndCounted()
     {
@@ -77,39 +66,30 @@ public class TypographyServerLifecycleTest
         long before = server.RejectedRequests;
         AssertThat(server.IsHandleValid(handle)).IsFalse();
 
-        long requestId = server.RequestRelayout(handle, Settings());
+        long requestId = server.RequestDocumentLayout(handle, BuildDocument());
         AssertThat(requestId).IsEqual(TypographyServer.NotSubmitted);
         AssertThat(server.RejectedRequests).OverrideFailureMessage(
             "the rejection must be visible through RejectedRequests").IsEqual(before + 1);
     }
 
-    /// <summary>
-    /// Every result carries phase timings and counts, and reports at least one line for real text.
-    /// The timings are not asserted to specific values (that would be a flaky test) — only that the
-    /// pipeline filled them in.
-    /// </summary>
     [TestCase]
-    public void ResultsCarryDiagnostics()
+    public void DocumentResultsExposeElementsLinesAndDocument()
     {
         var server = TypographyServer.Instance;
         var handle = server.CreateHandle();
 
         try
         {
-            long requestId = server.RequestFullLayout(handle, BuildElements(), Settings());
+            long requestId = server.RequestDocumentLayout(handle, BuildDocument());
             var result = WaitForResult(server, handle, requestId);
 
-            AssertThat(result.LineCount > 0).IsTrue();
-            AssertThat(result.ElementCount > 0).IsTrue();
-            AssertThat(result.ElementCount >= result.LineCount).IsTrue();
-            AssertThat(result.Timings.TotalMs > 0d).IsTrue();
-            AssertThat(result.Timings.PrepareMs > 0d).OverrideFailureMessage(
-                "the prepare phase must be timed, it is the expensive half that a relayout skips").IsTrue();
-            AssertThat(result.ProhibitedBreakSkips >= 0).IsTrue();
-
-            string described = result.Describe();
-            AssertThat(described.Contains("lines=", StringComparison.Ordinal)).OverrideFailureMessage(
-                $"Describe() must summarise the result, got: {described}").IsTrue();
+            AssertThat(result.Error).IsNull();
+            AssertThat(result.Elements is { Count: > 0 }).IsTrue();
+            AssertThat(result.Lines is { Count: > 0 }).IsTrue();
+            AssertThat(result.Document).IsNotNull();
+            AssertThat(result.Document!.Pages.Count).IsGreater(0);
+            AssertThat(result.ContentSize.Y).IsGreater(0f);
+            AssertThat(result.Describe().Contains("lines=", StringComparison.Ordinal)).IsTrue();
         }
         finally
         {
@@ -117,45 +97,28 @@ public class TypographyServerLifecycleTest
         }
     }
 
-    /// <summary>
-    /// A relayout reuses the cached prepared content, so its prepare phase must be cheaper than a full
-    /// layout's — the property <see cref="TypographyServer.RequestRelayout"/> promises. Compared
-    /// qualitatively (relayout does not re-measure) rather than by wall-clock thresholds.
-    /// </summary>
-    [TestCase]
-    public void RelayoutSkipsThePreparePhase()
+    private static TypographyDocument BuildDocument()
     {
-        var server = TypographyServer.Instance;
-        var handle = server.CreateHandle();
-
-        try
+        var region = new RegionLayout
         {
-            var elements = BuildElements();
-            long fullId = server.RequestFullLayout(handle, elements, Settings());
-            var full = WaitForResult(server, handle, fullId);
-            AssertThat(full.Timings.PrepareMs > 0d).IsTrue();
+            WritingMode = WritingMode.HorizontalTb,
+            BlockExtent = 240f,
+            Expansion = RegionExpansion.GrowInline,
+        };
+        var paragraph = new ParagraphLayout();
+        paragraph.Elements.Add(TextElement("标点、断行与首行缩进的组合会被完整记录在结果里。"));
+        paragraph.Elements.Add(TextElement("第二段用于验证多段落的结果计数。"));
+        region.Paragraphs.Add(paragraph);
 
-            long relayoutId = server.RequestRelayout(handle, Settings(maxWidth: 320f));
-            var relayout = WaitForResult(server, handle, relayoutId);
-
-            AssertThat(relayout.Error).IsNull();
-            AssertThat(relayout.Timings.PrepareMs).OverrideFailureMessage(
-                "a relayout must not re-prepare (that is the point of the PreparedContent cache)")
-                .IsEqual(0d);
-        }
-        finally
+        var document = new TypographyDocument
         {
-            server.ReleaseHandle(handle);
-        }
+            Mode = TypographyDocumentMode.Flow,
+            FlowDirection = FlowDirection.Vertical,
+            Page = new PageStyle { Size = new Vector2(240f, 1f) },
+        };
+        document.Regions.Add(region);
+        return document;
     }
-
-    // ── Helpers ──
-
-    private static DrawElement[] BuildElements() =>
-    [
-        TextElement("标点、断行与首行缩进的组合会被完整记录在结果里。"),
-        TextElement("第二段用于验证多段落的结果计数。"),
-    ];
 
     private static DrawElement TextElement(string text) => new()
     {
@@ -164,13 +127,6 @@ public class TypographyServerLifecycleTest
         Font = ThemeDB.FallbackFont,
         FontSize = 16,
         Color = new Color(0.1f, 0.1f, 0.1f),
-    };
-
-    private static TypographySettings Settings(float maxWidth = 240f) => new()
-    {
-        MaxWidth = maxWidth,
-        LineSpacing = 0f,
-        ParagraphSpacing = 0f,
     };
 
     private static LayoutResult WaitForResult(TypographyServer server, LayoutHandle handle, long requestId)

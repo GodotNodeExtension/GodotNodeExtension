@@ -280,7 +280,7 @@ public class TypographyBaselineAxisTest
 
     private static DrawElement Block(BlockLayout block) => new()
     {
-        Type = DrawElement.ElementType.ExtensionRegion,
+        Type = DrawElement.ElementType.ExtensionInline,
         BlockInfo = block,
         Font = ThemeDB.FallbackFont,
         FontSize = 16,
@@ -290,7 +290,7 @@ public class TypographyBaselineAxisTest
 
     private static DrawElement BlockEnd() => new()
     {
-        Type = DrawElement.ElementType.ExtensionRegion,
+        Type = DrawElement.ElementType.ExtensionInline,
         IsBlockEnd = true,
         Font = ThemeDB.FallbackFont,
         FontSize = 16,

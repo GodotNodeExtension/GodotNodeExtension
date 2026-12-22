@@ -5,6 +5,7 @@ using GdUnit4;
 using Godot;
 using GodotNodeExtension.Component.Typography.Core;
 using GodotNodeExtension.Component.Typography.Core.Model;
+using GodotNodeExtension.Component.Typography.Languages;
 using static GdUnit4.Assertions;
 
 /// <summary>
@@ -104,6 +105,49 @@ public class TypographyLayoutCacheTest
         AssertThat(engine.LastBoundaries.Count > 0).IsTrue();
         engine.Prepare(elements.AsSpan());
         AssertThat(ReferenceEquals(boundaries, engine.LastBoundaries)).IsFalse();
+    }
+
+    /// <summary>
+    /// Replacing a profile under the same id is a real edit: the cache key must see the changed
+    /// prohibition set or CJK/Latin spacing range, not just the profile id.
+    /// </summary>
+    [TestCase]
+    public void ReplacingAProfileWithTheSameIdInvalidatesTheBoundaries()
+    {
+        const string tag = "test-cache-same-id";
+        LanguageProfileRegistry registry = LanguageProfileRegistry.Shared;
+
+        registry.Register(new LanguageProfile(
+            tag,
+            new TypographyParameters
+            {
+                EnableCjkLatinSpacing = true,
+                CjkLatinSpacingEm = 0.25f,
+                CjkLatinSpacingMinEm = 0.125f,
+                CjkLatinSpacingMaxEm = 0.25f,
+            },
+            "cache test profile, first version"));
+
+        using var engine = new TypographyEngine(Settings(240f, languageTag: tag));
+        engine.PrepareAndLayout(Elements().AsSpan(), out _);
+        var first = engine.LastBoundaries;
+
+        registry.Register(new LanguageProfile(
+            tag,
+            new TypographyParameters
+            {
+                EnableCjkLatinSpacing = true,
+                CjkLatinSpacingEm = 0.25f,
+                CjkLatinSpacingMinEm = 0.2f,
+                CjkLatinSpacingMaxEm = 0.25f,
+            },
+            "cache test profile, second version"));
+
+        engine.Layout(engine.CurrentPreparedContent!, out _);
+
+        AssertThat(ReferenceEquals(first, engine.LastBoundaries)).OverrideFailureMessage(
+            "a same-id profile whose CJK/Latin spacing range changed must rebuild the boundaries")
+            .IsFalse();
     }
 
     // ── Helpers ──

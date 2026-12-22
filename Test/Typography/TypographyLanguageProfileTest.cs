@@ -228,7 +228,6 @@ public class TypographyLanguageProfileTest
     {        var registry = LanguageProfileRegistry.CreateDefault();
         registry.Register(new LanguageProfile(
             "test-Hant",
-            ["zh-Hant"],
             new TypographyParameters { EnableLineProhibition = false, FirstLineIndent = 8 },
             "test profile"));
 

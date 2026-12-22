@@ -16,6 +16,14 @@ using static GdUnit4.Assertions;
 /// glyphs and comparing against the previous string-drawing path) is a separate, device-dependent test
 /// because it needs a real rendering device.
 /// </para>
+/// <para>
+/// Everything that compares this output against a renderer lives with the renderer, in
+/// <c>Test/RichTextCanvas/Integration/TypographyRenderIntegrationTest</c>: the drift between the layout's
+/// advances and a string-mapping measurement, the baseline a renderer derives from the font metrics, and the
+/// ink actually drawn. Keeping that out of here is what lets this suite (and the component it belongs to)
+/// compile with no other component present - a renderer that consumes this engine depends on it, never the
+/// other way round.
+/// </para>
 /// </summary>
 [TestSuite]
 [RequireGodotRuntime]
@@ -88,9 +96,6 @@ public class TypographyGlyphOutputTest
     [TestCase]
     public void GlyphIndicesBelongToTheResolvedFont()
     {
-        if (!TypographyFontBaseline.HasBaselineFont(nameof(GlyphIndicesBelongToTheResolvedFont)))
-            return;
-
         foreach (var (name, scenario) in Scenarios())
         {
             var layout = Run(scenario);
@@ -178,7 +183,6 @@ public class TypographyGlyphOutputTest
                 $"a {element.Type} element must not carry glyphs").IsTrue();
         }
     }
-
 
     // ── Helpers ──
 

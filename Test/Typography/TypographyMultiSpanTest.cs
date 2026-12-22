@@ -34,9 +34,6 @@ public class TypographyMultiSpanTest
     [TestCase]
     public void TextContinuesInTheSecondInterval()
     {
-        if (!TypographyFontBaseline.HasBaselineFont(nameof(TextContinuesInTheSecondInterval)))
-            return;
-
         var layout = Run(Settings(TextAlignment.Left));
         var line = layout.Lines[0];
 
@@ -180,9 +177,6 @@ public class TypographyMultiSpanTest
     [TestCase]
     public void JustificationDoesNotStretchASplitLine()
     {
-        if (!TypographyFontBaseline.HasBaselineFont(nameof(JustificationDoesNotStretchASplitLine)))
-            return;
-
         var layout = Run(Settings(TextAlignment.Justify));
         var line = layout.Lines[0];
 

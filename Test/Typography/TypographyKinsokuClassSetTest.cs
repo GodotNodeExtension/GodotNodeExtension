@@ -96,7 +96,6 @@ public class TypographyKinsokuClassSetTest
 
         ArgumentException error = AssertThrows<ArgumentException>(() => registry.Register(new LanguageProfile(
             "xx-test",
-            ["und"],
             new TypographyParameters { ProhibitionClassSetId = "not-a-set" },
             "test profile")));
 
@@ -112,14 +111,12 @@ public class TypographyKinsokuClassSetTest
         // Right-to-left columns are the mode the axis plumbing lays out, so a profile may declare it...
         registry.Register(new LanguageProfile(
             "xx-vertical",
-            ["und"],
             new TypographyParameters { WritingMode = WritingMode.VerticalRl },
             "test profile"));
 
         // ...while the other vertical mode has nothing behind it and is refused where the other conflicts are.
         ArgumentException error = AssertThrows<ArgumentException>(() => registry.Register(new LanguageProfile(
             "xx-vertical-lr",
-            ["und"],
             new TypographyParameters { WritingMode = WritingMode.VerticalLr },
             "test profile")));
 
@@ -138,7 +135,6 @@ public class TypographyKinsokuClassSetTest
 
         ArgumentException error = AssertThrows<ArgumentException>(() => registry.Register(new LanguageProfile(
             "xx-column-above",
-            ["und"],
             new TypographyParameters
             {
                 RubyPlacement = RubyPlacement.ReserveAbove,
@@ -152,7 +148,6 @@ public class TypographyKinsokuClassSetTest
         // combination rather than about columns as such.
         registry.Register(new LanguageProfile(
             "xx-column-beside",
-            ["und"],
             new TypographyParameters
             {
                 RubyPlacement = RubyPlacement.ReserveBeside,

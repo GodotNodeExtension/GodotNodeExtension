@@ -22,11 +22,11 @@ using static GdUnit4.Assertions;
 public class TypographyFontCatalogTest
 {
     /// <summary>
-    /// The full-layout entry point resolves every font before the request is queued, and the layout
+    /// The document entry point resolves every font before the request is queued, and the layout
     /// thread adds no resolution of its own.
     /// </summary>
     [TestCase]
-    public void FullLayoutResolvesFontsOnTheCallerThread()
+    public void DocumentLayoutResolvesFontsOnTheCallerThread()
     {
         var elements = BuildElements();
         AssertThat(elements[0].ResolvedFontId == 0).OverrideFailureMessage(
@@ -38,14 +38,15 @@ public class TypographyFontCatalogTest
 
         try
         {
-            long requestId = server.RequestFullLayout(
-                handle, elements, new TypographySettings { MaxWidth = 200f });
+            TypographyDocument document = BuildFlowDocument(
+                elements, new TypographySettings { MaxWidth = 200f });
+            long requestId = server.RequestDocumentLayout(handle, document);
 
-            foreach (var element in elements)
+            foreach (var element in document.Regions[0].Paragraphs[0].Elements)
             {
                 if (element.Font == null) continue;
                 AssertThat(element.ResolvedFontId != 0).OverrideFailureMessage(
-                    "RequestFullLayout must resolve fonts on the caller's thread").IsTrue();
+                    "RequestDocumentLayout must resolve fonts on the caller's thread").IsTrue();
             }
 
             var result = WaitForResult(server, handle, requestId);
@@ -61,38 +62,28 @@ public class TypographyFontCatalogTest
         }
     }
 
-    /// <summary>
-    /// The streaming entry point resolves the appended element too: it takes the element by value, so
-    /// forgetting this would silently move the resolution back onto the layout thread.
-    /// </summary>
-    [TestCase]
-    public void StreamAppendResolvesTheFontOnTheCallerThread()
+    private static TypographyDocument BuildFlowDocument(
+        DrawElement[] elements,
+        TypographySettings settings)
     {
-        long resolutionsBefore = FontCatalog.Shared.ResolutionsOffMainThread;
-        var server = TypographyServer.Instance;
-        var handle = server.CreateHandle();
-
-        try
+        var region = new RegionLayout
         {
-            var element = TextElement("流式追加的文字");
-
-            // The element is passed by value, so the caller's copy cannot show the resolution: the
-            // evidence is that the layout thread does not have to do it (asserted through the
-            // catalog's violation counter below) and that a layout result is still produced.
-            server.RequestStreamAppend(handle, element, 0);
-            long flushId = server.RequestStreamFlush(handle);
-            var result = WaitForResult(server, handle, flushId);
-
-            AssertThat(result.Error).IsNull();
-            AssertThat(result.Elements is { Count: > 0 }).IsTrue();
-            AssertThat(FontCatalog.Shared.ResolutionsOffMainThread).OverrideFailureMessage(
-                "the layout thread resolved a Godot font while streaming")
-                .IsEqual(resolutionsBefore);
-        }
-        finally
+            WritingMode = settings.WritingMode ?? WritingMode.HorizontalTb,
+            BlockExtent = settings.MaxWidth,
+            Expansion = RegionExpansion.GrowInline,
+        };
+        var paragraph = new ParagraphLayout();
+        paragraph.Elements.AddRange(elements);
+        region.Paragraphs.Add(paragraph);
+        var document = new TypographyDocument
         {
-            server.ReleaseHandle(handle);
-        }
+            Mode = TypographyDocumentMode.Flow,
+            FlowDirection = FlowDirection.Vertical,
+            LanguageTag = settings.LanguageTag,
+            Page = new PageStyle { Size = new Vector2(settings.MaxWidth, 1f) },
+        };
+        document.Regions.Add(region);
+        return document;
     }
 
     /// <summary>

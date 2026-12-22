@@ -10,4 +10,4 @@ elem[0] Text pos=(113.904,0.000) base=22.346 size=(20.320,16.000) src=0 range=[0
 elem[1] Text pos=(113.904,16.000) base=22.346 size=(20.320,16.000) src=0 range=[1,2) cluster=[1,2) line=0 dir=LeftToRight text="音"
 elem[2] Text pos=(113.904,32.000) base=22.346 size=(20.320,16.000) src=0 range=[2,3) cluster=[2,3) line=0 dir=LeftToRight text="符"
 elem[3] Text pos=(113.904,48.000) base=22.346 size=(20.320,16.000) src=0 range=[3,4) cluster=[3,4) line=0 dir=LeftToRight text="號"
-elem[4] Text pos=(113.904,64.000) base=22.346 size=(20.320,16.000) src=1 range=[0,1) cluster=[4,5) line=0 dir=LeftToRight text="號" ruby="ㄏㄠˋ"@(116.952,67.203) size=4.800 w=9.594 band=6.096 glyphs=3 why=Ruby:Mono orient=Vertical
+elem[4] Text pos=(113.904,64.000) base=22.346 size=(20.320,16.000) src=1 range=[0,1) cluster=[4,5) line=0 dir=LeftToRight text="號" ruby="ㄏㄠˋ"@(116.952,67.203) size=4.800 w=9.594 band=6.096 glyphs=3 why=Ruby:Mono column=True

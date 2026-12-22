@@ -7,27 +7,27 @@ line[0] y=0.000 h=20.320 asc=16.250 desc=4.070 span=[0.000,240.000) para=0 first
 line[1] y=20.320 h=20.320 asc=16.250 desc=4.070 span=[0.000,240.000) para=0 first=False frozen=False elems=19
 line[2] y=40.641 h=20.320 asc=16.250 desc=4.070 span=[0.000,240.000) para=0 first=False frozen=False elems=9
 boundaries total=45 Plain=24 SpaceRun=18 ScriptChange=1 Punctuation=2
-  b[2|3] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[3|4] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[5|6] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[6|7] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[9|10] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[10|11] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[16|17] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[17|18] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[19|20] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[20|21] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[23|24] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[24|25] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[27|28] kind=Punctuation Han->Punctuation owner=Left spacing=0.000 range=[0.000,0.000] break=True start=True end=False stretch=True reason=Punctuation
+  b[2|3] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[3|4] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[5|6] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[6|7] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[9|10] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[10|11] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[16|17] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[17|18] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[19|20] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[20|21] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[23|24] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[24|25] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[27|28] kind=Punctuation Hangul->Punctuation owner=Left spacing=0.000 range=[0.000,0.000] break=True start=True end=False stretch=True reason=Punctuation
   b[28|29] kind=Punctuation Punctuation->Punctuation owner=Left spacing=0.000 range=[0.000,0.000] break=True start=True end=False stretch=True reason=Punctuation
   b[29|30] kind=SpaceRun Punctuation->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[30|31] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[34|35] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[35|36] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[38|39] kind=SpaceRun Han->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[39|40] kind=SpaceRun Space->Han owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
-  b[44|45] kind=ScriptChange Han->LatinLetter owner=Left spacing=4.000 range=[2.000,8.000] break=True start=True end=False stretch=True reason=ScriptChange:CjkLatinGap
+  b[30|31] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[34|35] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[35|36] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[38|39] kind=SpaceRun Hangul->Space owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[39|40] kind=SpaceRun Space->Hangul owner=Left spacing=0.000 range=[0.000,0.000] break=True start=False end=False stretch=True reason=SpaceRun
+  b[44|45] kind=ScriptChange Hangul->LatinLetter owner=Left spacing=4.000 range=[2.000,8.000] break=True start=True end=False stretch=True reason=ScriptChange:CjkLatinGap
 elem[0] Text pos=(0.000,0.000) base=16.250 size=(16.000,20.320) src=0 range=[0,1) cluster=[0,1) line=0 dir=LeftToRight text="한"
 elem[1] Text pos=(16.000,0.000) base=16.250 size=(16.000,20.320) src=0 range=[1,2) cluster=[1,2) line=0 dir=LeftToRight text="국"
 elem[2] Text pos=(32.000,0.000) base=16.250 size=(16.000,20.320) src=0 range=[2,3) cluster=[2,3) line=0 dir=LeftToRight text="어"

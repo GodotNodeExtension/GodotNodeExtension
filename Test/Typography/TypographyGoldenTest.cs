@@ -10,6 +10,7 @@ using Godot;
 using GodotNodeExtension.Component.Typography.Core;
 using GodotNodeExtension.Component.Typography.Core.Model;
 using GodotNodeExtension.Component.Typography.Languages;
+using SkiaSharp;
 using static GdUnit4.Assertions;
 
 /// <summary>
@@ -119,6 +120,10 @@ public class TypographyGoldenTest
     [TestCase]
     public void GroupRubyMatchesGolden() => AssertGolden("ruby-group", GroupRuby());
 
+    /// <summary>Jukugo ruby: one reading per character, and the base text's room follows jlreq §F.3.</summary>
+    [TestCase]
+    public void JukugoRubyMatchesGolden() => AssertGolden("ruby-jukugo", JukugoRuby());
+
     [TestCase]
     public void EmphasisMarksMatchesGolden() => AssertGolden("emphasis-marks", EmphasisMarks());
 
@@ -140,6 +145,80 @@ public class TypographyGoldenTest
     [TestCase]
     public void EnglishHyphenatedMatchesGolden() =>
         AssertGolden("english-hyphenated", EnglishHyphenated());
+
+    /// <summary>
+    /// The baseline the layout publishes must be one ascent along the block axis from the element's own box,
+    /// where the ascent is the one the element's own face carries at its own size. If the published field ever
+    /// diverged from that, every text element would silently shift by an ascent — which is the exact failure
+    /// the field was introduced to prevent.
+    /// <para>
+    /// Measured here from the element's face, not from a renderer's font helper: this suite belongs to the
+    /// engine, and an engine that named a renderer would depend on the component that consumes it. That the
+    /// renderer derives the same number from the same face is asserted on the renderer's side, in
+    /// <c>Test/RichTextCanvas/Integration/TypographyRenderIntegrationTest</c>.
+    /// </para>
+    /// </summary>
+    [TestCase]
+    public void PublishedBaselineFollowsTheElementsOwnAscent()
+    {
+        foreach (var (name, scenario) in AllScenarios())
+        {
+            var layout = Run(scenario);
+            foreach (var element in layout.Elements)
+            {
+                if (element.Type != DrawElement.ElementType.Text || element.Font == null)
+                    continue;
+
+                // NaN means the layout never computed one (block content, block markers); a renderer falls
+                // back to the metrics in exactly the way it did before the field existed.
+                if (float.IsNaN(element.BaselineY))
+                    continue;
+
+                if (AscentOf(element.Font, element.FontSize) is not { } ascent)
+                {
+                    AssertThat(false).OverrideFailureMessage(
+                        $"{name}: the face of \"{element.Text}\" is not in the font catalog").IsTrue();
+                    continue;
+                }
+
+                // The baseline sits one ascent along the block axis from the box' block-start edge, in either
+                // writing mode: in horizontal writing that edge is Y, in vertical writing it is the content box'
+                // right edge, which is why the same relation is expressed through the axes.
+                LayoutAxes axes = new(scenario.Options.WritingMode ?? WritingMode.HorizontalTb,
+                    scenario.Options.MaxWidth);
+                float expected = axes.Block(element.Position) + ascent;
+
+                AssertThat(Math.Abs(element.BaselineY - expected) < 0.01f)
+                    .OverrideFailureMessage(
+                        $"{name}: published baseline {element.BaselineY:F3} != {expected:F3} " +
+                        $"(one ascent of {ascent:F3} above the box' block-start edge) for \"{element.Text}\"")
+                    .IsTrue();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ascent of a Godot font at a size, measured the way the layout measures it: the face the element resolved
+    /// to, configured through the one entry point both drawing and measurement use, then read from its metrics.
+    /// <para>
+    /// This mirrors <c>ContentPreparer.MeasureTextSegment</c>, which is the point — the case above is about a
+    /// published field agreeing with the metrics the layout itself used, not about a second implementation of
+    /// line metrics.
+    /// </para>
+    /// </summary>
+    /// <param name="font">Font the element is drawn with.</param>
+    /// <param name="fontSize">Size the element is drawn at; 0 means the layout's own default of 16.</param>
+    /// <returns>The ascent in pixels, or null when the face cannot be resolved.</returns>
+    private static float? AscentOf(Font font, int fontSize)
+    {
+        ulong fontId = FontCatalog.Shared.Resolve(font);
+
+        if (!FontCatalog.Shared.TryGetTypeface(fontId, out SKTypeface? typeface) || typeface is null)
+            return null;
+
+        using var shaper = new HarfBuzzTextShaper(typeface, fontSize > 0 ? fontSize : 16, default);
+        return shaper.GetMetrics().Ascent;
+    }
 
     // ── Invariants ──
 
@@ -302,6 +381,7 @@ public class TypographyGoldenTest
         yield return ("letterforms-ko", KoreanDisplayForms());
         yield return ("ruby-mono", MonoRuby());
         yield return ("ruby-group", GroupRuby());
+        yield return ("ruby-jukugo", JukugoRuby());
         yield return ("emphasis-marks", EmphasisMarks());
         yield return ("ruby-zhuyin-zh-hant", ZhuyinRuby());
         yield return ("ruby-zhuyin-tones-zh-hant", ZhuyinToneMarks());
@@ -401,6 +481,33 @@ public class TypographyGoldenTest
         Settings(200f, languageTag: "ja"));
 
     /// <summary>
+    /// Jukugo ruby: one reading per character, the run kept as one object (jlreq §3.3.7). The two runs have the same
+    /// base text and the same readings, and differ only in what follows them, which is what §F.3's accounting turns
+    /// on: a reading that may reach over the kana after it (§3.3.8) takes its room from there and leaves the base
+    /// text alone, while the same reading between ideographic characters widens the base text by a quarter em of the
+    /// base size before and after the character whose reading is longer than two ruby characters.
+    /// </summary>
+    private static Scenario JukugoRuby() => new(
+        [
+            Text("山"),
+            Text("険峻", ruby: new RubySpec
+            {
+                Text = "けんしゅん",
+                Distribution = RubyDistribution.Jukugo,
+            }),
+            Text("谷"),
+            Text("険峻", ruby: new RubySpec
+            {
+                Text = "けんしゅん",
+                Distribution = RubyDistribution.Jukugo,
+            }),
+            Text("な道を歩む。"),
+        ],
+        Settings(240f, languageTag: "ja"),
+        "jukugo: 峻 carries three ruby characters, so it asks for one ruby character of room - which the kana after "
+        + "the second run gives it and the ideographic characters around the first do not");
+
+    /// <summary>
     /// Bopomofo for Traditional Chinese: the annotation sits beside its base character and is set as a column of
     /// its own, one symbol under the next, in horizontal writing as well as in vertical (clreq §5.5.3.1 finds the
     /// right-hand position the better practice "whether in horizontal or vertical writing mode").
@@ -426,7 +533,10 @@ public class TypographyGoldenTest
         "Bopomofo beside the base text: ruby=@(x,y) starts at the base advance's right edge, w= is the column's"
         + " height (the sum of the annotation glyphs' own advances, read downwards), size= is 3:10 of the base"
         + " size, and the base character gained half an em (size=(24.000,...)) which is the room the column"
-        + " occupies - so line[0] h= is the same as it would be without any annotation.");
+        + " occupies - so line[0] h= is the same as it would be without any annotation. Every character of the"
+        + " paragraph carries that half em, the ones without a reading included (clreq §5.5.3.2's note: the space the"
+        + " annotation sits in holds for them too, which is what keeps the paragraph on a grid) - hence the base"
+        + " text's other four characters at size=(24.000,...) as well.");
 
     /// <summary>
     /// The three places a Bopomofo tone mark can go (clreq §5.5.3.3): outside the last symbol's upper right corner
@@ -447,7 +557,9 @@ public class TypographyGoldenTest
         ],
         Settings(240f, languageTag: "zh-Hant"),
         "Bopomofo tone marks: 平上去 hangs at the last symbol's upper right without a cell, the checked tone at the"
-        + " column's foot, and the neutral tone is a thin cell (1:15 of the base size) in front of the reading");
+        + " column's foot, and the neutral tone is a thin cell (1:15 of the base size) in front of the reading. The"
+        + " paragraph keeps the half-em annotation grid (clreq §5.5.3.2's note), so its four unannotated characters"
+        + " are a cell and a half wide too");
 
     /// <summary>
     /// Emphasis marks: the same styled run under a Chinese request puts them under the characters, under a
@@ -747,7 +859,7 @@ public class TypographyGoldenTest
 
     private static DrawElement Block(BlockLayout block) => new()
     {
-        Type = DrawElement.ElementType.ExtensionRegion,
+        Type = DrawElement.ElementType.ExtensionInline,
         BlockInfo = block,
         Font = ThemeDB.FallbackFont,
         FontSize = 16,
@@ -755,7 +867,7 @@ public class TypographyGoldenTest
 
     private static DrawElement BlockEnd() => new()
     {
-        Type = DrawElement.ElementType.ExtensionRegion,
+        Type = DrawElement.ElementType.ExtensionInline,
         IsBlockEnd = true,
         Font = ThemeDB.FallbackFont,
         FontSize = 16,
@@ -803,9 +915,6 @@ public class TypographyGoldenTest
 
     private static void AssertGolden(string name, Scenario scenario)
     {
-        if (!TypographyFontBaseline.HasBaselineFont($"golden:{name}"))
-            return;
-
         var layout = Run(scenario);
         var actual = Dump(scenario, layout);
         var path = ProjectSettings.GlobalizePath($"{GoldenDir}/{name}.txt");
@@ -881,11 +990,17 @@ public class TypographyGoldenTest
                 sb.Append(Invariant(
                     $" ruby={Quote(ruby.Text)}@({ruby.X:F3},{ruby.BaselineY:F3}) size={ruby.FontSize:F3} w={ruby.Width:F3} band={ruby.BandWidth:F3} glyphs={ruby.Glyphs?.Length ?? 0} why={ruby.Reason}"));
 
-                // The orientation is the one thing about an annotation that a position cannot show: a column and
-                // a band are told apart by which way the glyphs run. Only a column is recorded, so every other
-                // dump stays the file it was.
-                if (ruby.Orientation == RubyOrientation.Vertical)
-                    sb.Append(" orient=Vertical");
+                // Which way the glyphs run is the one thing about an annotation that a position cannot show, and
+                // it is what a renderer has to know before it can read the numbers: down a column the X is the
+                // centre line the annotation was centred on and the baseline is where the column starts, while
+                // along a line the X is the band's left edge. An annotation runs down a column in two ways - a
+                // column of its own beside the base character (Bopomofo) in either writing mode, or any
+                // annotation in a vertical layout, where it has no other direction to read in - so the marker
+                // records the direction itself, which is what the geometry means; the settings line says which
+                // writing mode asked for it.
+                if (ruby.Orientation == RubyOrientation.Vertical
+                    || scenario.Options.WritingMode != WritingMode.HorizontalTb)
+                    sb.Append(" column=True");
             }
 
             if (e.Emphasis is { } emphasis)
