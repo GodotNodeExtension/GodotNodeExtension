@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using GodotNodeExtension.Component.Typography.Core;
 using GodotNodeExtension.Component.Typography.Core.Model;
 
 namespace GodotNodeExtension.Component.Typography.Server;
@@ -63,17 +64,8 @@ public readonly struct LayoutHandle : IEquatable<LayoutHandle>
 /// </summary>
 public enum LayoutRequestType
 {
-    /// <summary>Full layout: Prepare + Layout.</summary>
-    FullLayout,
-
-    /// <summary>Relayout only (reuse cached PreparedContent). Used for resize.</summary>
-    Relayout,
-
-    /// <summary>Stream append: incremental Prepare + partial Layout.</summary>
-    StreamAppend,
-
-    /// <summary>Stream flush: finalize all lines.</summary>
-    StreamFlush,
+    /// <summary>Lay out a Page → Column → Region → Paragraph document.</summary>
+    DocumentLayout,
 }
 
 /// <summary>
@@ -91,17 +83,9 @@ public class LayoutRequest
     /// <summary>Type of layout operation.</summary>
     public LayoutRequestType Type { get; init; }
 
-    /// <summary>Elements to lay out (for FullLayout). Null for Relayout.</summary>
-    public DrawElement[]? Elements { get; init; }
+    /// <summary>New document model to lay out.</summary>
+    public TypographyDocument? Document { get; init; }
 
-    /// <summary>Typography settings for this request.</summary>
-    public TypographySettings Settings { get; init; } = new();
-
-    /// <summary>Single element to append (for StreamAppend).</summary>
-    public DrawElement? AppendElement { get; init; }
-
-    /// <summary>Source index for StreamAppend.</summary>
-    public int AppendSourceIndex { get; init; }
 }
 
 /// <summary>
@@ -116,9 +100,6 @@ public class LayoutResult
     /// <summary>Request ID this result corresponds to.</summary>
     public long RequestId { get; init; }
 
-    /// <summary>Whether this is a progressive (partial) result or final.</summary>
-    public bool IsProgressive { get; set; }
-
     /// <summary>Laid-out elements ready for rendering.</summary>
     public List<LayoutElement>? Elements { get; init; }
 
@@ -127,6 +108,25 @@ public class LayoutResult
 
     /// <summary>Total content size after layout.</summary>
     public Vector2 ContentSize { get; init; }
+
+    /// <summary>
+    /// Number of pages in this result: 0 for an empty document, 1 for a continuous flow, and the page count for a
+    /// request that limits both axes. See <see cref="TypographySettings.MaxWidth"/> and
+    /// <see cref="TypographySettings.MaxHeight"/>.
+    /// </summary>
+    public int PageCount { get; set; }
+
+    /// <summary>
+    /// Soft-rule warnings produced by the linter. They are diagnostics only; rendering geometry is unaffected.
+    /// </summary>
+    public IReadOnlyList<TypographyWarning> Warnings { get; set; } = [];
+
+    /// <summary>
+    /// New document-model result, set only for <see cref="LayoutRequestType.DocumentLayout"/>. The flat
+    /// <see cref="Elements"/> and <see cref="Lines"/> are also filled with the same line objects for consumers that
+    /// only know the legacy shape.
+    /// </summary>
+    public TypographyDocumentLayoutResult? Document { get; set; }
 
     /// <summary>Error message if layout failed.</summary>
     public string? Error { get; init; }
@@ -177,9 +177,8 @@ public class LayoutResult
 /// <summary>
 /// Wall-clock durations of the layout phases, measured on the layout thread.
 /// <para>
-/// The split matters because the prepare phase is the expensive, cacheable half while break and adjust
-/// are the cheap half that a resize re-runs; without these numbers the promise behind
-/// <see cref="TypographyServer.RequestRelayout"/> ("resize does not re-measure text") cannot be checked.
+/// These values are diagnostics of the layout work; the document result reports the same phase split for a
+/// request that produces them.
 /// </para>
 /// </summary>
 /// <param name="PrepareMs">Segmentation, classification and shaping.</param>

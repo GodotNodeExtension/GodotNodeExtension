@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using Godot;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using GodotNodeExtension.Component.Typography.Core;
 using GodotNodeExtension.Component.Typography.Core.Model;
 
@@ -33,6 +35,19 @@ public class TypographyServer : IDisposable
     public static TypographyServer Instance => SInstance.Value;
 
     /// <summary>
+    /// Inject the host's standard .NET logger factory. The server and every engine it creates use this factory
+    /// for diagnostics; until this is called they use <see cref="NullLoggerFactory"/> and emit nothing. Call it
+    /// before creating handles if the engine's own logger should be the injected one.
+    /// </summary>
+    /// <param name="loggerFactory">Factory supplied by the host.</param>
+    public void ConfigureLoggerFactory(ILoggerFactory loggerFactory)
+    {
+        ArgumentNullException.ThrowIfNull(loggerFactory);
+        _loggerFactory = loggerFactory;
+        _logger = loggerFactory.CreateLogger<TypographyServer>();
+    }
+
+    /// <summary>
     /// Stop the layout thread when the load context unloads. The thread runs a method of this assembly,
     /// and a live thread keeps its assembly - and therefore the load context that owns it - alive; that is
     /// the state the editor reports as an assembly it cannot unload (godot#78513). The lazy singleton is
@@ -54,11 +69,47 @@ public class TypographyServer : IDisposable
     /// <summary>Whether the unload hook is registered. Test seam (the event cannot be raised in-process).</summary>
     internal static bool UnloadHookInstalled { get; private set; }
 
+    // ── Logging ──
+    private ILoggerFactory _loggerFactory = NullLoggerFactory.Instance;
+    private ILogger<TypographyServer> _logger = NullLogger<TypographyServer>.Instance;
+
+    private static readonly Action<ILogger, string, long, int, int, Exception?> LogRejectedStaleHandle =
+        LoggerMessage.Define<string, long, int, int>(
+            LogLevel.Warning,
+            new EventId(1001, "RejectedStaleHandle"),
+            "{Operation} rejected: handle {HandleId} (generation {HandleGeneration}) is not valid for the current " +
+            "server generation ({ServerGeneration}). Create a new handle after a shutdown.");
+
     // ── Threading ──
     private Thread? _serverThread;
     private readonly ManualResetEventSlim _requestEvent = new(false);
     private volatile bool _shutdownRequested;
     private readonly Lock _drainLock = new();
+
+    // ── Test seams for the queue and the per-request critical section ──
+    // They are internal, only used by the lifecycle tests, and have no effect unless a test opts in.
+    private static readonly ManualResetEventSlim WorkerTestGate = new(true);
+    private static Action? _processEnteredForTests;
+    private static ManualResetEventSlim? _processReleaseForTests;
+    private long _executedRequests;
+
+    internal static void PauseWorkerForTests() => WorkerTestGate.Reset();
+
+    internal static void ResumeWorkerForTests() => WorkerTestGate.Set();
+
+    internal static void BlockNextRequestForTests(Action entered, ManualResetEventSlim release)
+    {
+        _processEnteredForTests = entered;
+        _processReleaseForTests = release;
+    }
+
+    internal static void ClearRequestHooksForTests()
+    {
+        _processEnteredForTests = null;
+        _processReleaseForTests = null;
+    }
+
+    internal long ExecutedRequests => Interlocked.Read(ref _executedRequests);
 
     /// <summary>
     /// Whether layout runs on a dedicated background thread.
@@ -72,7 +123,13 @@ public class TypographyServer : IDisposable
     /// <see cref="DrainQueueOnCallerThread"/>); a running game keeps the thread.
     /// </para>
     /// </summary>
-    private static bool UseBackgroundThread => !Engine.IsEditorHint();
+    private static bool UseBackgroundThread => !ForceSynchronousDrain && !Engine.IsEditorHint();
+
+    /// <summary>
+    /// Test seam that forces the synchronous (editor-like) queue drain in a normal game process. The editor
+    /// branch cannot be entered from a test, and the shutdown/restart contract is the same in both modes.
+    /// </summary>
+    internal static bool ForceSynchronousDrain { get; set; }
 
     // ── Request/result queues ──
     private readonly ConcurrentQueue<LayoutRequest> _requestQueue = new();
@@ -106,7 +163,7 @@ public class TypographyServer : IDisposable
         EnsureStarted();
         long id = Interlocked.Increment(ref _nextHandleId);
         var handle = new LayoutHandle(id, Volatile.Read(ref _generation));
-        _handles[id] = new HandleState();
+        _handles[id] = new HandleState(_loggerFactory);
         return handle;
     }
 
@@ -120,7 +177,6 @@ public class TypographyServer : IDisposable
     {
         if (_handles.TryRemove(handle.Id, out var state))
         {
-            state.Cancel();
             state.Dispose();
         }
     }
@@ -172,10 +228,13 @@ public class TypographyServer : IDisposable
     private long RejectStaleHandle(in LayoutHandle handle, string operation)
     {
         Interlocked.Increment(ref _rejectedRequests);
-        GD.PushWarning(
-            $"[Typography] {operation} rejected: handle {handle.Id} (generation {handle.Generation}) " +
-            $"is not valid for the current server generation ({Volatile.Read(ref _generation)}). " +
-            "Create a new handle after a shutdown.");
+        LogRejectedStaleHandle(
+            _logger,
+            operation,
+            handle.Id,
+            handle.Generation,
+            Volatile.Read(ref _generation),
+            null);
 
         return NotSubmitted;
     }
@@ -189,113 +248,44 @@ public class TypographyServer : IDisposable
     // ── Request submission (called from main thread) ──
 
     /// <summary>
-    /// Submit a full layout request (Prepare + Layout).
-    /// Automatically cancels any pending request on the same handle.
+    /// Submit a layout request for the new Page → Column → Region → Paragraph document model.
     /// </summary>
     /// <param name="handle">Client handle.</param>
-    /// <param name="elements">DrawElement array (ownership transferred to server).</param>
-    /// <param name="settings">Typography settings.</param>
+    /// <param name="document">Document to lay out.</param>
     /// <returns>Request ID for tracking.</returns>
-    public long RequestFullLayout(LayoutHandle handle, DrawElement[] elements, TypographySettings settings)
+    public long RequestDocumentLayout(LayoutHandle handle, TypographyDocument document)
     {
+        ArgumentNullException.ThrowIfNull(document);
+
         if (!IsHandleValid(handle))
-            return RejectStaleHandle(handle, nameof(RequestFullLayout));
+            return RejectStaleHandle(handle, nameof(RequestDocumentLayout));
 
-        var requestId = Interlocked.Increment(ref _nextRequestId);
+        long requestId = Interlocked.Increment(ref _nextRequestId);
 
-        // Resolve the platform fonts here, on the caller's (main) thread, before the elements reach the
-        // layout thread: this is the single entry point every producer goes through, so no producer has
-        // to remember it, and the layout thread never touches a Godot resource.
-        FontCatalog.Shared.EnsureResolved(elements);
+        // The document path creates engines on the worker thread, so its fonts must be resolved here, on the
+        // caller's thread, exactly like the legacy element stream's fonts.
+        foreach (RegionLayout region in document.Regions)
+        {
+            foreach (ParagraphLayout paragraph in region.Paragraphs)
+            {
+                for (int i = 0; i < paragraph.Elements.Count; i++)
+                {
+                    DrawElement element = paragraph.Elements[i];
+                    FontCatalog.Shared.EnsureResolved(ref element);
+                    paragraph.Elements[i] = element;
+                }
+            }
+        }
 
         if (_handles.TryGetValue(handle.Id, out var state))
-            state.CancelAndRenew();
+            state.Supersede(requestId);
 
         _requestQueue.Enqueue(new LayoutRequest
         {
             Handle = handle,
             RequestId = requestId,
-            Type = LayoutRequestType.FullLayout,
-            Elements = elements,
-            Settings = settings,
-        });
-        SignalOrDrain();
-        return requestId;
-    }
-
-    /// <summary>
-    /// Submit a relayout request (Layout only, reuse cached PreparedContent).
-    /// Used when only MaxWidth changes (e.g., window resize).
-    /// </summary>
-    /// <param name="handle">Client handle.</param>
-    /// <param name="settings">Updated typography settings.</param>
-    /// <returns>Request ID for tracking.</returns>
-    public long RequestRelayout(LayoutHandle handle, TypographySettings settings)
-    {
-        if (!IsHandleValid(handle))
-            return RejectStaleHandle(handle, nameof(RequestRelayout));
-
-        var requestId = Interlocked.Increment(ref _nextRequestId);
-
-        if (_handles.TryGetValue(handle.Id, out var state))
-            state.CancelAndRenew();
-
-        _requestQueue.Enqueue(new LayoutRequest
-        {
-            Handle = handle,
-            RequestId = requestId,
-            Type = LayoutRequestType.Relayout,
-            Settings = settings,
-        });
-        SignalOrDrain();
-        return requestId;
-    }
-
-    /// <summary>
-    /// Submit a streaming append request.
-    /// </summary>
-    /// <param name="handle">Client handle.</param>
-    /// <param name="element">Element to append.</param>
-    /// <param name="sourceIndex">Source index of the element.</param>
-    /// <returns>Request ID for tracking.</returns>
-    public long RequestStreamAppend(LayoutHandle handle, DrawElement element, int sourceIndex)
-    {
-        if (!IsHandleValid(handle))
-            return RejectStaleHandle(handle, nameof(RequestStreamAppend));
-
-        var requestId = Interlocked.Increment(ref _nextRequestId);
-
-        // Same as full layout: resolve the font on the caller's thread before the element is queued.
-        FontCatalog.Shared.EnsureResolved(ref element);
-
-        _requestQueue.Enqueue(new LayoutRequest
-        {
-            Handle = handle,
-            RequestId = requestId,
-            Type = LayoutRequestType.StreamAppend,
-            AppendElement = element,
-            AppendSourceIndex = sourceIndex,
-        });
-        SignalOrDrain();
-        return requestId;
-    }
-
-    /// <summary>
-    /// Submit a stream flush (finalize all lines).
-    /// </summary>
-    /// <param name="handle">Client handle.</param>
-    /// <returns>Request ID for tracking.</returns>
-    public long RequestStreamFlush(LayoutHandle handle)
-    {
-        if (!IsHandleValid(handle))
-            return RejectStaleHandle(handle, nameof(RequestStreamFlush));
-
-        var requestId = Interlocked.Increment(ref _nextRequestId);
-        _requestQueue.Enqueue(new LayoutRequest
-        {
-            Handle = handle,
-            RequestId = requestId,
-            Type = LayoutRequestType.StreamFlush,
+            Type = LayoutRequestType.DocumentLayout,
+            Document = document,
         });
         SignalOrDrain();
         return requestId;
@@ -357,6 +347,10 @@ public class TypographyServer : IDisposable
     /// </summary>
     public void EnsureStarted()
     {
+        // A shutdown leaves the flag set. Every later CreateHandle must reopen the server, in both the
+        // threaded and the synchronous (editor) mode; the old code reset it only on the threaded path.
+        _shutdownRequested = false;
+
         if (!UseBackgroundThread) return;
         if (_serverThread is { IsAlive: true }) return;
 
@@ -411,6 +405,8 @@ public class TypographyServer : IDisposable
     {
         while (!_shutdownRequested)
         {
+            WorkerTestGate.Wait();
+
             while (_requestQueue.TryDequeue(out var request))
             {
                 if (_shutdownRequested) return;
@@ -436,181 +432,89 @@ public class TypographyServer : IDisposable
             return;
         }
 
-        // A superseded request has no consumer left: the caller already replaced its request id, and the
-        // queue it would be delivered through is unbounded. Dropping it here is what keeps rapid resizes
-        // from filling the queue with results nobody will read.
-        if (state.IsCancelled)
-            return;
-
-        try
+        // Serialize the whole request against release, cache clearing and the next submission. The gate is
+        // also what makes "a superseded request never runs" checkable: the request id cannot change while
+        // the decision is being made.
+        lock (state.Gate)
         {
-            switch (request.Type)
+            if (state.IsDisposed)
+                return;
+
+            // A full layout or relayout supersedes every request submitted before it. Stream requests are
+            // incremental, so they are superseded only by a newer full layout, not by one another.
+            if (state.IsSuperseded(request))
+                return;
+
+            Interlocked.Increment(ref _executedRequests);
+            _processEnteredForTests?.Invoke();
+            _processReleaseForTests?.Wait();
+
+            try
             {
-                case LayoutRequestType.FullLayout:
-                    ProcessFullLayout(request, state);
-                    break;
-
-                case LayoutRequestType.Relayout:
-                    ProcessRelayout(request, state);
-                    break;
-
-                case LayoutRequestType.StreamAppend:
-                    ProcessStreamAppend(request, state);
-                    break;
-
-                case LayoutRequestType.StreamFlush:
-                    ProcessStreamFlush(request, state);
-                    break;
+                if (request.Type == LayoutRequestType.DocumentLayout)
+                    ProcessDocumentLayout(request, state);
+            }
+            catch (Exception ex)
+            {
+                state.EnqueueResult(new LayoutResult
+                {
+                    Handle = request.Handle,
+                    RequestId = request.RequestId,
+                    Error = ex.Message,
+                });
             }
         }
-        catch (Exception ex)
-        {
-            state.EnqueueResult(new LayoutResult
-            {
-                Handle = request.Handle,
-                RequestId = request.RequestId,
-                Error = ex.Message,
-            });
-        }
     }
 
-    /// <summary>
-    /// Attach the engine's diagnostics to a result. Every result carries them so that cost and
-    /// layout-quality signals (prohibited skips, forced breaks) need no opt-in to be observable.
-    /// </summary>
-    /// <param name="result">The result being published.</param>
-    /// <param name="state">Handle state owning the engine the numbers come from.</param>
-    /// <param name="elements">Flattened element stream (counts the flatten phase).</param>
-    /// <param name="lines">Laid-out lines.</param>
-    /// <returns>The same result, with diagnostics filled in.</returns>
-    private static LayoutResult WithDiagnostics(
-        LayoutResult result,
-        HandleState state,
-        List<LayoutElement> elements,
-        IReadOnlyList<LayoutLine> lines)
+    /// <summary>Lay out a document request and publish both the document and flattened result views.</summary>
+    /// <param name="request">The document request being processed.</param>
+    /// <param name="state">Handle state that receives the result.</param>
+    private void ProcessDocumentLayout(LayoutRequest request, HandleState state)
     {
-        result.LineCount = lines.Count;
-        result.ElementCount = elements.Count;
-        result.ProhibitedBreakSkips = state.Engine.LastProhibitedBreakSkips;
-        result.Timings = state.Engine.LastTimings;
-        return result;
-    }
-
-    private static void ProcessFullLayout(LayoutRequest request, HandleState state)
-    {
-        state.Engine.Settings = request.Settings;
-
-        if (request.Elements == null || request.Elements.Length == 0)
-        {
-            state.EnqueueResult(new LayoutResult
-            {
-                Handle = request.Handle,
-                RequestId = request.RequestId,
-                Elements = [],
-                ContentSize = Vector2.Zero,
-            });
+        if (request.Document is null)
             return;
-        }
 
-        // Store source elements for block expansion
-        state.SourceElements = request.Elements;
+        TypographyDocumentLayoutResult document = TypographyDocumentLayout.Layout(request.Document, _loggerFactory);
+        var lines = new List<LayoutLine>();
+        var elements = new List<LayoutElement>();
 
-        // Prepare + Layout. The element stream is flattened before diagnostics are read so that the
-        // flatten phase is part of the reported time.
-        var lines = state.Engine.PrepareAndLayout(request.Elements.AsSpan(), out var contentSize);
-        var elements = state.Engine.GetLayoutElements(state.SourceElements);
-
-        state.EnqueueResult(WithDiagnostics(
-            new LayoutResult
-            {
-                Handle = request.Handle,
-                RequestId = request.RequestId,
-                Elements = elements,
-                Lines = lines,
-                ContentSize = contentSize,
-            },
-            state,
-            elements,
-            lines));
-    }
-
-    private static void ProcessRelayout(LayoutRequest request, HandleState state)
-    {
-        state.Engine.Settings = request.Settings;
-
-        var prepared = state.Engine.CurrentPreparedContent;
-        if (prepared == null)
+        if (document.FlowElements is { } flowElements)
         {
-            state.EnqueueResult(new LayoutResult
+            elements.AddRange(flowElements);
+            foreach (TypographyPageLayout page in document.Pages)
             {
-                Handle = request.Handle,
-                RequestId = request.RequestId,
-                Error = "No PreparedContent cached. Call RequestFullLayout first.",
-            });
-            return;
+                foreach (TypographyRegionLayout region in page.Regions)
+                    lines.AddRange(region.Lines);
+            }
+        }
+        else
+        {
+            foreach (TypographyPageLayout page in document.Pages)
+            {
+                foreach (TypographyRegionLayout region in page.Regions)
+                {
+                    foreach (LayoutLine line in region.Lines)
+                    {
+                        lines.Add(line);
+                        elements.AddRange(line.Elements);
+                    }
+                }
+            }
         }
 
-        var lines = state.Engine.Layout(prepared, out var contentSize);
-        var elements = state.Engine.GetLayoutElements(state.SourceElements);
-
-        state.EnqueueResult(WithDiagnostics(
-            new LayoutResult
-            {
-                Handle = request.Handle,
-                RequestId = request.RequestId,
-                Elements = elements,
-                Lines = lines,
-                ContentSize = contentSize,
-            },
-            state,
-            elements,
-            lines));
-    }
-
-    private static void ProcessStreamAppend(LayoutRequest request, HandleState state)
-    {
-        if (request.AppendElement == null) return;
-
-        var element = request.AppendElement.Value;
-        state.Engine.Append(element, request.AppendSourceIndex);
-
-        var elements = state.Engine.GetLayoutElements();
-        var lines = state.Engine.Lines;
-
-        state.EnqueueResult(WithDiagnostics(
-            new LayoutResult
-            {
-                Handle = request.Handle,
-                RequestId = request.RequestId,
-                IsProgressive = true,
-                Elements = elements,
-                Lines = lines,
-                ContentSize = state.Engine.ContentSize,
-            },
-            state,
-            elements,
-            lines));
-    }
-
-    private static void ProcessStreamFlush(LayoutRequest request, HandleState state)
-    {
-        state.Engine.Flush();
-
-        var elements = state.Engine.GetLayoutElements();
-        var lines = state.Engine.Lines;
-
-        state.EnqueueResult(WithDiagnostics(
-            new LayoutResult
-            {
-                Handle = request.Handle,
-                RequestId = request.RequestId,
-                Elements = elements,
-                Lines = lines,
-                ContentSize = state.Engine.ContentSize,
-            },
-            state,
-            elements,
-            lines));
+        state.EnqueueResult(new LayoutResult
+        {
+            Handle = request.Handle,
+            RequestId = request.RequestId,
+            Elements = elements,
+            Lines = lines,
+            ContentSize = document.ContentSize,
+            PageCount = document.Pages.Count,
+            Warnings = document.Warnings,
+            LineCount = lines.Count,
+            ElementCount = elements.Count,
+            Document = document,
+        });
     }
 
     // ── Per-Handle state ──
@@ -621,37 +525,39 @@ public class TypographyServer : IDisposable
         public ConcurrentQueue<LayoutResult> ResultQueue { get; } = new();
 
         /// <summary>
-        /// Source DrawElement array from the last FullLayout request.
-        /// Retained for block expansion in <see cref="TypographyEngine.GetLayoutElements(DrawElement[])"/>.
+        /// Serializes every use of the engine: request execution, cache clearing and disposal. The
+        /// server thread and the main thread both reach this state, and the engine is single-writer.
         /// </summary>
-        public DrawElement[]? SourceElements;
+        public Lock Gate { get; } = new();
 
-        private CancellationTokenSource _cts = new();
-        private bool _disposed;
+        private volatile bool _disposed;
+        private long _latestStructuredRequestId;
 
-        public HandleState()
+        public HandleState(ILoggerFactory loggerFactory)
         {
-            Engine = new TypographyEngine(new TypographySettings());
+            Engine = new TypographyEngine(new TypographySettings(), loggerFactory);
         }
 
-        public bool IsCancelled => _cts.IsCancellationRequested;
+        public bool IsDisposed => _disposed;
 
-        public void Cancel()
-        {
-            _cts.Cancel();
-        }
+        /// <summary>
+        /// Whether a newer full layout or relayout has replaced this request. Stream requests are
+        /// incremental and only lose to a newer full layout, never to one another.
+        /// </summary>
+        /// <param name="request">Request being considered.</param>
+        /// <returns>True when the request must not run.</returns>
+        public bool IsSuperseded(in LayoutRequest request) =>
+            request.RequestId < Volatile.Read(ref _latestStructuredRequestId);
 
-        public void CancelAndRenew()
-        {
-            _cts.Cancel();
-            _cts.Dispose();
-            _cts = new CancellationTokenSource();
-        }
+        public void Supersede(long requestId) =>
+            Volatile.Write(ref _latestStructuredRequestId, requestId);
 
         public void ClearPreparedContent()
         {
-            Engine.Reset();
-            SourceElements = null;
+            lock (Gate)
+            {
+                Engine.Reset();
+            }
         }
 
         /// <summary>
@@ -672,11 +578,12 @@ public class TypographyServer : IDisposable
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            _cts.Cancel();
-            _cts.Dispose();
-            Engine.Dispose();
+            lock (Gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                Engine.Dispose();
+            }
         }
     }
 }

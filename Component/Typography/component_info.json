@@ -23,6 +23,8 @@
         "version": ">=0.3.18"
       }
     ],
-    "components": []
+    "components": [
+      "GodotSkia"
+    ]
   }
 }
