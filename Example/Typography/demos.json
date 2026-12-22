@@ -1,49 +1,59 @@
 {
   "demos": [
     {
-      "scene": "ChineseSimplifiedDemo.tscn",
-      "title": "Simplified Chinese",
-      "description": "Line-start and line-end prohibition (a full stop or a comma never starts a line, an opening bracket never ends one), a run of marks at a line end squeezed into half an em, the quarter-em gap the engine inserts between CJK and Latin, and a reading (pinyin) set above the characters with its tone marks. The last paragraph is justified, and every paragraph is indented by two characters - the language's own default."
+      "scene": "SpecChineseSimplifiedDemo.tscn",
+      "title": "Language specification · Simplified Chinese",
+      "description": "A self-explanatory document that states clreq's Simplified Chinese conventions and demonstrates each one in the same page flow: prohibition, punctuation squeezing, CJK/Latin spacing, pinyin and alignment. The same continuous flow document then continues with the language's vertical section."
     },
     {
-      "scene": "ChineseTraditionalDemo.tscn",
-      "title": "Traditional Chinese",
-      "description": "The traditional quotation marks and the centred ellipsis, and Bopomofo beside each character: one reading per character, set down a column of its own even in horizontal writing, at half the base size. The line grows for the band the annotation sits in, so nothing overlaps the line above it."
+      "scene": "SpecChineseTraditionalDemo.tscn",
+      "title": "Language specification · Traditional Chinese",
+      "description": "A self-explanatory Traditional Chinese specification document: quotation forms, centred ellipsis, Bopomofo beside characters and the convention's line-end behaviour, followed by the demonstrations inside the same continuous flow document and its vertical section."
     },
     {
-      "scene": "JapaneseDemo.tscn",
-      "title": "Japanese",
-      "description": "jlreq's prohibition at the line head and the line end (small kana, the prolonged sound mark, brackets), furigana over a whole word as well as over a single character, and emphasis dots above the characters. The half em after a line-ending stop is preserved rather than trimmed."
+      "scene": "SpecJapaneseDemo.tscn",
+      "title": "Language specification · Japanese",
+      "description": "A self-explanatory Japanese specification document: jlreq prohibition, line-end punctuation, furigana, emphasis dots and line breaking, each rule paired with its demonstration in one continuous flow document and its vertical section."
     },
     {
-      "scene": "KoreanDemo.tscn",
-      "title": "Korean",
-      "description": "klreq's prohibition set, the narrow sentence marks of horizontal writing (a period and a comma drawn where the wide ones were written), and Hangul mixed with Hanja and Latin in one line. klreq states no annotation convention, so this sample carries none - which is the honest answer for the language."
+      "scene": "SpecKoreanDemo.tscn",
+      "title": "Language specification · Korean",
+      "description": "A self-explanatory Korean specification document: klreq prohibition, narrow sentence marks, Hangul/Hanja/Latin mixing and the absence of an annotation convention, in one continuous flow document."
     },
     {
-      "scene": "EnglishDemo.tscn",
-      "title": "English",
-      "description": "Line breaking at spaces, automatic hyphenation where a language's patterns allow it, and the author's own break: the second paragraph carries a soft hyphen, and a line that reaches it continues on the next line with a hyphen. The second paragraph is justified in a narrow measure."
+      "scene": "SpecEnglishDemo.tscn",
+      "title": "Language specification · English",
+      "description": "A self-explanatory English specification document: UAX #14 line breaking, automatic hyphenation, justification and author-controlled breaks, with each rule followed by an example in one continuous flow document."
     },
     {
-      "scene": "RightToLeftDemo.tscn",
-      "title": "Arabic and Hebrew",
-      "description": "The direction comes from the language, not from the request: each paragraph fills from its right edge, the runs of a mixed line are put in visual order, and paired characters (brackets, quotation marks) are drawn as their mirror image."
+      "scene": "SpecRightToLeftDemo.tscn",
+      "title": "Language specification · Right-to-left",
+      "description": "A self-explanatory right-to-left specification document: language-derived direction, visual ordering, mirrored paired marks and mixed Latin/number runs in one continuous flow document."
     },
     {
-      "scene": "VerticalDemo.tscn",
-      "title": "Vertical writing",
-      "description": "Lines are columns that advance leftward from the content box' right edge, and a line's length is the column height. The furigana and the emphasis dots sit on the column's own side (its right), and a Latin word or a number is shaped the way it reads and then turned a quarter turn, so it reads on down the column instead of spacing its letters out to full-width cells."
+      "scene": "DocumentModelDemo.tscn",
+      "title": "Document model: one region, one page",
+      "description": "An excerpt from Journey to the West submitted as a single-page TypographyDocument: one region, one column slot, paragraphs inside it. This is the smallest useful document model; the next example adds columns, shared page furniture and pagination."
     },
     {
-      "scene": "MixedLanguagesDemo.tscn",
-      "title": "One document, several languages",
-      "description": "The Simplified Chinese, Traditional Chinese and English paragraphs declare their language; the Japanese one declares nothing and is read for what it is, because its text carries kana. So its furigana goes above the characters while the Bopomofo paragraph sets its own beside them - the same document, two conventions."
+      "scene": "DocumentPagesDemo.tscn",
+      "title": "Document model: generated page cards",
+      "description": "Pages generated from the Journey to the West excerpt are drawn as cards: page body regions, shared header and footer, separator rules and the resolved page label. Pages are kept large and reached through a scroll container. Chapters are loaded and laid out as the gallery approaches the bottom, so the whole book is never laid out at once."
     },
     {
-      "scene": "LineBreakingStressDemo.tscn",
-      "title": "Line breaking under pressure",
-      "description": "A very narrow measure: runs of punctuation, a mark that would start the next line and is allowed to hang past the edge instead, an ellipsis and a dash that may not split, and numbers that stay with their units."
+      "scene": "BookStructureDemo.tscn",
+      "title": "Document model: cover, body, back cover",
+      "description": "The page gallery wraps the body in host-defined cover and back-cover sections. Those sections suppress headers, footers and page numbering; the body restarts at page 1. The host still owns their meaning, while the engine only applies their page policies and ordering."
+    },
+    {
+      "scene": "DocumentVerticalPagesDemo.tscn",
+      "title": "Document model: vertical page cards",
+      "description": "The same page-card gallery with vertical body regions: each column slot is drawn down its own block axis, while the shared header, footer, rules and page labels stay horizontal. It shows that writing mode belongs to the region, not to the page."
+    },
+    {
+      "scene": "DocumentTocDemo.tscn",
+      "title": "Document model: host-generated TOC",
+      "description": "The host first lays out the body, collects heading page labels from TypographyDocumentLayoutResult.Headings, inserts a TOC section between the cover and body, then lays out again. The TOC is ordinary host content; the engine only returns the heading map and applies section policies."
     }
   ]
 }

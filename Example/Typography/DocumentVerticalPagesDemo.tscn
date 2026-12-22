@@ -1,0 +1,67 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Example/Typography/DocumentPageCanvas.cs" id="1_pages"]
+
+[node name="DocumentVerticalPagesDemo" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.08, 0.09, 0.11, 1)
+
+[node name="Page" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 18
+
+[node name="Column" type="VBoxContainer" parent="Page"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Page/Column"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.88, 0.91, 0.96, 1)
+text = "Typography document model · vertical page cards"
+
+[node name="Overlay" type="CheckBox" parent="Page/Column"]
+text = "显示辅助基线（元素盒 / 行盒 / 基线 / 注音）"
+
+[node name="Scroll" type="ScrollContainer" parent="Page/Column"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Pages" type="Control" parent="Page/Column/Scroll" node_paths=PackedStringArray("OverlayToggle")]
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 0
+mouse_filter = 2
+script = ExtResource("1_pages")
+OverlayToggle = NodePath("../../Overlay")
+FontSize = 18
+PageWidth = 1000.0
+PageHeight = 1000.0
+PageGap = 32.0
+PageScale = 1.0
+Columns = 2
+WritingMode = 1
