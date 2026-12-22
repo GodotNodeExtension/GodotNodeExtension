@@ -212,18 +212,18 @@ one line of the stream, in drawing order
   Text, with a HyphenRun      the hyphen the line broke with, drawn after that element's glyphs
   Text, with Emphasis         the emphasis mark, on its own side of the character
   Text, with Ruby             the annotation, in its band or beside its base character
-  Image / ExtensionRegion     the inline objects the caller owns
+  Image / ExtensionInline     the inline objects the caller owns
   Action                      nothing: a trigger point, not ink
 ```
 
 Dispatch on `Type`, and treat an element that is invisible as absent: a `Rect`, `Line`, `Image` or
-`ExtensionRegion` with a zero size draws nothing, an `Action` is never drawn, and a text element without a
+`ExtensionInline` with a zero size draws nothing, an `Action` is never drawn, and a text element without a
 glyph run draws nothing through the glyph path (it is the string-path exception described above).
 
 ```csharp compile
 static bool NeedsDrawing(LayoutElement element) => element.Type switch
 {
-    DrawElement.ElementType.Action => false,                        // a trigger point, not ink
+    DrawElement.ElementType.ExtensionBlock => false,                // a block region is not ink on the line
     DrawElement.ElementType.Text => element.GlyphRun is not null,   // text with no run draws nothing
     _ => element.Size.X > 0f || element.Size.Y > 0f,                // a box needs a size to be visible
 };
@@ -375,11 +375,23 @@ element says where it is, which line it is on and why. The overlays worth having
 ```text
 line boxes        LayoutLine.Y .. Y + Height, along the block axis
 baselines         BaselineY of every element that has one, and a column's centre line across it
-element boxes     Position, then Size along the inline axis and the block axis
+annotation lines  the ruby baseline: BaselineY across InkStart..InkEnd along a line, or the column's
+                  centre line over the same ink range from BaselineY down a column
+unit ink boxes    the outer contour of every smallest unit the layout placed: an element's own glyphs, the
+                  annotation it carries, the emphasis mark on it - drawn from the glyph outlines, so each box
+                  holds exactly what is painted
 line intervals    Spans, plus LineLeft / LineRight / LineIndent for the first one
 labels            CharClass, SpanIndex, LineIndex and Reason on each box
 counters          LineCount, ProhibitedBreakSkips and Timings for the frame
 ```
+
+The boxes mark the **drawing** of each unit, not the geometry the unit was given. The two are different numbers and
+they disagree exactly where a reader most needs them to agree: a Bopomofo annotation sits in the outer half of its
+character's cell, so a box around the cell touches the cell's edge while the annotation's ink is plainly inside it, and
+a box around a character's advance is wider than the glyph in it. A reader who checks the picture against the boxes is
+asking "did each thing end up where the layout meant it to", and only the ink answers that. What the layout reserved -
+advances, the room beside an annotated character, the band above a line - is a number in a layout dump, where it can be
+read without being confused for a drawing.
 
 The counters are the cheapest part and explain the most: `ProhibitedBreakSkips` says a line ended earlier
 than its width would have allowed because a prohibition refused the break, and `Timings.CompileMs` says

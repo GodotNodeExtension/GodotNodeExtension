@@ -52,38 +52,47 @@ server can answer that. `TypographyServer.IsHandleValid(handle)` is that answer.
 
 A **stale** handle — released, or created before a shutdown — is refused loudly instead of silently:
 
-- the submission returns `TypographyServer.NotSubmitted` (`0`) and logs a warning naming the handle and the
-  generation gap;
+- the submission returns `TypographyServer.NotSubmitted` (`0`) and sends a warning to the injected logger, naming
+  the handle and the generation gap;
 - `RejectedRequests` counts it, so a consumer that ignores the return value still leaves a trace.
 
 `0` is never a valid request id, so a caller that compares ids can tell "refused" from "still pending" — the two
 states a stale handle used to make indistinguishable by producing no result at all.
 
+## Logging
+
+The typography component has **no built-in logger** and never writes to Godot or the console itself. It uses the
+standard .NET logging abstractions (`Microsoft.Extensions.Logging`) and waits for the host to inject a factory:
+
+```csharp
+TypographyServer server = TypographyServer.Instance;
+server.ConfigureLoggerFactory(loggerFactory);   // before CreateHandle()
+LayoutHandle handle = server.CreateHandle();
+```
+
+- the server and every `TypographyEngine` it creates use `ILogger<T>` from that factory;
+- without injection, `NullLoggerFactory` is used and nothing is logged;
+- a directly constructed `TypographyEngine` can take the factory in its constructor;
+- `LayoutResult.Warnings` remains structured data; the injected logger is how those warnings reach a console,
+  file, Serilog, or a Godot adapter chosen by the host.
+
 ## Requesting a layout
 
 | Request | What it runs | Use it for |
 |---|---|---|
-| `RequestFullLayout(handle, elements, settings)` | Compile the submitted elements, then lay them out | Everything the text itself changes: a new document, edited text, another font or language |
-| `RequestRelayout(handle, settings)` | Lay out the **cached** compiled content | A width change (a window resize, a different `MaxWidth`/`MaxHeight`) or a settings change that leaves the text alone |
-| `RequestStreamAppend(handle, element, sourceIndex)` | Compile and place one more element | Text that arrives as it is produced: a typewriter, a streaming log |
-| `RequestStreamFlush(handle)` | Finalize the lines built so far | The end of such a stream |
+| `RequestDocumentLayout(handle, document)` | Lay out the Region-based document model | Documents that use regions and page/column organization; use `TypographyDocumentMode.Flow` for a scrolling flow |
 
 Every call returns a `long` request id; `NotSubmitted` means it was refused (a stale handle). **A new request on a
 handle cancels the one before it**: the superseded request is dropped rather than queued and its result is replaced
 rather than kept, so a burst of resizes cannot fill a queue with geometry nobody will read. Only the newest id on a
 handle is worth acting on.
 
-`RequestFullLayout` resolves the platform font of every element **on the calling thread**, before the request
-reaches the layout thread. That is deliberate: it is the single entry point every producer goes through, so no
-producer has to remember it, and the layout thread never touches a font resource. An element stream with no
-elements at all is not an error — the result comes back empty, with no elements and no error message.
+`RequestDocumentLayout` resolves the platform font of every element **on the calling thread**, before the request
+reaches the layout thread. That is deliberate: the layout thread never touches a font resource. A document with no
+elements is not an error — the result comes back empty, with no elements and no error message.
 
-`RequestRelayout` cannot invent the content it reuses. With nothing cached it still answers, with a result whose
-`Error` says `No PreparedContent cached. Call RequestFullLayout first.`, so a caller that resizes before it ever
-laid out should submit a full layout first.
-
-`RequestStreamAppend` delivers **progressive** results (`LayoutResult.IsProgressive` is `true`): the lines may still
-gain elements at their end, so a consumer should not freeze them. `RequestStreamFlush` delivers the final one.
+Changing the width or text means building and submitting a new `TypographyDocument`; the document request creates
+its per-region engines while laying it out.
 
 ## Reading the results back
 
@@ -204,12 +213,25 @@ DrawElement[] elements =
     },
 ];
 
-// Compile this text once; the width may change later without compiling again.
-long requestId = server.RequestFullLayout(handle, elements, new TypographySettings
+var flow = new RegionLayout
 {
-    MaxWidth = 320f,
+    WritingMode = WritingMode.HorizontalTb,
+    BlockExtent = 320f,
+    Expansion = RegionExpansion.GrowInline,
+};
+var paragraph = new ParagraphLayout();
+paragraph.Elements.AddRange(elements);
+flow.Paragraphs.Add(paragraph);
+var document = new TypographyDocument
+{
+    Mode = TypographyDocumentMode.Flow,
+    FlowDirection = FlowDirection.Vertical,
     LanguageTag = "zh-Hans",
-});
+    Page = new PageStyle { Size = new Vector2(320f, 1f) },
+};
+document.Regions.Add(flow);
+
+long requestId = server.RequestDocumentLayout(handle, document);
 
 // Once per frame, on the main thread:
 if (server.TryGetResult(handle, out LayoutResult result) && result.RequestId == requestId)
@@ -218,14 +240,5 @@ if (server.TryGetResult(handle, out LayoutResult result) && result.RequestId == 
     {
         _ = element.GlyphRun;        // draw it: nothing here has to be measured or shaped again
     }
-
-    _ = result.Timings.CompileMs;    // 0 when a relayout reused the compiled content
 }
-
-// A width change costs the cheap half only.
-long resized = server.RequestRelayout(handle, new TypographySettings
-{
-    MaxWidth = 480f,
-    LanguageTag = "zh-Hans",
-});
 ```

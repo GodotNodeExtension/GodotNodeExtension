@@ -46,10 +46,12 @@ float baseline = axes.Block(element.Position) + 12f;
 |---|---|---|---|
 | `Handle` | `LayoutHandle` | 本结果所属的客户端句柄。 | 与提交请求时用的句柄比对。被关停作废的句柄根本不会产生结果，所以不要在上面无限等待。 |
 | `RequestId` | `long` | 提交请求时返回的编号。 | 只对最新一次请求的编号作出响应；被取代的结果是直接丢弃，而不是排队。 |
-| `IsProgressive` | `bool` | 流式追加的结果（部分结果）为 `true`，最终结果为 `false`。 | 部分结果结尾还可能继续增长，不要把它冻结。 |
 | `Elements` | `List<LayoutElement>?` | 扁平化后的元素流，按绘制顺序——背景在它所衬的文字之前。 | 主要输出，按顺序绘制。只有在 `Error` 有值时才是 `null`。 |
 | `Lines` | `IReadOnlyList<LayoutLine>?` | 排版好的行，每行持有落在它上面的元素。 | 用于行级几何与命中测试；元素位置与 `Elements` 里是同一批对象。 |
-| `ContentSize` | `Vector2` | 内容在各轴上的范围，映射到内容空间：inline 范围（最长行伸到多远）与 block 范围（最后一行的末端），各加末尾的 `Padding`。它覆盖的是**渲染器实际绘制的东西**，不只是元素自己的盒子：注音可以比它标的字更宽、着重号则居中在盒子之外，两者都算在范围内。 | 用它给滚动区域或绘制表面定尺寸。横排下这一对读作宽与高；竖排下第一个分量是列延伸到多远、第二个是最长列的长度。 |
+| `ContentSize` | `Vector2` | 内容在各轴上的范围，映射到内容空间：inline 范围（最长行伸到多远）与 block 范围（最后一行的末端），各加末尾的 `Padding`。分页请求下它是**一页的页盒**（`MaxWidth × MaxHeight`），因为行各自带着页码。它覆盖的是**渲染器实际绘制的东西**，不只是元素自己的盒子：注音可以比它标的字更宽、着重号则居中在盒子之外，两者都算在范围内。 | 用它给滚动区域或绘制表面定尺寸。横排下这一对读作宽与高；竖排下第一个分量是列延伸到多远、第二个是最长列的长度。 |
+| `PageCount` | `int` | 页数：空文档为 0，连续流为 1，双轴受限的请求为实际页数。 | 用 `LayoutLine.PageIndex` / `LayoutElement.PageIndex` 选页；一次绘制一个页盒。 |
+| `Warnings` | `IReadOnlyList<TypographyWarning>` | linter 给出的软性规则诊断；所有被检查的需求都满足时为空。它们永远不改变几何或内容。 | 记录或展示；`Action` 说明需要调整断行、页面策略还是内容本身。 |
+| `Document` | `TypographyDocumentLayoutResult?` | 基于区域的文档结果；文档模型请求才有值。 | 用 `Pages` / `Regions` 做页/区域感知绘制；`Elements` 与 `Lines` 是同一批行的扁平视图。 |
 | `Error` | `string?` | 失败信息（重排时没有可复用的缓存内容也走这里）。 | 非空表示 `Elements`/`Lines` 缺失：应上报而不是绘制。 |
 | `IsCancelled` | `bool` | 请求在完成前被取代。 | 丢弃该结果。 |
 | `LineCount` | `int` | 结果中的行数。 | 诊断用。 |
@@ -98,11 +100,11 @@ LayoutResult
 | `ClusterEnd` | `int` | 下标，上下文局部 | `-1` = 未知 | 覆盖的最后一个簇之后一位；目前等于 `ClusterStart + 1`。 | 覆盖检查时保留为区间；将来的簇模型可能一次覆盖多个簇。 |
 | `SpanIndex` | `int` | 下标 | 普通单区间行上为 `0` | 本元素被放进的区间在行的 `Spans` 中的下标。 | 把元素放在它被放进的那个区间里；`LineLeft`/`LineRight` 只描述第一个区间。 |
 | `LineIndex` | `int` | 下标 | `-1` = 未知 | 本元素所在 `LayoutLine` 的下标。由块自身子排版展开出来的元素带的却是块**内部**行的下标，并带有 `Reason` 标记。 | 先看 `Reason` 区分文档行与块内部行，再决定是否相信这个下标。 |
+| `PageIndex` | `int` | 下标 | `0` | 本元素所在的零基页码；连续流中为 0。 | 选页绘制；元素位置仍在内容坐标系里。 |
 | `Direction` | `TextDirection` | -- | -- | 本元素生效的基础文本方向。 | 告诉消费者元素内容从区间的哪一侧开始。目前这里只写 `LeftToRight`；右向左 run 的视觉顺序体现为行内元素的先后顺序。 |
 | `DisplayText` | `string?` | -- | `null` = 与源文本一致 | 发生显示形态替换时（引号体系、省略号、句点、镜像括号）实际要画的文本。 | 非空时画它。替换永不改变 `SourceRange`。 |
 | `GlyphRun` | `GlyphRun?` | -- | `null` = 该元素自身没有文本（背景、线、标记） | 从 run 自身原点定位的已塑形字形。 | 画这些字形，绝不再塑形一次——这正是“画出来的”与“量出来的”不会漂移的原因。 |
 | `Reason` | `string?` | -- | `null` = 断行器产出的普通簇；非空 = 被行首行末规则标注，或由装配阶段合成/展开 | 该元素几何如此的原因。**合成**的取值：`MergedInlineBackground`、`BlockDecoration:Background`、`BlockDecoration:LeftBorder`、`BlockDecoration:Marker`、`BlockDecoration:MarkerElement`、`FixedSizeBlockContent`、`AutoSizeBlockContent`、`HyphenationBreak`。**行首行末规则标注的真文本**：`HangingPunctuation`（标点悬出行末边缘）、`OpeningBracketHalfWidth`（行首开括号让出始侧半字）。 | 合成的那批自身不携带源文本（断行处插入的连字符 `SourceRange` 为空、`ClusterStart == -1`），在选择、复制、命中测试里应当跳过。**后两个是真文本**：text、range、cluster 索引都是真的，跳过它们会丢掉读者看得见的字符。它们也是 dump 能自我解释的原因。 |
-| `Type` | `DrawElement.ElementType` | -- | -- | 元素类型：`Text`、`Rect`、`Line`、`Image`、`ExtensionRegion`、`Action`。 | 据此分派绘制。 |
 | `Color` | `Color` | -- | -- | 绘制用颜色。 | 设置了 `SyntaxSpans` 时按 span 覆盖。 |
 | `Text` | `string?` | -- | 非文本元素为 `null` | 要渲染的文本内容。 | 只要有 `GlyphRun` 就只是参考信息；设置了 `DisplayText` 时画的是 `DisplayText`。 |
 | `Font` | `Font?` | -- | 非文本元素为 `null` | 文本渲染用字体资源。 | 只在回退路径（没有 `GlyphRun`）和装饰上需要；已塑形的 run 用自己的 id 指认字体。 |
@@ -123,10 +125,8 @@ LayoutResult
 | `Texture` | `Texture2D?` | -- | `null` = 无 | 要绘制的贴图。 | 用于 `Image` 元素。 |
 | `LinkUrl` | `string?` | -- | `null` = 不是链接 | 链接命中测试用的 URL。 | 设置时把元素盒子当作链接做命中测试。 |
 | `ElementId` | `int` | -- | -- | 选择跟踪用的唯一元素 id。 | 跨帧的选择身份；与 `SourceRange` 合起来标识一段文本。 |
-| `ExtensionId` | `int` | 下标 | `-1` = 不是扩展 | 生效的扩展区域下标。 | 据此分派 `ExtensionRegion` 的绘制。 |
+| `ExtensionId` | `int` | 下标 | `-1` = 不是扩展 | 生效的扩展区域下标。 | 据此分派 `ExtensionInline` 的绘制。 |
 | `ExtensionContent` | `string?` | -- | `null` = 无 | 传给块扩展的原始内容。 | |
-| `ActionTag` | `string?` | -- | `null` = 无动作 | 动作标识。 | 元素被激活时触发该动作。 |
-| `ActionPayload` | `Variant` | -- | 默认 `Variant` = 无载荷 | 随动作信号传出的可选数据。 | |
 | `CharacterIndex` | `int` | 字符下标 | -- | 打字机进度用的全局字符下标。 | 逐簇重算（源下标 + 簇内偏移），于是同一个源元素变出的多个元素之间仍然单调。合成元素可能留在 `0`。 |
 | `CharacterCount` | `int` | 字符数 | 非文本元素为 `0` | 本元素的字符数。 | 与 `Glyph.ClusterStart` 比较来揭示文本前缀；带 `Reason` 的合成元素不计入。 |
 | `TextEffectId` | `int` | 下标 | `-1` = 无效果 | 文本效果注册表下标。 | 把该效果作用于元素的字形。 |
@@ -164,6 +164,7 @@ static float BaselineOrFallback(LayoutElement element, float ascentFromFont) =>
 | 字段 | 类型 | 单位 | 含义 | 消费规则 |
 |---|---|---|---|---|
 | `Y` | `float` | px，块向轴 | 该行起始边在块向轴上的坐标：横排即 Y，竖排即该列自身的坐标。 | 与块向坐标（`BaselineY`、`Block(Position)`）比较，竖排下永远不要与 Y 比较。 |
+| `PageIndex` | `int` | 下标 | 本行所在的零基页码；连续流中为 0。 | 选页绘制；块向坐标仍是文档坐标，绘制一页时按该页自己的原点偏移。 |
 | `Height` | `float` | px，块向范围 | 行盒：`ExtraAbove + Ascent + Descent + ExtraBelow + LineSpacing`（正的行距在这之后再加上）。 | 用于行级命中测试与 `BackgroundFillLine`；不要用字体度量重算。 |
 | `ExtraAbove` | `float` | px | 文本盒在块向**起始**侧之外需要的空间：注音带，或旁置注音列伸出盒子之外的那部分。 | 属于 `Height`；带注音的行因此更高。渲染器只需通过 `Height` 感知它。 |
 | `ExtraBelow` | `float` | px | 块向**末端**侧在 `Descent` 之外需要的空间：字下的着重号、下划线，或注音列的伸出部分。 | 同上。 |
@@ -253,8 +254,10 @@ static void DrawLineRun(in GlyphRun run, Action<Glyph, float, float> drawGlyph)
 | `X` | `float` | px | 注音在内容空间的 X。沿行时：它的左边缘。沿列时：该列的**中线**。 | 含义由 `Orientation` 选择；两种情况不是同一条边。 |
 | `BaselineY` | `float` | px | 沿行时：注音自己的基线。沿列时：该列起始处的坐标（块向轴上的位置；注音墨迹从这里沿列的走向生长）。 | `Orientation` 为 `Vertical` 时不要把它当 Y 读。 |
 | `Width` | `float` | px | 注音沿**它自己**的阅读方向的延伸：各字形 advance 之和。沿行时是带的宽度，沿列时是列的高度。 | 按 `Orientation` 指的方向走 advance，而不是沿行方向走。 |
+| `InkStart`、`InkEnd` | `float` | px | 注音墨迹沿阅读方向的起止，与 `Width` 同一原点。声调符号可以悬在 `InkStart` 之前或 `InkEnd` 之后，所以它们包含没有 advance 格子的符号。 | 内容尺寸、命中测试与放置使用这组范围，不要只用 `Width`。 |
 | `BandWidth` | `float` | px | 排版为这条注音在**垂直**于它阅读方向上预留的空间；没有预留时为 `0`。行间注音拿到的是该行的注音带；旁置注音拿到的是每个被注之字加进基文 advance 的半个 em（clreq §5.5.3.2）。 | 注音是放在这块空间**之内**的，所以知道它的消费者可以把注音在自己的带里居中（即 CSS Ruby 的初始值 `ruby-align: space-around`）。为 `0` 时没有预留空间：按给定几何锚定，不要自己臆造一条带。 |
 | `Orientation` | `RubyOrientation` | -- | 注音自身怎么排：`Horizontal` 沿行，`Vertical` 沿它自己的一列向下。 | 与书写模式无关：横排段落也可以带一列（注音符号，clreq §5.5.3.1）。 |
+| `Rotation` | `GlyphRotation` | -- | 注音字形的旋转：假名/注音符号为 `None`，列中的拉丁注音为 `ClockwiseQuarter`。 | 像竖排西文 run 一样按旋转字形从 run 原点绘制。 |
 | `Reason` | `string?` | -- | 由哪种分布放置：`Ruby:Mono`、`Ruby:Jukugo`、`Ruby:Group`。 | 诊断与 dump 用。 |
 
 ```text
@@ -339,7 +342,6 @@ static IEnumerable<Boundary> Notable(IReadOnlyList<Boundary> boundaries)
 | `IsBold`、`IsItalic`、`IsStrikethrough`、`IsUnderline`、`IsSubscript`、`IsSuperscript` | 同名 | 透传 | 样式已经烙进塑形结果；这些标志留给装饰，以及需要样式而非形状的消费者。 |
 | `Color` | `LayoutElement.Color` | 透传 | `SyntaxSpans` 会按 span 覆盖。 |
 | `SyntaxSpans` | `LayoutElement.SyntaxSpans` | 透传 | |
-| `Texture`、`LinkUrl`、`ElementId`、`ExtensionId`、`ExtensionContent`、`ActionTag`、`ActionPayload`、`TextEffectId`、`CornerRadius` | 同名 | 透传 | 交互、扩展与效果元数据原样穿过排版。 |
 | `BackgroundColor`、`BackgroundPadding`、`BackgroundCornerRadius`、`BackgroundFillLine` | 同名，或一个 `Rect` | 先透传，后被合并 | 同一行上属于同一段背景的多个片段会被折成一个矩形（`Reason = MergedInlineBackground`），那些文本元素的背景字段同时被清空。 |
 | `Ruby`（注音规格：文本、分布、字号比例） | `RubyText` 与 `Ruby` | 文本透传，几何由排版决定 | 注音文本在输出上出现两次（作为源文本与在注音里）；它的字形、位置、带宽与走向都由排版决定。 |
 | `EmphasisMark`（样式） | `EmphasisMark` 与 `Emphasis` | 样式透传，几何由排版决定 | 样式保留下来，让消费者知道请求的是什么；标记字符、字号、中心点与侧别来自排版。 |

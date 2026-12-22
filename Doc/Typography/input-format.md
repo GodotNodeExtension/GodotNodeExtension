@@ -59,8 +59,8 @@ var element = new DrawElement
 | `ElementType.Rect` | Filled rectangle. | An inline non-text object: an atomic box of `Size`, placed at the pen like an image. |
 | `ElementType.Line` | Line segment. | An inline non-text object, treated exactly like `Rect` (`Size` is its box). |
 | `ElementType.Image` | Image / texture. | An inline non-text object; `Size` is its box and `Texture` what to draw. |
-| `ElementType.ExtensionRegion` | Custom draw region owned by the caller. | An inline non-text object of `Size`; `ExtensionId`/`ExtensionContent` are carried to the output untouched. |
-| `ElementType.Action` | Non-visual trigger point (a game action). | A zero-width, non-breakable marker that occupies no room and is carried through. |
+| `ElementType.ExtensionInline` | Custom draw region owned by the caller, in the flow. | An inline non-text object of `Size`, like an image: it sits at the pen with its neighbours, moves with the line's adjustments, and takes its position across the line from `VerticalAlignment` (top, middle, bottom, or on the baseline). `ExtensionId`/`ExtensionContent` are carried to the output untouched. |
+| `ElementType.ExtensionBlock` | Custom draw region owned by the caller, between paragraphs. | A block-level object of `Size`: it stands on a line of its own between the paragraphs around it and never shares a line with text. `BlockAlignment` says where it goes along that line (left, centred, right), and it wins over the paragraph's alignment. |
 | `IsParagraphBreak == true` | Paragraph separator. | Ends the current paragraph and finalizes its line; the element draws nothing and needs no text. |
 | `IsBlockEnd == true` | End of a block region opened by the preceding element with `BlockInfo` set. | Closes the block; elements after it continue in normal flow. |
 
@@ -74,7 +74,7 @@ can draw without re-deriving geometry; setting them on the way in changes nothin
 |---|---|---|---|---|---|
 | `Type` | `ElementType` | — | `Text` | What the element is (see the table above). | Yes |
 | `Position` | `Vector2` | px | `(0, 0)` | Box origin relative to the content origin. Ignored for elements in normal flow (the layout places them); it is an offset for elements inside a fixed-size block. | For fixed-size block content; otherwise ignored |
-| `Size` | `Vector2` | px | `(0, 0)` | Box size. For a non-text object it is the intrinsic size: the inline extent and the block extent. | Yes for `Image`, `Rect`, `Line`, `ExtensionRegion` |
+| `Size` | `Vector2` | px | `(0, 0)` | Box size. For a non-text object it is the intrinsic size: the inline extent and the block extent. | Yes for `Image`, `Rect`, `Line`, `ExtensionInline` |
 | `BaselineY` | `float` | px (block axis) | `NaN` | Coordinate of the text baseline along the block axis. `NaN` means "never computed". | Layout output — ignored as input |
 | `SourceRange` | `TextRange` | UTF-16 code units | `[0, 0)` | Source text range this element covers. | Layout output — ignored as input |
 | `GlyphRun` | `GlyphRun?` | — | `null` | The shaped glyphs to draw. | Layout output — ignored as input |
@@ -94,10 +94,8 @@ can draw without re-deriving geometry; setting them on the way in changes nothin
 | `Texture` | `Texture2D?` | — | `null` | Image to draw. | Yes for `Type.Image` |
 | `LinkUrl` | `string?` | — | `null` | URL for link hit testing; carried through untouched. | No |
 | `ElementId` | `int` | — | `0` | Caller-defined id for selection tracking; carried through. | No |
-| `ExtensionId` | `int` | — | `0` (`-1` = not an extension) | Index into the caller's active extension regions. | Yes for `Type.ExtensionRegion` |
+| `ExtensionId` | `int` | — | `0` (`-1` = not an extension) | Index into the caller's active extension regions. | Yes for `ElementType.ExtensionInline` |
 | `ExtensionContent` | `string?` | — | `null` | Raw content passed to the block extension (for example the code inside a fenced block). | No |
-| `ActionTag` | `string?` | — | `null` | Action identifier (for example `"shake"`, `"sfx"`). | Yes for `Type.Action` |
-| `ActionPayload` | `Variant` | — | default `Variant` (nil) | Optional data passed with the action. | No |
 | `CharacterIndex` | `int` | UTF-16 code units | `0` | Index of the element's first character in the caller's global order, used for selection and typewriter progress. | No — but it must be consistent with the text (see *Input invariants*) |
 | `CharacterCount` | `int` | UTF-16 code units | `0` | Number of characters the element covers (`0` for non-text). | No |
 | `TextEffectId` | `int` | — | `0` (`-1` = no effect) | Index into the caller's text-effect registry. The layout never applies it; the consumer draws such text from the string. | No |
@@ -119,6 +117,8 @@ can draw without re-deriving geometry; setting them on the way in changes nothin
 | `BlockInfo` | `BlockLayout?` | — | `null` | Marks the start of a block region. | No (a marker) |
 | `IsBlockEnd` | `bool` | — | `false` | Marks the end of the block region opened by the preceding `BlockInfo` element. | No (a marker) |
 | `VerticalAlignment` | `InlineVerticalAlignment` | — | `Baseline` (enum 0) | How a non-text element's height is distributed between ascent and descent: `Baseline` puts its bottom on the text baseline, `Top` aligns its top with the top of the line, `Middle` centres it on the baseline (half the height on each side), `Bottom` aligns its bottom with the bottom of the line. | No |
+| `BlockAlignment` | `BlockAlignment` | — | `Left` | Where a block-level region sits along its own line (`ExtensionBlock`); it wins over the paragraph's alignment. | Yes for `Type.ExtensionBlock` |
+| `Baseline` | `BaselineKind?` | — | `null` | Which of this element's own baselines sits on the line's baseline: `Alphabetic` (the letters' seat), `Ideographic` (the box' lower edge, where a Han character's frame ends), `Central` (its middle) or `Hanging` (its top). `null` takes the paragraph's, then the request's. | No |
 | `BackgroundColor` | `Color?` | — | `null` | Background behind the text (inline code, highlight). Non-null makes the renderer draw a background rectangle. | No |
 | `BackgroundPadding` | `Vector2` | px | `(0, 0)` | Extra padding for the background (X = inline, Y = block), applied symmetrically; the inline component also widens the measured box. | No |
 | `BackgroundCornerRadius` | `float` | px | `0` | Corner radius of the background rectangle (`0` = sharp). | No |
@@ -152,6 +152,11 @@ element inside the paragraph, so a paragraph's overrides always live on its firs
 | `Alignment` | `TextAlignment?` | — | `null` | Alignment of this paragraph's lines. | `null` → the resolved language's alignment |
 | `LeftIndent` | `float` | px | `0` | Left indent for the whole paragraph (block quotes, list indents). | Always applies — it is an absolute value, not an override |
 | `RightIndent` | `float` | px | `0` | Right indent for the whole paragraph. | Always applies — absolute value |
+| `KeepWithNext` | `bool?` | — | `null` | Keep this paragraph with the first line of the following paragraph when paginating. `null`/`false` leave it to the page builder. | Page assignment only; it never changes line breaking or content |
+| `Requirements` | `TypographyRequirements?` | — | `null` | Paragraph-local soft rules merged over the document requirements. | `null` inherits the document/region requirements |
+| `HeadingId` | `string?` | — | `null` | Stable identifier for a heading paragraph. | `null` means the paragraph is not exposed as a heading |
+| `HeadingLevel` | `int?` | — | `null` | Heading level, 1 = top-level. | `null` means the paragraph is not a heading |
+| `HeadingText` | `string?` | — | `null` | Heading text override; null takes the paragraph's text elements. | Only used when `HeadingLevel` is set |
 
 **How a language is declared.**
 
@@ -200,9 +205,12 @@ a deliberate choice.
 |---|---|---|---|---|---|
 | `LanguageTag` | `string?` | BCP-47 tag | `null` | Language the whole request is laid out in. | "Not specified": the profile that makes no language assumption |
 | `WritingMode` | `WritingMode?` | — | `null` | Writing mode of this request: `HorizontalTb` or `VerticalRl` (`VerticalLr` is reserved and refused). A writing mode is a layout decision, not a property of a language, so the caller chooses it. | The language profile's mode |
-| `MaxWidth` | `float` | px | `0` | Maximum line width: the extent of a line along the inline axis in horizontal writing. In vertical writing it bounds the block axis (how far the columns may run). | Not nullable |
-| `MaxHeight` | `float` | px | `0` | Maximum column height: the inline limit in vertical writing. Ignored in horizontal writing, where `MaxWidth` is the inline limit and the block axis is unbounded. Zero or less means "no limit". | Not nullable |
+| `MaxWidth` | `float` | px | `0` | Maximum line width: the extent of a line along the inline axis in horizontal writing. In vertical writing it bounds the block axis (how far the columns may run). Together with a positive `MaxHeight` it is the width of a page. | Not nullable |
+| `MaxHeight` | `float` | px | `0` | Maximum column height: the inline limit in vertical writing, and the block limit in horizontal writing. In horizontal writing a positive value together with a positive `MaxWidth` requests page layout: the page is `MaxWidth × MaxHeight` and whole lines are assigned to pages. With `MaxHeight` zero or less the block axis is unbounded. | Not nullable |
+| `Paginate` | `bool?` | — | `null` | Whether to paginate. `null` infers: horizontal writing with both limits positive is paged; vertical writing is flow because both limits also describe flow there. `true` requests pages in either mode; `false` forces flow. | Not nullable |
 | `LineSpacing` | `float` | px | `0` | Extra line spacing (leading), added to the text's own line box; it stays a floor, because the engine adds the room the content asks for. | Not nullable |
+| `LineHeight` | `float` | px | `0` | Smallest a line may be: the difference from the line's own height is split evenly above and below the text (half-leading), and a line that already needs more room keeps it. `0` leaves the line as tall as its content makes it. | Not nullable |
+| `Baseline` | `BaselineKind` | — | `Alphabetic` | Which baseline the document's text sits on when nothing finer states one; a paragraph states its own with `ParagraphSettings.Baseline`. | Not nullable |
 | `ParagraphSpacing` | `float` | px | `0` | Space after a paragraph, used where `ParagraphSettings.SpacingAfter` is null. | Not nullable |
 | `EnableLineProhibition` | `bool?` | — | `null` | Whether CJK line-start/line-end prohibition rules apply. | The language profile decides |
 | `ProhibitionLevel` | `ProhibitionLevel?` | — | `null` | Prohibition strictness: `None`, `Basic`, `Gb` (GB/T 15834), `Strict` (dash and ellipsis also prohibited at line start). | The language profile decides |
@@ -214,6 +222,7 @@ a deliberate choice.
 | `Alignment` | `TextAlignment?` | — | `null` | Paragraph alignment: `Left`, `Center`, `Right`, `Justify`. | The language profile decides |
 | `Direction` | `TextDirection?` | — | `null` | Base direction of the text: `LeftToRight` or `RightToLeft` (`RightToLeft` is produced by the RTL language profiles; no API forces it per range yet). | The language profile decides |
 | `EnableLetterformSubstitution` | `bool?` | — | `null` | Whether the language's display forms (quotation marks, ellipsis, sentence marks) are applied. | The language profile decides |
+| `Requirements` | `TypographyRequirements?` | — | `null` | Document-level soft rules (indent, prohibition, spacing, pagination policies, ruby/emphasis, ...). | `null` keeps the language profile's requirements |
 | `GridStep` | `float?` | px | `null` | Grid step: every element's inline start is snapped to a multiple of this step from `GridOrigin`, which is what makes a page of text line up column by column and gives CJK/Latin mixing integral character cells (clreq §6.2.4). | No grid |
 | `GridOrigin` | `float` | px | `0` | Where the grid starts, relative to the content origin. Only used when `GridStep` is set. | Not nullable |
 | `TabStops` | `List<TabStop>` | px | empty list | Explicit tab stops, in ascending order; a tabulation character sends what follows it to the next one. | Not nullable (a list) |
@@ -249,7 +258,7 @@ stays with its base text when a line breaks.
 
 | Field | Type | Unit | Default | Meaning | Required? |
 |---|---|---|---|---|---|
-| `Text` | `string` | — | `""` (empty) | The annotation text. | Yes, and non-empty |
+| `Text` | `string` | — | `""` (empty) | The annotation text. Whitespace separates the readings of the base characters (`とう きょう` over 東京); the separators are not part of the reading. | Yes, and non-empty |
 | `Distribution` | `RubyDistribution` | — | `Mono` | How the annotation is distributed over the base text (see below). | No |
 | `SizeRatio` | `float` | fraction of the base font size | `0.5` | Annotation font size as a fraction of the base font size; the default is jlreq §3.3.3's half size. A value of `0` or less is treated as `0.5`. | No |
 
@@ -257,7 +266,7 @@ stays with its base text when a line breaks.
 |---|---|
 | `Mono` | One annotation piece per base character, centred on that character (jlreq's モノルビ). If the annotation has fewer characters than the base run, it is measured as one group piece instead. |
 | `Group` | One annotation for the whole base run, centred over the run (jlreq's グループルビ). |
-| `Jukugo` | Per-character annotations whose run is kept together and laid out as a group, so an annotation wider than its character does not collide with its neighbour (jlreq's 熟語ルビ, §3.3.7). The base run widens to fit the annotations it carries, up to a per-position cap that is an engine value. |
+| `Jukugo` | Per-character annotations whose run is kept together and laid out as a group, so an annotation wider than its character does not collide with its neighbour (jlreq's 熟語ルビ, §3.3.7). A reading reaches over the characters around it first (§3.3.8) and what is left widens the base text's inter-character spacing, half before and half after the characters whose reading is longer than two ruby characters (§F.3). One gap never grows by more than one ruby character, a cap that is an engine value. |
 
 `RubyText` is the shorthand for the common case: setting it to a non-empty string is the same as setting `Ruby` to a
 `RubySpec` with that text and `Distribution = Group`; setting it to null removes the annotation.
@@ -286,15 +295,14 @@ box, so neighbouring text is pushed away from it.
 
 **Images, extension regions and actions.** An image is a text element's inline counterpart: `Type = Image` with
 `Size` (the box it occupies) and `Texture` (what to draw). `VerticalAlignment` decides where that box sits relative
-to the baseline. `Type = ExtensionRegion` is the same kind of box whose drawing the caller owns, described by
-`ExtensionId` (the index of the region the caller registered) and `ExtensionContent`. `Type = Action` is a
-zero-width marker carrying `ActionTag` and `ActionPayload`; it takes no room and nothing may break after it.
+to the baseline. `Type = ExtensionInline` is the same kind of box whose drawing the caller owns, described by
+`ExtensionId` (the index of the region the caller registered) and `ExtensionContent`; `Type = ExtensionBlock` is
+the same box at block level, standing on a line of its own between the paragraphs around it.
 
 | Kind | Fields that matter | Unit | Default | Meaning |
 |---|---|---|---|---|
 | `ElementType.Image` | `Size`, `Texture`, `VerticalAlignment` | px / — | `(0,0)`, `null`, `Baseline` | Inline image of that box. |
-| `ElementType.ExtensionRegion` | `Size`, `ExtensionId`, `ExtensionContent`, `VerticalAlignment` | px / — / text / — | `(0,0)`, `0`, `null`, `Baseline` | Inline extension region of that box. |
-| `ElementType.Action` | `ActionTag`, `ActionPayload` | — / — | `null`, nil | Zero-width trigger point. |
+| `ElementType.ExtensionInline` | `Size`, `ExtensionId`, `ExtensionContent`, `VerticalAlignment` | px / — / text / — | `(0,0)`, `0`, `null`, `Baseline` | Inline extension region of that box. |
 
 **Blocks (`BlockLayout` + `IsBlockEnd`).** A block is a region whose internal layout is managed by the caller. The
 element carrying `BlockInfo` opens it, the matching element carrying `IsBlockEnd` closes it, and the elements in
@@ -452,7 +460,7 @@ defaults; setting them changes nothing.
   of the element it belongs to. Length is not a character count.
 - **Ascending lists.** `TypographySettings.TabStops` must be ascending by `Position`. `LastLine = -1` is the "to the
   end" sentinel; any other negative value has no meaning.
-- **Non-text elements carry a size.** `Image`, `Rect`, `Line` and `ExtensionRegion` are boxes: `Size.X` is their
+- **Non-text elements carry a size.** `Image`, `Rect`, `Line` and `ExtensionInline` are boxes: `Size.X` is their
   extent along the inline axis and `Size.Y` their extent along the block axis. `Size = (0, 0)` makes them invisible
   rather than absent, and a non-text element consumes no text characters.
 
@@ -472,7 +480,6 @@ Every input value either reaches the output as it was given, decides geometry, o
 | `BackgroundColor`, `BackgroundPadding`, `BackgroundCornerRadius`, `BackgroundFillLine` | `LayoutElement.Background*`; adjacent pieces of one element are merged into a single background rectangle, which becomes a `Rect` element whose `Color`, `CornerRadius` and `Size` come from these fields. |
 | `DrawElement.Size` (non-text) | `LayoutElement.Size`, and with `VerticalAlignment` the element's `BaselineY` and box position. |
 | `VerticalAlignment` | Where a non-text box sits relative to the baseline (its `BaselineY`). |
-| `Texture`, `LinkUrl`, `ElementId`, `ExtensionId`, `ExtensionContent`, `ActionTag`, `ActionPayload`, `SyntaxSpans`, `CornerRadius`, `TextEffectId` | The same-named output fields, unchanged. |
 | `CharacterIndex`, `CharacterCount` | `LayoutElement.CharacterIndex` (base index plus the piece's offset) and `CharacterCount` (the piece's length). |
 | `IsParagraphBreak` | Not an output element: it finalizes the current line and starts a new paragraph, which the output reports as a line/paragraph structure. |
 | `ParagraphSettings` | The geometry of that paragraph's lines: their indents, their spacing before and after, the elements' `Position`, and the line's alignment. |

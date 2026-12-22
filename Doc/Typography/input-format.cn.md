@@ -54,8 +54,8 @@ var element = new DrawElement
 | `ElementType.Rect` | 填充矩形。 | 行内非文字对象：`Size` 大小的原子盒子，像图片一样放在笔位上。 |
 | `ElementType.Line` | 线段。 | 行内非文字对象，与 `Rect` 完全相同地处理（`Size` 就是它的盒子）。 |
 | `ElementType.Image` | 图片 / 纹理。 | 行内非文字对象；`Size` 是它的盒子，`Texture` 是要绘制的图。 |
-| `ElementType.ExtensionRegion` | 由调用方自行绘制的区域。 | `Size` 大小的行内非文字对象；`ExtensionId`/`ExtensionContent` 原样传到输出。 |
-| `ElementType.Action` | 非视觉触发点（游戏动作）。 | 零宽、不可在其后断行的标记，不占空间并被原样带过。 |
+| `ElementType.ExtensionInline` | 由调用方自行绘制、参与行内流的区域。 | `Size` 大小的行内非文字对象，与图片同类：随邻居一起落在笔位上、随行的调整移动，跨行位置由 `VerticalAlignment` 决定（上/中/下/基线）；`ExtensionId`/`ExtensionContent` 原样传到输出。 |
+| `ElementType.ExtensionBlock` | 由调用方自行绘制、位于段落之间的区域。 | `Size` 大小的块级对象：自成一行、夹在前后段落之间，永不与文字同行；沿该行的位置由 `BlockAlignment` 决定（左/中/右），且优先于段落对齐。 |
 | `IsParagraphBreak == true` | 段落分隔符。 | 结束当前段落并收束其行；该元素不绘制任何内容，也不需要文本。 |
 | `IsBlockEnd == true` | 结束由前一个带 `BlockInfo` 的元素开启的块区域。 | 关闭该块；其后的元素回到正常流中。 |
 
@@ -68,7 +68,7 @@ ignored as input* 的行由引擎填充，好让消费者不必重新推导几�
 |---|---|---|---|---|---|
 | `Type` | `ElementType` | — | `Text` | 元素是什么（见上表）。 | Yes |
 | `Position` | `Vector2` | px | `(0, 0)` | 盒原点，相对于内容原点。正常流中的元素忽略该值（由布局放置）；对定尺块内部的元素则是一个偏移。 | For fixed-size block content; otherwise ignored |
-| `Size` | `Vector2` | px | `(0, 0)` | 盒子尺寸。对非文字对象即其固有尺寸：行内跨度与块向跨度。 | Yes for `Image`, `Rect`, `Line`, `ExtensionRegion` |
+| `Size` | `Vector2` | px | `(0, 0)` | 盒子尺寸。对非文字对象即其固有尺寸：行内跨度与块向跨度。 | Yes for `Image`, `Rect`, `Line`, `ExtensionInline` |
 | `BaselineY` | `float` | px (block axis) | `NaN` | 文本基线沿块向轴的坐标。`NaN` 表示"从未计算过"。 | Layout output — ignored as input |
 | `SourceRange` | `TextRange` | UTF-16 code units | `[0, 0)` | 该元素覆盖的源文本区间。 | Layout output — ignored as input |
 | `GlyphRun` | `GlyphRun?` | — | `null` | 要绘制的已塑形 glyph。 | Layout output — ignored as input |
@@ -88,10 +88,8 @@ ignored as input* 的行由引擎填充，好让消费者不必重新推导几�
 | `Texture` | `Texture2D?` | — | `null` | 要绘制的图片。 | Yes for `Type.Image` |
 | `LinkUrl` | `string?` | — | `null` | 用于链接命中测试的 URL；原样带过。 | No |
 | `ElementId` | `int` | — | `0` | 调用方为选区跟踪定义的 id；原样带过。 | No |
-| `ExtensionId` | `int` | — | `0`（`-1` = 非扩展区） | 调用方**现役**扩展区列表中的下标。 | Yes for `Type.ExtensionRegion` |
+| `ExtensionId` | `int` | — | `0`（`-1` = 非扩展区） | 调用方**现役**扩展区列表中的下标。 | Yes for `ElementType.ExtensionInline` |
 | `ExtensionContent` | `string?` | — | `null` | 传给块扩展的原始内容（例如围栏块里的代码）。 | No |
-| `ActionTag` | `string?` | — | `null` | 动作标识（例如 `"shake"`、`"sfx"`）。 | Yes for `Type.Action` |
-| `ActionPayload` | `Variant` | — | 默认 `Variant`（nil） | 随动作一起传出的可选数据。 | No |
 | `CharacterIndex` | `int` | UTF-16 code units | `0` | 元素首字符在调用方全局次序中的下标，供选区与打字机进度使用。 | No — but it must be consistent with the text（见*输入不变量*） |
 | `CharacterCount` | `int` | UTF-16 code units | `0` | 该元素覆盖的字符数（非文字为 `0`）。 | No |
 | `TextEffectId` | `int` | — | `0`（`-1` = 无效果） | 调用方文字特效注册表的下标。布局从不应用它；消费者对这类文本走字符串路径绘制。 | No |
@@ -113,6 +111,8 @@ ignored as input* 的行由引擎填充，好让消费者不必重新推导几�
 | `BlockInfo` | `BlockLayout?` | — | `null` | 标记一个块区域的开始。 | No（标记） |
 | `IsBlockEnd` | `bool` | — | `false` | 标记由前一个 `BlockInfo` 元素开启的块区域到此结束。 | No（标记） |
 | `VerticalAlignment` | `InlineVerticalAlignment` | — | `Baseline`（枚举 0） | 非文字元素的高度如何在 ascent 与 descent 之间分配：`Baseline` 让盒底落在文本基线上，`Top` 让盒顶对齐行顶，`Middle` 以基线为中心（上下各一半），`Bottom` 让盒底对齐行底。 | No |
+| `BlockAlignment` | `BlockAlignment` | — | `Left` | 块级区域沿它自己那一行的位置（`ExtensionBlock`）；优先于段落对齐。 | Yes for `Type.ExtensionBlock` |
+| `Baseline` | `BaselineKind?` | — | `null` | 该元素自己哪一条基线落在行的基线上：`Alphabetic`（字母底座）、`Ideographic`（盒下缘，即汉字方块框的下边）、`Central`（盒中线）、`Hanging`（盒顶）。`null` 先用段落的，再用请求的。 | 否 |
 | `BackgroundColor` | `Color?` | — | `null` | 文本背后的底色（行内代码、高亮）。非 null 时渲染方在文本背后画一个矩形。 | No |
 | `BackgroundPadding` | `Vector2` | px | `(0, 0)` | 背景的额外内边距（X = 行内，Y = 块向），四边对称；行内分量还会加宽测量出的盒子。 | No |
 | `BackgroundCornerRadius` | `float` | px | `0` | 背景矩形的圆角半径（`0` = 直角）。 | No |
@@ -144,6 +144,11 @@ var breakElement = new DrawElement { IsParagraphBreak = true };
 | `Alignment` | `TextAlignment?` | — | `null` | 本段落各行的对齐方式。 | `null` → 用解析出的语言对齐方式 |
 | `LeftIndent` | `float` | px | `0` | 整段的左缩进（引用块、列表缩进）。 | 始终生效——它是绝对值，而非覆盖 |
 | `RightIndent` | `float` | px | `0` | 整段的右缩进。 | 始终生效——绝对值 |
+| `KeepWithNext` | `bool?` | — | `null` | 分页时让本段与下一段首行保持同页。`null`/`false` 交给页分配器。 | 只影响页分配，不改变断行或内容 |
+| `Requirements` | `TypographyRequirements?` | — | `null` | 段落级软性规则的覆盖，合并到文档级需求之上。 | `null` 继承文档/区块需求 |
+| `HeadingId` | `string?` | — | `null` | 标题段落的稳定标识。 | `null` 表示该段不作为标题暴露 |
+| `HeadingLevel` | `int?` | — | `null` | 标题层级，1 = 顶层。 | `null` 表示该段不是标题 |
+| `HeadingText` | `string?` | — | `null` | 标题文字覆盖；null 时取段落的文字元素。 | 仅在设置了 `HeadingLevel` 时使用 |
 
 **语言如何声明。**
 
@@ -185,9 +190,12 @@ paragraph.ParagraphSettings = new ParagraphSettings
 |---|---|---|---|---|---|
 | `LanguageTag` | `string?` | BCP-47 tag | `null` | 整个请求所用的语言。 | "未指定"：落在不做语言假设的剖面 |
 | `WritingMode` | `WritingMode?` | — | `null` | 本请求的书写模式：`HorizontalTb` 或 `VerticalRl`（`VerticalLr` 预留、会被拒绝）。书写模式是排版决定而非语言属性，所以由调用方选择。 | 用语言剖面的模式 |
-| `MaxWidth` | `float` | px | `0` | 最大行宽：横排下即一行沿行内轴的跨度。竖排下它界定块向轴（列可以推进多远）。 | 不可为 null |
-| `MaxHeight` | `float` | px | `0` | 最大列高：竖排下的行内上限。横排下被忽略（此时行内上限是 `MaxWidth`，块向不设限）。小于等于零表示"不设限"。 | 不可为 null |
+| `MaxWidth` | `float` | px | `0` | 最大行宽：横排下即一行沿行内轴的跨度。竖排下它界定块向轴（列可以推进多远）。与正的 `MaxHeight` 同时给出时也是页宽。 | 不可为 null |
+| `MaxHeight` | `float` | px | `0` | 最大列高：竖排下的行内上限，也是横排下的块向上限。横排下若它与 `MaxWidth` 都为正，则请求页布局：页为 `MaxWidth × MaxHeight`，整行被分配到各页。`MaxHeight` 小于等于零时块向不设限。 | 不可为 null |
+| `Paginate` | `bool?` | — | `null` | 是否分页。`null` 表示推断：横排下两轴都为正即分页；竖排下两轴在流式布局里本来就都有意义，因此默认仍是流式。`true` 在任一书写模式下请求分页，`false` 强制流式。 | 不可为 null |
 | `LineSpacing` | `float` | px | `0` | 额外的行间距（行距），加在文本自身的行盒之上；它是地板值，因为引擎只会补上内容所需的余量。 | 不可为 null |
+| `LineHeight` | `float` | px | `0` | 一行的最小高度：与行自身高度之差上下均分（half-leading），自身已经需要更多空间的行保留那份空间；`0` 表示行随内容高。 | 不可为 null |
+| `Baseline` | `BaselineKind` | — | `Alphabetic` | 文档文字落在哪条基线上（更细一级没有声明时）；段落可用 `ParagraphSettings.Baseline` 自己声明。 | 不可为 null |
 | `ParagraphSpacing` | `float` | px | `0` | 段落之后的间距，在 `ParagraphSettings.SpacingAfter` 为 null 时使用。 | 不可为 null |
 | `EnableLineProhibition` | `bool?` | — | `null` | 是否施加 CJK 行首/行末禁则。 | 由语言剖面决定 |
 | `ProhibitionLevel` | `ProhibitionLevel?` | — | `null` | 禁则严格度：`None`、`Basic`、`Gb`（GB/T 15834）、`Strict`（破折号与省略号也禁止出现在行首）。 | 由语言剖面决定 |
@@ -199,6 +207,7 @@ paragraph.ParagraphSettings = new ParagraphSettings
 | `Alignment` | `TextAlignment?` | — | `null` | 段落对齐：`Left`、`Center`、`Right`、`Justify`。 | 由语言剖面决定 |
 | `Direction` | `TextDirection?` | — | `null` | 文本基准文向：`LeftToRight` 或 `RightToLeft`（后者由 RTL 语言剖面产生；目前没有按区间强制方向的 API）。 | 由语言剖面决定 |
 | `EnableLetterformSubstitution` | `bool?` | — | `null` | 是否施加该语言的显示形态（引号、省略号、句末符号）。 | 由语言剖面决定 |
+| `Requirements` | `TypographyRequirements?` | — | `null` | 文档级软性规则（缩进、禁则、间距、分页策略、注音/着重号等）。 | `null` 保留语言剖面的需求 |
 | `GridStep` | `float?` | px | `null` | 网格步进：每个元素的行内起点被吸附到距 `GridOrigin` 的该步进整数倍上，这正是让整页文字逐列对齐、并让中西混排拥有整数字元的原因（clreq §6.2.4）。 | 无网格 |
 | `GridOrigin` | `float` | px | `0` | 网格从哪里开始，相对于内容原点。仅在设置了 `GridStep` 时使用。 | 不可为 null |
 | `TabStops` | `List<TabStop>` | px | 空列表 | 显式制表位，按升序排列；制表字符把其后的内容送到下一个制表位。 | 不可为 null（列表） |
@@ -232,7 +241,7 @@ var settings = new TypographySettings
 
 | Field | Type | Unit | Default | Meaning | Required? |
 |---|---|---|---|---|---|
-| `Text` | `string` | — | `""`（空串） | 注音文本。 | Yes，且非空 |
+| `Text` | `string` | — | `""`（空串） | 注音文本。空白用来分隔各字的读音（如 東京 用 `とう きょう`），空白本身不属于读音。 | Yes，且非空 |
 | `Distribution` | `RubyDistribution` | — | `Mono` | 注音如何在基文本上分布（见下表）。 | No |
 | `SizeRatio` | `float` | 基字号的分数 | `0.5` | 注音字号相对基字号的比例；默认值即 jlreq §3.3.3 的半字号。取值小于等于 `0` 时按 `0.5` 处理。 | No |
 
@@ -240,7 +249,7 @@ var settings = new TypographySettings
 |---|---|
 | `Mono` | 每个基字一份注音，居中于该字（jlreq 的モノルビ）。若注音字符数少于基文本，则改为按整组一份来测量。 |
 | `Group` | 整个基文本一份注音，居中于该 run（jlreq 的グループルビ）。 |
-| `Jukugo` | 逐字注音，但整个 run 作为一组保持在一起排布，使宽于本字的注音不会与邻居相撞（jlreq 的熟語ルビ，§3.3.7）。基文本会为它所带的注音加宽，每处有一个上限（该上限是引擎取值）。 |
+| `Jukugo` | 逐字注音，但整个 run 作为一组保持在一起排布，使宽于本字的注音不会与邻居相撞（jlreq 的熟語ルビ，§3.3.7）。注音先去占用它周围的特点（§3.3.8），剩下的才加进基文的字间间距，给注音长于两个注音字的那些字，前后各一半（§F.3）。一处间隙最多长出一个注音字，该上限是引擎取值。 |
 
 `RubyText` 是常见情形的简写：把它设为非空字符串，等价于把 `Ruby` 设为一个取该文本、`Distribution = Group`
 的 `RubySpec`；设为 null 则移除注音。
@@ -266,15 +275,14 @@ var settings = new TypographySettings
 | `BackgroundFillLine` | `bool` | — | `false` | 矩形撑满整行高度，而不是贴合文本。 | No |
 
 **图片、扩展区与动作。** 图片是文本元素的行内对应物：`Type = Image`，配 `Size`（它占据的盒子）与 `Texture`
-（要画的图）。`VerticalAlignment` 决定该盒子相对基线落在哪里。`Type = ExtensionRegion` 是同一类盒子，只是绘制
+（要画的图）。`VerticalAlignment` 决定该盒子相对基线落在哪里。`Type = ExtensionInline` 是同一类盒子，只是绘制
 归调用方所有，由 `ExtensionId`（调用方注册的扩展区下标）与 `ExtensionContent` 描述。`Type = Action` 是携带
-`ActionTag` 与 `ActionPayload` 的零宽标记；它不占空间，且其后不允许断行。
+`Type = ExtensionBlock` 是同一类盒子的块级形态：自成一行、夹在前后段落之间。
 
 | 种类 | 起作用的字段 | Unit | Default | Meaning |
 |---|---|---|---|---|
 | `ElementType.Image` | `Size`、`Texture`、`VerticalAlignment` | px / — | `(0,0)`、`null`、`Baseline` | 该盒子大小的行内图片。 |
-| `ElementType.ExtensionRegion` | `Size`、`ExtensionId`、`ExtensionContent`、`VerticalAlignment` | px / — / text / — | `(0,0)`、`0`、`null`、`Baseline` | 该盒子大小的行内扩展区。 |
-| `ElementType.Action` | `ActionTag`、`ActionPayload` | — / — | `null`、nil | 零宽触发点。 |
+| `ElementType.ExtensionInline` | `Size`、`ExtensionId`、`ExtensionContent`、`VerticalAlignment` | px / — / text / — | `(0,0)`、`0`、`null`、`Baseline` | 该盒子大小的行内扩展区。 |
 
 **块（`BlockLayout` + `IsBlockEnd`）。** 块是一块内部布局由调用方管理的区域。携带 `BlockInfo` 的元素开启它，
 携带 `IsBlockEnd` 的配对元素关闭它，两者之间的元素属于该块。定尺块（`Size` 非零）作为**一个单元**被放置，
@@ -420,7 +428,7 @@ var settings = new TypographySettings
   元素的文本。长度不等于字符数。
 - **列表按升序。** `TypographySettings.TabStops` 必须按 `Position` 升序。`LastLine = -1` 是"直到结束"的哨兵值；
   其它负值没有含义。
-- **非文字元素要带尺寸。** `Image`、`Rect`、`Line` 与 `ExtensionRegion` 都是盒子：`Size.X` 是它们沿行内轴的跨度，
+- **非文字元素要带尺寸。** `Image`、`Rect`、`Line` 与 `ExtensionInline` 都是盒子：`Size.X` 是它们沿行内轴的跨度，
   `Size.Y` 是它们沿块向轴的跨度。`Size = (0, 0)` 让它们不可见（而非不存在），且非文字元素不消耗任何文本字符。
 
 ## 这些值最终落在输出的哪里
@@ -439,7 +447,6 @@ var settings = new TypographySettings
 | `BackgroundColor`、`BackgroundPadding`、`BackgroundCornerRadius`、`BackgroundFillLine` | `LayoutElement.Background*`；同一元素的相邻片段会被合并成单个背景矩形，成为一个 `Rect` 元素，其 `Color`、`CornerRadius`、`Size` 均来自这些字段。 |
 | `DrawElement.Size`（非文字） | `LayoutElement.Size`，并与 `VerticalAlignment` 一起决定元素的 `BaselineY` 与盒子位置。 |
 | `VerticalAlignment` | 非文字盒子相对基线的位置（它的 `BaselineY`）。 |
-| `Texture`、`LinkUrl`、`ElementId`、`ExtensionId`、`ExtensionContent`、`ActionTag`、`ActionPayload`、`SyntaxSpans`、`CornerRadius`、`TextEffectId` | 同名的输出字段，原样不变。 |
 | `CharacterIndex`、`CharacterCount` | `LayoutElement.CharacterIndex`（起始下标加上片段内偏移）与 `CharacterCount`（该片段的长度）。 |
 | `IsParagraphBreak` | 不是输出元素：它收束当前行并开启新段落，输出以行/段落结构体现。 |
 | `ParagraphSettings` | 该段落各行的几何：缩进、段前段后间距、各元素的 `Position`，以及该行的对齐方式。 |

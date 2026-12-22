@@ -43,12 +43,25 @@ behaviour described here.
 
 ## Annotations
 
+- **Romanized annotations in a column.** *Now*: pinyin is laid out above its base character in horizontal writing;
+  a caller can also ask for the forced-vertical exception, where the annotation sits on the right of its base and its
+  Latin glyphs are turned a quarter clockwise like a vertical Latin run. *Missing*: that vertical form is explicitly
+  hard to read in clreq §5.5.4.1 and is not the standard case; when Bopomofo and Romanization are both present,
+  §5.5.2 puts the Romanization on the left, which this engine does not distinguish from the ordinary right-hand
+  exception. A `Mono` reading wider than its base character widens that character's advance along the column, so
+  adjacent readings do not overlap; the cost is a longer column. *Workaround*: keep pinyin horizontal, or use
+  Bopomofo for a vertical phonetic annotation.
 - **Mono, group and jukugo.** *Now*: all three are laid out; the annotation is shaped at the ratio the caller asks
   for (`RubySpec.SizeRatio`, half the base size by default), the run it annotates never breaks across lines, and
-  where it goes and which way it reads are the language's decision. Jukugo ruby widens the base run's
-  inter-character spacing when a character's annotation is wider than the character, so neighbouring annotations
-  keep apart (jlreq §3.3.7). *Missing*: that widening's per-gap cap is an engine value, because the convention
-  states the principle rather than a number.
+  where it goes and which way it reads are the language's decision. Jukugo ruby gives the base text the room its
+  readings ask for (jlreq §F.3): a reading reaches over the characters beside the run first (§3.3.8), and what none
+  of them can take widens the base text's inter-character spacing, half before and half after the characters whose
+  reading is longer than two ruby characters. *Missing*: one gap never grows by more than one ruby character, and
+  that cap is an engine value, because the convention states the principle rather than a number — a reading long
+  enough to reach it can still meet its neighbour. The two cases §F.3 states for a run at the line head or the line
+  end belong to the convention's other line-edge method, which lines the base text's head or tail up with the line
+  edge (§3.3.8); this engine takes the method that lines the annotation's own start up with the line head and
+  reserves the room for it at the line end, so the room at the edges of a run stays where the accounting put it.
 - **The room an annotation needs is the engine's.** *Now*: the annotation band is reserved by the layout and added
   to the line's own box, so an annotated line grows instead of letting its annotation overlap the line before it —
   even when the author asked for no line spacing. A Beside annotation's column overhang (half an em of the base
@@ -62,10 +75,10 @@ behaviour described here.
   horizontal paragraph as much as in a vertical one (clreq §5.5.3.1) — and its room is measured from the ink the
   glyphs actually leave, not from the annotation font's line metrics, so a band can never be shorter than the mark
   it exists for. *Missing*: clreq §5.5.3.2's 3:10 ratio is not enforced, the figure belongs to the annotation
-  system that needs it; and the half em a Beside annotation takes is added to the characters that carry an
-  annotation, not to the characters that carry none, which the same note asks for in a horizontal paragraph (the
-  engine implements the smallest reading of the stated purpose). *Workaround*: ask for the ratio you want —
-  `SizeRatio = 0.3f` for Bopomofo.
+  system that needs it; and a Beside annotation's half em is a paragraph grid in horizontal writing — every
+  character of an annotated paragraph, including punctuation and Western words, takes the same space
+  (clreq §5.5.3.2's note), while a paragraph with no annotation and every vertical paragraph keep the old
+  measurement. *Workaround*: ask for the ratio you want — `SizeRatio = 0.3f` for Bopomofo.
 
 ## Emphasis marks
 
@@ -84,6 +97,12 @@ behaviour described here.
   kerning or inter-character adjustments beyond the horizontal rules the same conventions define; no right-to-left
   columns, because `VerticalLr` is refused rather than laid out horizontally; and no automatic default, because a
   request has to ask for columns.
+- **The form a mark takes in a column** (clreq §2.1.2). *Now*: a mark keeps the form its language gives it, and the
+  face's own vertical glyphs place it; simplified Chinese switches its quotation marks to corner brackets in a
+  column and keeps the curved ones in horizontal writing (clreq §5.2), while a full stop sits where the font draws
+  it in either mode. *Missing*: a single Latin letter or digit is turned with the run it belongs to, so clreq's
+  first method — those kept upright, in a full-width cell — is not offered; a word or a number is turned a quarter
+  turn, which is its second method.
 
 ## Baseline model
 
@@ -93,6 +112,16 @@ behaviour described here.
 - **Baseline kinds.** *Now*: a line carries one baseline model — the ascent and descent the resolved font reports.
   *Missing*: ideographic versus alphabetic baselines are not modelled, for the same reason: the variants that would
   say which one a character wants are not read, so neither is claimed.
+
+## Page layout
+
+- **Whole-line pages.** *Now*: a request that limits both axes paginates text at line boundaries in either writing
+  mode; `PageCount`, `LayoutLine.PageIndex` and `LayoutElement.PageIndex` identify the pages, and `ContentSize` is one
+  page box. A line is never split between pages. *Missing*: the widow/orphan and keep-with-next rules, explicit
+  `break-before`/`break-inside` values, headers and footers, and magazine columns. There is no page-drawing consumer
+  yet; the output only carries the page assignment. The engine will not add, remove or rewrite text to satisfy a
+  widow/orphan rule; where a break cannot be found within the requested page policy, the case belongs to the caller as
+  an unresolved constraint, not to a silent content edit.
 
 ## Content size
 

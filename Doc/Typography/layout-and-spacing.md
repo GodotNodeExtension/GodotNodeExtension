@@ -99,9 +99,14 @@ it without knowing why:
 - **`LineSpacing` is leading, not a CSS line height.** It is added to the text's own line box (ascent plus descent), which
   is the convention clreq and jlreq measure line spacing against; zero means the lines stand on their own boxes with
   nothing between them.
-- **A paragraph cannot override the line spacing.** A paragraph owns its indent, its alignment and the space before and
-  after it; a paragraph that needs more leading than the document's takes it in the request, where it applies to the whole
-  document.
+- **A paragraph cannot override the line spacing.** A paragraph owns its indent, its alignment, the space before and
+  after it, and — where a language leaves the question open — a minimum line height of its own. A paragraph that needs
+  more *leading* than the document's takes it in the request, where it applies to the whole document.
+- **A request can put a floor under the line height.** `TypographySettings.LineHeight` (and a paragraph's own
+  `LineHeight`) gives a line a minimum height; the difference between that and the line's own height is split evenly
+  above and below the text, so the text stays centred in the taller line — the half-leading CSS's `line-height`
+  describes. It is a floor and not a height: a line whose content already needs more room, for an annotation band or a
+  mark, keeps that room.
 - **An empty line costs the line spacing alone.** A paragraph break with nothing on the line advances by `LineSpacing`
   only; there is no box to build.
 - **A block is a line of its own.** A block is placed as one line whose height is the block's own height and which carries
@@ -161,6 +166,23 @@ The grid runs after the alignment has decided how the line fills its interval an
 because a grid is a global rule while a tab stop is a position the author named. Its purpose is the mixing of scripts: a
 quarter-em gap between CJK and Latin text plus a grid step of one character makes a Latin word occupy an integral number
 of character cells, which is what makes a page line up column by column (clreq §6.2.4).
+
+## Pages
+
+A horizontal request that sets both `MaxWidth` and `MaxHeight` asks for page layout: the page is that width and
+height, and the text inside it is paginated after line breaking. Vertical writing asks explicitly with
+`Paginate = true`, because both limits already describe ordinary flow there. Pagination only assigns whole lines to
+pages, so a line is never split between two pages. `ContentSize` is then one page box; `LayoutResult.PageCount` says
+how many pages there are, and each `LayoutLine` and `LayoutElement` carries a zero-based `PageIndex`. A line's block
+coordinate stays in document coordinates, so a consumer draws page `p` by selecting the lines with that index and
+applying that page's own origin.
+
+Pagination works on whole lines; widows/orphans and keep-with-next are soft requirements reported through the
+linter where the page allocator cannot satisfy them. A page starts at the first line actually placed on it, not at
+a fixed multiple of the page extent: a line whose bottom would pass the page bottom moves to the next page. An
+unbreakable line taller than the body is kept whole and may cross the body edge, as TeX reports an overfull vbox and
+CSS fragmentation lets monolithic content overflow. A flow request — one axis unlimited — is one page and reports
+`PageCount` 1.
 
 ## Content size
 

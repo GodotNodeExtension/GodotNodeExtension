@@ -14,12 +14,13 @@ through, and the fields its decisions show up in, are listed in [`input-format.m
 
 ## How a language is declared
 
-A language is declared in one of two places, and the paragraph is the finer of them.
+A language is declared in one of three places, finest first: an element, the paragraph it sits in, and the request.
 
 | Where | Field | Scope |
 |---|---|---|
 | The request | `TypographySettings.LanguageTag` | Every paragraph of the layout |
 | A paragraph | `ParagraphSettings.LanguageTag` | The paragraph whose first element carries it |
+| An element | `DrawElement.LanguageTag` | That element's own text, whatever paragraph it sits in |
 
 - **The request** declares the document's language. `null`, or an empty string, means "not specified" and resolves
   to the profile that makes no language assumption. Geometry stays request-owned: a language never supplies the box
@@ -28,6 +29,11 @@ A language is declared in one of two places, and the paragraph is the finer of t
   inside the paragraph. Because a line's indent, its prohibition rules and the room between scripts are paragraph
   properties, a mixed-language document normally switches at paragraph boundaries: a Chinese paragraph followed by
   an English one puts each convention on the paragraph it belongs to.
+- **An element** declares the language of its own text, which is what a mixed-language *paragraph* needs: a
+  Chinese paragraph quoting a Japanese phrase puts `ja` on the element that carries the phrase, and the phrase is
+  laid out - its annotation, its emphasis marks, the forms its glyphs take - by Japanese rules while the paragraph's
+  alignment, indent and prohibition rules stay Chinese. What belongs to a run and what belongs to a paragraph is
+  exactly the line between the two scopes.
 - **A paragraph's language does not undo the request's explicit overrides.** The language-governed fields of a
   request are nullable, and a non-null value is the caller's deliberate choice; a paragraph's language supplies the
   rule set and every default the caller left open, not a replacement for what was asked for.
@@ -51,37 +57,45 @@ written in only in one respect, and that is the one the engine reads:
 |---|---|
 | Kana — hiragana, katakana, half-width katakana, the prolonged sound mark included | `ja` |
 | Hangul — syllables, Jamo, compatibility Jamo | `ko` |
+| Bopomofo — the symbols, the tone marks and the extended block included | `zh-Hant` |
+| An Indic script — Devanagari, Bengali, Gurmukhi, Gujarati, Tamil, Telugu, Kannada, Malayalam or Sinhala | the language the engine has a profile for: `hi`, `bn`, `pa`, `gu`, `ta`, `te`, `kn`, `ml`, `si` |
 | Han characters only | nothing |
 
-- **The first character that names a script decides for the whole paragraph**, so a paragraph whose kana appear in
-  its third sentence is Japanese from its first character on.
+- **The reading is per run, not per paragraph.** Each element (and each character of a CJK run, which is a segment
+  of its own) is read for what it says, so a Japanese phrase inside a Chinese paragraph is Japanese for as long as it
+  lasts and the Chinese around it is not affected. The first run that names a script also decides for the paragraph
+  it opens, which is what a paragraph written entirely in kana relies on.
 - **Han-only text infers nothing.** Simplified and Traditional Chinese share one script, so nothing in the
   characters distinguishes them; a Han-only paragraph keeps whatever the request declared, or the profile that
   makes no language assumption when the request declared nothing either.
 - **No other script infers anything.** The question the characters answer is only "does this text carry kana or
   Hangul", which separates Japanese and Korean from Han-only text and is not enough to recognise a Western or a
   right-to-left paragraph. A Latin paragraph inside a Chinese document has to be declared, not guessed.
-- **Inference ranks above the request.** It answers what the paragraph actually is, and a Japanese sentence inside
-  a Chinese document is ordinary: laid out with the document's language it would take the document's line breaking,
-  prohibition, annotation side and display forms, all of which belong to the wrong text's convention.
-- **A declared language is never overridden by inference.** Once a paragraph names a language, its characters are
-  not read for one; the inference fills a gap, it does not correct an author.
+- **Inference ranks above a paragraph's language, but below an element's own tag.** It answers what a run actually
+  is, and a Japanese sentence inside a Chinese document is ordinary: laid out with the document's language it would
+  take the document's line breaking, prohibition, annotation side and display forms, all of which belong to the
+  wrong text's convention. A paragraph's `LanguageTag` is the default for its runs, not a promise that every run is
+  written in it.
+- **An element's own `LanguageTag` is never overridden.** The inference fills the gap left by a run that says
+  nothing; it does not correct the element that named its language.
 
 ### Precedence
 
-From strongest to weakest, the four sources a paragraph's language can come from:
+From strongest to weakest, the sources a piece of text's language can come from:
 
 | Rank | Source |
 |---|---|
-| 1 | `ParagraphSettings.LanguageTag` on the element that begins the paragraph |
-| 2 | the paragraph's own text, when it carries kana or Hangul |
-| 3 | `TypographySettings.LanguageTag` |
-| 4 | no language at all — the profile that makes no language assumption |
+| 1 | `DrawElement.LanguageTag` on the element the text belongs to |
+| 2 | the text's own characters, when they carry kana, Hangul or Bopomofo |
+| 3 | `ParagraphSettings.LanguageTag` on the element that begins the paragraph |
+| 4 | the paragraph's own text, when it carries kana, Hangul or Bopomofo |
+| 5 | `TypographySettings.LanguageTag` |
+| 6 | no language at all — the profile that makes no language assumption |
 
 ### How a tag is matched
 
 - **Longest prefix first.** `zh-Hant-HK` finds `zh-Hant`, and a tag with no profile of its own falls back to the
-  most specific registered ancestor; a profile may also name a fallback chain of its own.
+  most specific registered ancestor. Matching is by tag only; it never guesses another language.
 - **Tags are normalized**, so `zh_Hans` and `ZH-Hans` find the same profile: case is ignored and `_` stands for
   `-`.
 - **A tag that matches nothing is not guessed at.** The engine does not treat an unknown language as Chinese, or as
@@ -100,15 +114,17 @@ may override.
 | CJK/Latin gap | `EnableCjkLatinSpacing`, `CjkLatinSpacingEm`, `CjkLatinSpacingMinEm`, `CjkLatinSpacingMaxEm` | The natural spacing between two elements, and how far a justified line may stretch or squeeze it |
 | Punctuation squeezing | `EnablePunctuationCompression` | How far a line may compress the marks it ends with |
 | Line-end punctuation | `LineEndPunctuation` | Whether a full-width mark that ends a line is trimmed to half width, or keeps its half em |
+| Punctuation style | `CentredPunctuation` | Where a pause or stop mark's ink sits in its box: clreq's mainland style hugs the lower left and the Hong Kong and Taiwan style centres it. A face draws one of them, so the engine moves the ink of the other (`languages.md` table, `line-breaking.md` rules) |
 | Opening bracket at line head | `HalfWidthOpeningBracketAtLineHead` | An element whose `Reason` is `OpeningBracketHalfWidth` |
 | Hanging punctuation | `HangingPunctuation` | `LayoutElement.Hanging` when a mark is allowed to stick out past the line edge |
 | Indent and alignment | `FirstLineIndent`, `Alignment`, `LineSpacing`, `ParagraphSpacing` | The indent a first line starts at, and how a line fills the room it has |
 | Text direction | `Direction` | Which edge a line fills from, and the order the elements of a line come out in |
 | Writing mode | `WritingMode` | The mode a request is laid out in when it names none |
+| Baseline | `Baseline` | Which of an element's own baselines sits on the line's: the letters' seat, a square frame's lower edge, the middle of the box, or the head line a script hangs from |
 | Localized glyphs | `OpenTypeLanguageTag` | Which localized forms a font draws: the same code point is drawn differently by a Chinese, a Japanese and a Korean face |
 | Automatic hyphenation | `HyphenationPatternsId` | Whether a long word may break inside itself, and where |
 | Display forms | `EnableLetterformSubstitution`, `Letterforms` | `LayoutElement.DisplayText`, when the drawn character differs from the written one |
-| Annotations | `RubyPlacement`, `RubyOrientation` | Where an annotation is placed, which way it reads, and the room the line reserved for it |
+| Annotations | `RubyPlacement`, `RubyOrientation`, `AnnotationGridEm`, `SpreadRubyBaseAtLineStart`, `MinimumAnnotationGapEm` | Where an annotation is placed, which way it reads, the room the line reserved for it, the space the rest of an annotated paragraph keeps, whether a long run at a line's start keeps the base text there, and the gap two neighbouring annotations keep |
 | Emphasis marks | `EmphasisSide`, `EmphasisMarkSizeEm` | Which side of the characters a mark goes on, and how large it is |
 
 ## Language by language
@@ -129,9 +145,13 @@ see it.
 - **Punctuation at the line end.** A full-width mark that ends a line has its trailing half em trimmed when the
   line needs the room (clreq §6.2.2.3). A mark that may not start a line may also hang past the line's end edge
   instead of moving down (clreq §6.1.3).
-- **Display forms.** None: what was written is what is drawn. `“”` and `……` are already the simplified forms, so
-  the profile substitutes nothing.
-- **Annotations.** Above the character and along the line: a reading such as pinyin, tone marks included.
+- **Display forms.** Horizontal writing keeps the written curved quotation marks (`“”`); vertical writing draws
+  them as corner brackets (`「」『』`) because clreq §5.2 asks for a different form in a column. The substitution
+  changes the shaped glyph and its width only; `Text` and the source range still describe what was written.
+- **Annotations.** Above the character and along the line, in horizontal writing: a reading such as pinyin, tone
+  marks included. Romanization is not a standard vertical annotation (clreq §5.5.4.1); if the forced vertical
+  exception is requested, it is placed on the right and its Latin glyphs are turned like a vertical Latin run. See
+  `limitations.md`.
 - **Emphasis marks.** Below the characters in horizontal writing (clreq §5.3.1), drawn as a filled circle.
 - **What to look for.** A line that ends before its width would allow is prohibition at work, and the reason
   recorded for the rejected break says which rule refused it; a line that ends with a stop fitting where the glyph
@@ -234,6 +254,25 @@ with three differences.
 - **What to look for.** Text that declares nothing behaves as it did before the language layer existed — which is
   why a document that wants a convention should name one.
 
+### The Indic scripts (`hi`, `bn`, `pa`, `gu`, `ta`, `te`, `kn`, `ml`, `si`)
+
+The Indic conventions are written for a *script* (ilreq), not for one of the languages that use it, so one set of
+parameters answers for every language written in one of the scripts the engine knows — Devanagari (`hi`, and Marathi
+`mr` and Nepali `ne` with it), Bengali (`bn`), Gurmukhi (`pa`), Gujarati (`gu`), Tamil (`ta`), Telugu (`te`), Kannada
+(`kn`), Malayalam (`ml`) and Sinhala (`si`). Each is registered under its own tag, all of them pointing at the same
+conventions.
+
+- **Baseline.** The text hangs from its head line: the line's baseline is the **top of the character box**, so nothing
+  of the box stands above the line and everything the glyphs draw hangs below it (`Baseline = Hanging`). This is what
+  the profile is for: a caller would otherwise have to state it on every element.
+- **Line breaking.** The Unicode algorithm, with no CJK tailoring: no prohibition, no squeezing, no gap and no
+  hyphenation.
+- **Indent and alignment.** No first-line indent, and lines are left-aligned.
+- **Display forms.** None: the script has no paired characters to turn.
+- **Annotations and emphasis marks.** The conventions state none; the engine's defaults apply.
+- **What to look for.** Text sitting *below* the line's baseline rather than on it, and a Latin run next to it sitting
+  on its own seat — the two baselines are one ascent apart.
+
 ### Arabic (`ar`) and Hebrew (`he`)
 
 - **Line breaking.** The Unicode algorithm, with no CJK tailoring: no prohibition, no squeezing, no gap and no
@@ -274,10 +313,9 @@ using GodotNodeExtension.Component.Typography.Core;
 using GodotNodeExtension.Component.Typography.Core.Model;
 using GodotNodeExtension.Component.Typography.Languages;
 
-// A profile names its tag, its fallback chain, the parameters its convention prescribes, and why it prescribes them.
+// A profile names its tag, the parameters its convention prescribes, and why it prescribes them.
 var turkish = new LanguageProfile(
     "tr",
-    ["tr-TR"],
     new TypographyParameters
     {
         BoundaryRuleFeature = TypographyFeatureRegistry.UnicodeBoundaryRuleId,

@@ -100,22 +100,33 @@ var elements = new[]
     },
 };
 
-long requestId = server.RequestFullLayout(handle, elements, new TypographySettings
+var region = new RegionLayout
+{
+    WritingMode = WritingMode.HorizontalTb,
+    BlockExtent = 320f,        // pixels: how far a line may run
+    Padding = 8f,              // pixels, applied around the region content
+    LineSpacing = 4f,          // pixels, added to the text's own line box
+    Expansion = RegionExpansion.GrowInline,
+};
+var paragraph = new ParagraphLayout();
+paragraph.Elements.AddRange(elements);
+region.Paragraphs.Add(paragraph);
+
+var document = new TypographyDocument
 {
     LanguageTag = "zh-Hans",   // BCP-47; null means "no language assumption"
-    MaxWidth = 320f,           // pixels: how far a line may run on the inline axis
-    LineSpacing = 4f,          // pixels, added to the text's own line box
-    Padding = 8f,              // pixels, applied around the whole content area
-});
+    Mode = TypographyDocumentMode.Flow,
+    FlowDirection = FlowDirection.Vertical,
+    Page = new PageStyle { Size = new Vector2(320f, 1f) },
+};
+document.Regions.Add(region);
+
+long requestId = server.RequestDocumentLayout(handle, document);
 ```
 
 The return value is the id of that request. Submitting a new request on a handle cancels the previous one,
-so only the newest id can yield a result. The other three entry points:
-
-- `RequestRelayout` re-runs only the width-dependent half; it needs a previous `RequestFullLayout` on the
-  same handle, and reports an error when the cache is empty.
-- `RequestStreamAppend` adds one element and `RequestStreamFlush` finalizes the document. Their results are
-  progressive (`IsProgressive`): the tail of a progressive result may still gain lines.
+so only the newest id can yield a result. A width or text change builds and submits a new document; there is no
+separate relayout request.
 
 ## Read the result
 
@@ -129,7 +140,7 @@ result can belong to a request you already replaced, so compare its `RequestId` 
 ```csharp compile
 TypographyServer server = TypographyServer.Instance;
 LayoutHandle handle = server.CreateHandle();
-long requestId = 0;                        // whatever RequestFullLayout returned
+long requestId = 0;                        // whatever RequestDocumentLayout returned
 
 // Once per frame, on the main thread:
 if (server.TryGetResult(handle, out LayoutResult result)
@@ -221,12 +232,27 @@ public sealed class OneParagraph : IDisposable
             },
         };
 
-        _requestId = _server.RequestFullLayout(_handle, elements, new TypographySettings
+        var region = new RegionLayout
+        {
+            WritingMode = WritingMode.HorizontalTb,
+            BlockExtent = maxWidth,
+            LineSpacing = 4f,       // pixels, on top of the text's own line box
+            Expansion = RegionExpansion.GrowInline,
+        };
+        var paragraph = new ParagraphLayout();
+        paragraph.Elements.AddRange(elements);
+        region.Paragraphs.Add(paragraph);
+
+        var document = new TypographyDocument
         {
             LanguageTag = "ja",     // BCP-47; null means "no language assumption"
-            MaxWidth = maxWidth,
-            LineSpacing = 4f,       // pixels, on top of the text's own line box
-        });
+            Mode = TypographyDocumentMode.Flow,
+            FlowDirection = FlowDirection.Vertical,
+            Page = new PageStyle { Size = new Vector2(maxWidth, 1f) },
+        };
+        document.Regions.Add(region);
+
+        _requestId = _server.RequestDocumentLayout(_handle, document);
     }
 
     /// <summary>Polls once; returns the elements when the current request has a finished layout.</summary>
@@ -366,21 +392,33 @@ public override void _ExitTree()
 
 private void Submit()
 {
-    _requestId = _server.RequestFullLayout(_handle, BuildElements(), Settings());
+    var region = new RegionLayout
+    {
+        WritingMode = WritingMode.HorizontalTb,
+        BlockExtent = (float)Size.X,   // the node's own width is the line length
+        Padding = 8f,
+        Expansion = RegionExpansion.GrowInline,
+    };
+    var paragraph = new ParagraphLayout();
+    paragraph.Elements.AddRange(BuildElements());
+    region.Paragraphs.Add(paragraph);
+
+    var document = new TypographyDocument
+    {
+        LanguageTag = "zh-Hans",
+        Mode = TypographyDocumentMode.Flow,
+        FlowDirection = FlowDirection.Vertical,
+        Page = new PageStyle { Size = new Vector2((float)Size.X, 1f) },
+    };
+    document.Regions.Add(region);
+    _requestId = _server.RequestDocumentLayout(_handle, document);
 }
 
 private void OnResized()
 {
-    // The same text at another width: reuse the preparation, re-run the cheap half.
-    _requestId = _server.RequestRelayout(_handle, Settings());
+    // The width is part of the document page, so a resize builds and submits a new document.
+    Submit();
 }
-
-private TypographySettings Settings() => new()
-{
-    LanguageTag = "zh-Hans",
-    MaxWidth = (float)Size.X,   // the node's own width is the line length
-    Padding = 8f,
-};
 
 private DrawElement[] BuildElements()
 {
@@ -401,12 +439,8 @@ private DrawElement[] BuildElements()
 }
 ```
 
-Two details of that loop. A `Resized` can arrive before anything has been laid out (a node resized before
-its first layout), and `RequestRelayout` then reports an error because there is no prepared content to
-reuse: submit a `RequestFullLayout` in that case, or keep a flag that remembers whether a full layout has
-run. And a progressive result (`IsProgressive`) is still growing at its end: draw it if you like, but do
-not cache it as final. The first request can also go out before the node has a size — if the result comes
-back empty, submit again on the next `Resized`.
+A `Resized` can arrive before the node has a real size; submit again on the next `Resized` if the result is empty.
+Each request is self-contained because the new document carries its page geometry.
 
 ## Common pitfalls
 

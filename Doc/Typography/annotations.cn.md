@@ -15,15 +15,16 @@
 | `Jukugo` | 每字一个片段，按整段成组排出（jlreq 的熟語ルビ，§3.3.7）。 | 同上。 |
 
 - **被注音的段落永远不跨行断开。** 注音基文内部的每个位置都被拒绝作为断点，输出会说明原因：本该在此断开的边界报出注音组。一行装不下这段时，整段一起移到下一行，而不是把注音和基文拆开。
-- **注音字数少于基文字数的 `Mono` 会按整段一个片段来度量**，因为逐字切开意味着凭空编造文字。任何分布下，注音都居中于它覆盖的内容：`Mono` 与 `Jukugo` 居中于单字，`Group`——以及被拓宽成单个片段的 `Mono`——居中于整段。
-- **`Jukugo` 会撑宽基文。** 当某个字上的注音比该字更宽时，差额被加进基文的字间间距，好让相邻注音互不挨挤（jlreq §3.3.7）；每个位置有一个上限，它是引擎的取值——规范陈述的是原则，不是一个数字。加出来的空间属于基文自身的步进，因此断行、元素盒与笔位都能看到它，却不必知道注音的存在。上限的存在，使极宽的注音仍可能与其邻居挨上；无上限的拉伸则必然挨上。
+- **注音里的空白用来分隔各字的读音。** 在「東京」上写 `とう きょう`、在「汉语拼音」上写 `hàn yǔ pīn yīn`，说明哪一段读音属于哪个字；空白本身不属于读音，因此既不绘制、也不参与把注音切成片段时的计数，而一组读音对应一个字的注音，就按调用方已经切好的位置切开。
+- **注音字数少于基文字数的 `Mono` 会按整段一个片段来度量**，因为逐字切开意味着凭空编造文字。任何分布下，注音都居中于它覆盖的内容：`Mono` 与 `Jukugo` 居中于单字，`Group`——以及被拓宽成单个片段的 `Mono`——居中于整段。注音长于两个注音字时，半字号下已经装不进本字，`Mono` 会让它越到邻居身上：这么长的读音该用 `Jukugo`，由整段来给它需要的空间。
+- **`Jukugo` 把注音要的空间给基文。** 比本字更宽的注音先去占用它周围的特点：同一熟语里的其它字，然后是它前后的假名与标点，上限是注音字号的一个全身（jlreq §3.3.8）；周围的什么都不肯让出的部分，才加进基文的字间间距（§F.3）。这份空间只给**注音长于两个注音字**的那些字，按各自注音的长度比例分，每个字前后各一半：§F.4 的示例说三个注音字要一个注音字的空间，也就是基文字号的四分在前后各一份。这份空间落在**字与字之间**，不属于任何单字：注音始终居中于自己的字，这正是两条比本字更宽的注音会被推开、而不是被拖到一起的原因。加出来的空间属于基文自身的步进，因此断行、元素盒与笔位都能看到它，却不必知道注音的存在。一处间隙最多长出一个注音字——这个上限是引擎的取值，规范陈述的是原则、不是一个数字——因此长到超过它的注音仍可能与邻居挨上；这是这套办法唯一无法安顿注音的情形。
 - **每个注音由哪种分布放置，会被报出来**：注音元素把分布记在自己的原因里。
 
 ```text
             東 京                  base text, one annotated run
 Mono        と う | き ょ う        one piece per character, centred on it
 Group       と う き ょ う          one piece, centred over the two characters
-Jukugo      と う | き ょ う        per character, base run widened between the pieces
+Jukugo      と う | き ょ う        per character, base text given the room its readings ask for
 ```
 
 ## 注音放在哪里
@@ -36,7 +37,7 @@ Jukugo      と う | き ょ う        per character, base run widened between
 |---|---|---|
 | `ReserveAbove` | 文本盒上方，在行内。 | 行按这条带增长，行内基线一起下移。 |
 | `OverflowBetweenLines` | 同样在文本盒上方，因为空间就在那儿：jlreq 的行間処理把注音放在行与行之间。 | 同一条带：由引擎预留，而不是指望作者给的行距——注音压住上一行的排版不是可用的排版。 |
-| `ReserveBeside` | 基字旁边。 | 基文自身的步进：每个被注音的字增长半个基字号（clreq §5.5.3.2），注音被放在这段空间之内、居中于它。除非列比它的基字更高，行高不变。 |
+| `ReserveBeside` | 基字旁边。 | 基文自身的步进：每个被注音的字增长半个基字号（clreq §5.5.3.2）；注音的**墨迹**更宽时按墨迹宽（注音符号的声调号会伸到它所在那一列之外，clreq §5.5.3.3）。注音放在这段空间之内，居中于它的是**墨迹**而不是笔位。除非列比它的基字更高，行高不变。 |
 
 侧别是沿**块轴**表达的，因此在竖排里「文本盒上方」指的是列的块起始侧——即右侧（clreq §5.5.3.1、jlreq §3.3.9）。旁置的注音符号正是为这种方式准备的（clreq §5.5.3.1），横排竖排皆然。
 
@@ -67,6 +68,10 @@ Jukugo      と う | き ょ う        per character, base run widened between
 - **比基字更高的旁置列会补上自己的超出量**，在两侧均分：列居中于自己的基字，因此越过基字盒的那部分就是差额各分一半。（这是横排的情形；竖排时这同一份空间改在列的块起始侧取得。）注音**沿行**占的空间已经属于基文步进，所以这是它唯一向行高索取的空间。
 - **在行的开头或结尾，行只让出真正会越界的部分**（jlreq §3.3.9）。比它所注基文更宽的注音是居中的，只有会越出行边缘的那部分才把行内容推进来，推这么多，不多推。行内容之前的空间并不浪费——内边距、首行缩进、绕排区留下的区间都待在那里——因此已经缩进一个字的段落、或带内边距的排版，会保持原位而注音仍然留在版面内。行为此让出的空间会写进行几何，需要重新摆放一行的消费者从那里起算。
 - **同一个字上的两种记号共用空间，不会互相叠加。** 一个字同时带注音与着重号时，二者在共同需要的那一侧取两者中较大的那份空间，而不是相加；两样都有的字是「排得下」，不是「叠起来」。
+- **带旁置注音的段落，其余字符也留同一份字距。** clreq §5.5.3.2 的 Note 要求注音所在处基字之间至少留半个字，并要求**不带注音**的字符——标点、西文词组、首行缩进的空格——也留同样的空间，这正是整段落在同一张网格上的原因。这类段落的每个字符都会拿到这一份；西文词组在这里算作**一个**字符（字母间距不动，字距落在词尾），首行缩进也按同样的网格格数计算。不带注音的段落、以及所有竖排段落，度量与从前逐字节一致：竖排的注音走行距，那是同一条款下的另一条 Note。
+- **注音永不与它所注的字分离。** clreq §5.5.3.5 不许注文单独落在行首：它跟随自己那个字。本引擎是**构造上**就满足的——注文是所属元素上的几何，而不是行里被打包的一项，因此断行只能把字与它的注音一起移动；注音在行边需要的那份空间，由行自己的越出预留负责。
+- **注音比基文宽、且基文在行首时，有两种合规排法。** jlreq §3.3.9 给了两条路：把**注音**首对齐行首、把基文按其越出量整体推入；或把**基文**首对齐行首、改掉二者相对位置。语言档案用 `SpreadRubyBaseAtLineStart` 选第二种：该 run 按 JIS X 4051 的分配**摊开**——基文字间与串尾各一份相等的空隙，于是 run 的总宽恰好等于注音宽，空隙落在每个字符自己的盒子里。两条路对一行要占的宽度相同，所以断行位置不因此改变。两者都只适用于**行装得下**的注音：比整行还宽的注音仍走第一条路的结果，至少让它留在行的起始边内。
+- **相邻注文之间保留语言要求的间隔。** clreq §5.5.4.1 要求两条相邻注文之间不小于一个西文词间空格（约四分之一个字宽），并允许注文为此伸展到相邻基字上方——所以这份空间加在基文上，而不是注文盒之间。语言用 `MinimumAnnotationGapEm` 声明该值；日文不声明，因为 jlreq 的熟語ルビ规则讲的是注文彼此借用空间、各自居中于自己的字。引擎对为此摊开段落的幅度有上限：规范给的是最小值、且它自己也说明出版物通常保不住这个间隔，因此不会为它无限制地拉伸段落。
 
 ## 注音调号
 
@@ -118,11 +123,27 @@ var source = new DrawElement
 };
 
 // The language decides where the annotation goes and which way it reads; "ja" puts it above, along the line.
-var settings = new TypographySettings { LanguageTag = "ja", MaxWidth = 320f };
+var region = new RegionLayout
+{
+    WritingMode = WritingMode.HorizontalTb,
+    BlockExtent = 320f,
+    Expansion = RegionExpansion.GrowInline,
+};
+var paragraph = new ParagraphLayout();
+paragraph.Elements.Add(source);
+region.Paragraphs.Add(paragraph);
+var document = new TypographyDocument
+{
+    LanguageTag = "ja",
+    Mode = TypographyDocumentMode.Flow,
+    FlowDirection = FlowDirection.Vertical,
+    Page = new PageStyle { Size = new Vector2(320f, 1f) },
+};
+document.Regions.Add(region);
 
 TypographyServer server = TypographyServer.Instance;
 LayoutHandle handle = server.CreateHandle();
-long requestId = server.RequestFullLayout(handle, [source], settings);
+long requestId = server.RequestDocumentLayout(handle, document);
 
 if (server.TryGetResult(handle, out LayoutResult result) && result.RequestId == requestId)
 {

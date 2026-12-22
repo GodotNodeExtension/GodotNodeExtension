@@ -6,15 +6,17 @@
 
 ## 语言如何声明
 
-语言有两个声明位置，段落是更精细的那一个。
+语言有三个声明位置，由细到粗：元素、它所在的段落、请求。
 
 | 位置 | 字段 | 作用范围 |
 |---|---|---|
 | 请求 | `TypographySettings.LanguageTag` | 本次排版的每一个段落 |
 | 段落 | `ParagraphSettings.LanguageTag` | 首元素携带它的那一个段落 |
+| 元素 | `DrawElement.LanguageTag` | 该元素自己那段文字，不论它落在哪个段落里 |
 
 - **请求**声明整篇文档的语言。`null` 或空字符串表示「未指定」，解析到那个不做任何语言假设的剖面。几何始终归请求所有：语言从不提供自己所在的盒子，只提供盒子内部适用的规则。
 - **段落**在**开启该段落**的那个元素上声明自己的语言；段落内部元素上的该字段被忽略。由于一行的缩进、禁则规则与脚本之间的间隙都是段落属性，混语言文档通常在段落边界切换：一个中文段落后面接一个英文段落，两套约定各管自己的那一段。
+- **元素级**声明它自己那段文字的语言，这正是**段内混排**需要的：一个中文段落里引一句日文，就把 `ja` 写在承载那句日文的元素上——那句话的注音、着重号、字形形态都按日文规则走，而段落的对齐、缩进与禁则仍是中文的。「属于一个 run 的」与「属于一个段落的」正好就是这两个作用域的分界。
 - **段落的语言不会推翻请求的显式覆盖值。** 请求中由语言治理的那些字段是可空的，非空值即调用方的明确选择；段落语言提供的是规则集与调用方未表态的全部默认值，而不是替换掉已经提出的要求。
 
 ```csharp
@@ -35,28 +37,32 @@ paragraph.ParagraphSettings = new ParagraphSettings { LanguageTag = "en" };
 |---|---|
 | 假名——平假名、片假名、半角片假名，含长音符 | `ja` |
 | 谚文——音节、字母（Jamo）、兼容字母 | `ko` |
+| 注音——注音符号、调号与扩展区 | `zh-Hant` |
+| 印度语系书写系统——天城文、孟加拉文、古木基文、古吉拉特文、泰米尔文、泰卢固文、卡纳达文、马拉雅拉姆文或僧伽罗文 | 引擎为其准备了剖面的那种语言：`hi`、`bn`、`pa`、`gu`、`ta`、`te`、`kn`、`ml`、`si` |
 | 只有汉字 | 不推断 |
 
-- **第一个点明脚本的字符为整段定调**，因此假名出现在第三句的段落，从第一个字起就是日文。
+- **读的是 run，不是整段。** 每个元素（以及 CJK 里每个自成一段的字）都按它自己写的东西判断，因此中文段落里的一句日文只在它自己那段范围内算日文，周围的中文不受影响；第一个点明脚本的 run 同时为它开启的整个段落定调，整段假名的段落靠的就是这一点。
 - **纯汉字不推断。** 简体中文与繁体中文共用一套脚本，字符本身没有任何线索可以区分；纯汉字段落保持请求声明的语言，请求也没声明时则保持「不做语言假设」的剖面。
 - **其它脚本也不推断。** 字符能回答的问题只有「这段文字里有没有假名或谚文」，这足以把日文、韩文与纯汉字文字分开，却不足以认出西文段落或从右往左的段落。中文文档里的一个拉丁字母段落必须被声明，不能被猜。
-- **推断的优先级高于请求。** 它回答的是这段文字实际上是什么，而中文文档里的一句日文是平常事：按文档语言排版会让它套上文档的断行、禁则、注音侧别与显示形态，而这些都属于另一段文字。推断仍然只是**默认值**——已声明的语言永远压过它。
-- **已声明的语言永不被推断覆盖。** 段落一旦点名了语言，它的字符就不会再被拿去推断；推断补的是空缺，不是纠正作者。
+- **推断高于段落的语言，但低于元素自己的标签。** 它回答的是这段文字实际上是什么，而中文文档里的一句日文是平常事：按文档语言排版会让它套上文档的断行、禁则、注音侧别与显示形态，而这些都属于另一段文字。段落的 `LanguageTag` 是它各 run 的默认值，不是「每个 run 都用它」的承诺。
+- **元素自己的 `LanguageTag` 永不被推断覆盖。** 推断补的是没有声明语言的 run 留下的空缺，不是纠正已点名的元素。
 
 ### 优先级
 
-一个段落的语言可以来自四个来源，由强到弱：
+一段文字的语言可以来自六个来源，由强到弱：
 
 | 次序 | 来源 |
 |---|---|
-| 1 | 开启该段落的元素上的 `ParagraphSettings.LanguageTag` |
-| 2 | 段落自身的文字，当它含假名或谚文时 |
-| 3 | `TypographySettings.LanguageTag` |
-| 4 | 完全没有语言——不做语言假设的那个剖面 |
+| 1 | 文字所属元素上的 `DrawElement.LanguageTag` |
+| 2 | 这段文字自身的字符，当它含假名、谚文或注音时 |
+| 3 | 开启该段落的元素上的 `ParagraphSettings.LanguageTag` |
+| 4 | 段落自身的文字，当它含假名、谚文或注音时 |
+| 5 | `TypographySettings.LanguageTag` |
+| 6 | 完全没有语言——不做语言假设的那个剖面 |
 
 ### 标签如何匹配
 
-- **最长前缀优先。** `zh-Hant-HK` 找到 `zh-Hant`；自身没有剖面的标签回退到已注册的最具体的祖先，剖面也可以自带一条回退链。
+- **最长前缀优先。** `zh-Hant-HK` 找到 `zh-Hant`；自身没有剖面的标签回退到已注册的最具体的祖先。匹配只看标签，不会猜成另一种语言。
 - **标签会被归一化**，因此 `zh_Hans` 与 `ZH-Hans` 找到同一个剖面：大小写被忽略，`_` 等同于 `-`。
 - **匹配不上的标签不会被猜。** 引擎不会把不认识的语言当成中文，也不会当成任何它认识的语言：它落到不做语言假设的剖面（见《没有剖面的语言》）。
 
@@ -71,15 +77,17 @@ paragraph.ParagraphSettings = new ParagraphSettings { LanguageTag = "en" };
 | 中西间距 | `EnableCjkLatinSpacing`、`CjkLatinSpacingEm`、`CjkLatinSpacingMinEm`、`CjkLatinSpacingMaxEm` | 两个元素之间的自然间隙，以及两端对齐时它可以被拉伸或挤压到多少 |
 | 标点挤压 | `EnablePunctuationCompression` | 一行末尾的标点最多能压到多窄 |
 | 行末标点 | `LineEndPunctuation` | 结束一行的全角标点是被剪掉半字宽，还是保住自己的半字宽 |
+| 标点字形位置 | `CentredPunctuation` | 点号墨迹在字面里的位置：clreq 的大陆式靠左下、港台式居中。字面只给其中一种，因此引擎把另一种的墨迹挪到位 |
 | 行首开括号 | `HalfWidthOpeningBracketAtLineHead` | `Reason` 为 `OpeningBracketHalfWidth` 的元素 |
 | 悬挂标点 | `HangingPunctuation` | 允许标点越出行末边缘时，`LayoutElement.Hanging` |
 | 缩进与对齐 | `FirstLineIndent`、`Alignment`、`LineSpacing`、`ParagraphSpacing` | 首行从哪里开始，以及一行如何填满它拥有的空间 |
 | 文字方向 | `Direction` | 一行从哪条边缘开始填充，以及一行内元素的出场顺序 |
 | 书写模式 | `WritingMode` | 请求没有指定书写模式时用的那一种 |
+| 基线 | `Baseline` | 元素自己哪一条基线落在行的基线上：字母底座、方块框下缘、盒中线，还是文字所悬挂的字头 |
 | 地区字形 | `OpenTypeLanguageTag` | 字体绘制哪一套地区形态：同一个码位在中、日、韩字体里画出来并不相同 |
 | 自动断词 | `HyphenationPatternsId` | 长词能否在词内断开，以及在哪里断 |
 | 显示形态 | `EnableLetterformSubstitution`、`Letterforms` | 画出来的字符与写下来的不同时，`LayoutElement.DisplayText` |
-| 注音 | `RubyPlacement`、`RubyOrientation` | 注音放在哪里、按哪个方向读，以及行为此预留的空间 |
+| 注音 | `RubyPlacement`、`RubyOrientation`、`AnnotationGridEm`、`SpreadRubyBaseAtLineStart`、`MinimumAnnotationGapEm` | 注音放在哪里、按哪个方向读、行为此预留的空间、带注音段落其余字符保留的字距、行首长注文是否让基文留在行首，以及相邻注文之间保留的间隔 |
 | 着重号 | `EmphasisSide`、`EmphasisMarkSizeEm` | 记号落在字符的哪一侧，以及它有多大 |
 
 ## 逐语言
@@ -92,8 +100,10 @@ paragraph.ParagraphSettings = new ParagraphSettings { LanguageTag = "en" };
 - **中西间距。** 四分之一 em，可压到 1/8 em、可拉到 1/2 em（clreq §6.3.3），插在汉字与拉丁字母或数字相接的位置。
 - **缩进与对齐。** 首行缩进两个字；两端对齐。
 - **行末标点。** 结束一行的全角标点，在行需要空间时被剪掉尾部半 em（clreq §6.2.2.3）。不得出现在行首的标点也可以悬挂在行末边缘之外，而不必移到下一行（clreq §6.1.3）。
-- **显示形态。** 无：写下来的就是画出来的。`“”` 与 `……` 本身就是简体形态，因此该剖面不做任何替换。
-- **注音。** 在字符上方，沿行排列：拼音一类的读音，含声调符号。
+- **显示形态。** 横排保留写下来的弯引号（`“”`）；竖排按 clreq §5.2 画成直角引号（`「」『』`）。替换只改塑形字形与宽度；`Text` 与源区间仍然描述写下来的内容。
+- **注音。** 横排时在字符上方、沿行排列：拼音一类的读音，含声调符号。罗马拼音不是标准的竖排注音
+  （clreq §5.5.4.1）；若请求被迫直排的例外，它放在基字右侧，拉丁字形像竖排西文 run 一样旋转。见
+  `limitations.cn.md`。
 - **着重号。** 横排时在字符下方（clreq §5.3.1），画作实心圆点。
 - **看什么。** 一行比宽度所允许的更早结束，就是禁则起了作用，被拒断点上留证的原因会说明是哪条规则拒的；一行以句号收尾却正好塞进字形宽度说塞不下的位置，就是那半个 em 被剪掉了。
 
@@ -147,6 +157,17 @@ paragraph.ParagraphSettings = new ParagraphSettings { LanguageTag = "en" };
 - **注音与着重号。** 引擎的默认值：注音在字符上方、沿行排列；着重号在下方。
 - **看什么。** 什么都不声明的文字，行为与语言层出现之前一样——所以想要某种约定的文档应该点出它。
 
+### 印度语系各书写系统（`hi`、`bn`、`pa`、`gu`、`ta`、`te`、`kn`、`ml`、`si`）
+
+印度语系的约定是写给**书写系统**的（ilreq），不是写给其中某一种语言的：凡是引擎认识的那几种书写系统，其下的语言共用同一套参数——天城文（`hi`，连同马拉地语 `mr`、尼泊尔语 `ne`）、孟加拉文（`bn`）、古木基文（`pa`）、古吉拉特文（`gu`）、泰米尔文（`ta`）、泰卢固文（`te`）、卡纳达文（`kn`）、马拉雅拉姆文（`ml`）与僧伽罗文（`si`）。各自以自己的标签注册，全部指向同一套约定。
+
+- **基线。** 文字**挂在字头上**：行的基线就是**字符盒的顶边**，因此盒里没有任何部分伸到行的上方，字形所画的一切都悬挂在其下（`Baseline = Hanging`）。这正是这个剖面存在的意义——否则调用方得在每个元素上自己声明。
+- **断行。** Unicode 算法，不做 CJK 裁剪：无禁则、无标点挤压、无中西间距、无断词。
+- **缩进与对齐。** 无首行缩进，行左对齐。
+- **字形形态。** 无：这个书写系统没有需要翻转的成对字符。
+- **注音与着重号。** 约定没有要求；用引擎默认值。
+- **看什么。** 文字落在行的基线**下方**而不是压在上面；紧挨着的拉丁文本则坐在自己的字母底座上——两条基线相差一个 ascent。
+
 ### 阿拉伯语（`ar`）与希伯来语（`he`）
 
 - **断行。** Unicode 算法，不做 CJK 裁剪：没有禁则、没有挤压、没有间距、没有断词。
@@ -173,10 +194,9 @@ using GodotNodeExtension.Component.Typography.Core;
 using GodotNodeExtension.Component.Typography.Core.Model;
 using GodotNodeExtension.Component.Typography.Languages;
 
-// A profile names its tag, its fallback chain, the parameters its convention prescribes, and why it prescribes them.
+// A profile names its tag, the parameters its convention prescribes, and why it prescribes them.
 var turkish = new LanguageProfile(
     "tr",
-    ["tr-TR"],
     new TypographyParameters
     {
         BoundaryRuleFeature = TypographyFeatureRegistry.UnicodeBoundaryRuleId,

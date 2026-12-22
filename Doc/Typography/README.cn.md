@@ -10,8 +10,10 @@ Typography 是 Godot 的多语言排版服务器：它把一串语义元素变�
 一串扁平的 `LayoutElement`，每个都带着已塑形的字形和它们被测量时的几何，另外还有它们所在的行，所以绘制就是
 遍历这串元素——见 [rendering.cn.md](rendering.cn.md)。
 
-页面级排版同样不在范围内：没有页面、没有杂志式分栏、没有页眉页脚、没有表格插图。一份文档就是内容框里的段落流、
-行内对象与块。
+页布局通过区域表达：横排同时设置 `MaxWidth` 与 `MaxHeight`，或竖排设置 `Paginate = true`，就会按整行分页。
+页内正文是一个区域；分栏后的每个栏槽位是一个区域。`PageCount`、`LayoutLine.PageIndex`、`LayoutLine.ColumnIndex`
+与 `LayoutElement.PageIndex` 标明结果。页还可以有页眉/页脚区域，它们有自己的书写模式与分割线规则；杂志式分栏与
+表格不在区域模型内。
 
 ## 能力总览
 
@@ -24,7 +26,7 @@ Typography 是 Godot 的多语言排版服务器：它把一串语义元素变�
 | **中西间距** | 1/4 em，1/8–1/2 | 1/4 em，1/8–1/2 | 1/4 em，1/8–1/2 | 1/4 em，1/8–1/2 | — | — | 1/4 em | 同 `und` |
 | **缩进 / 对齐** | 2 字 / 两端对齐 | 2 字 / 两端对齐 | 1 字 / 两端对齐 | 1 字 / 两端对齐 | 0 / 左对齐 | 0 / 左对齐，行从右缘开始填满 | 0 / 左对齐 | 同 `und` |
 | **标点宽度** | 行末剪掉半 em；行首开括号收窄 | 同简体 | 行末句点后的半 em 保留下（jlreq §3.1.9）；行首开括号收窄 | 行末不做调整 | — | — | 只做挤压 | 同 `und` |
-| **字形替换** | — | 直角引号与居中省略号 | 日文形态（引号用 `「」`，省略号用 `……`） | 窄形句读（`。`、`、` 写作 `.`、`,`，klreq §6.1.2） | — | — | — | 同 `und` |
+| **字形替换** | 竖排直角引号，横排弯引号 | 直角引号与居中省略号 | 日文形态（引号用 `「」`，省略号用 `……`） | 横排窄形句读（`。`、`、` 写作 `.`、`,`，klreq §6.1.2） | — | — | — | 同 `und` |
 | **注音** | 读音排在字的上方、沿行排（拼音） | 注音符号排在基字右侧、竖排成列（clreq §5.5.3.1） | 振假名排在字的上方、行与行之间的带里（jlreq §3.3.9） | 没有声明（klreq 把注音交给 ruby 规范） | 没有声明 | 没有声明 | 预留文字盒上方的带 | 同 `und` |
 | **默认书写模式** | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` |
 
@@ -47,6 +49,7 @@ Typography 是 Godot 的多语言排版服务器：它把一串语义元素变�
 
 | 文档 | 内容 |
 |---|---|
+| [document-model.cn.md](document-model.cn.md) | 以区域为基本单元的文档模型、需求对象与排版结果 |
 | [getting-started.cn.md](getting-started.cn.md) | 从零到画出第一段文字：handle、元素、请求、结果、绘制 |
 | [design.cn.md](design.cn.md) | 引擎背后的模型：阶段、边界模型、剖面、缓存 |
 | [input-format.cn.md](input-format.cn.md) | 输入侧逐字段说明：`DrawElement`、`TypographySettings`、段落与语言 |

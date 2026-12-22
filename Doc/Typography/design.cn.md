@@ -132,7 +132,6 @@ using GodotNodeExtension.Component.Typography.Languages;    // LanguageProfile, 
 // A language is a set of values plus the ids of the rules it wants - no algorithm of its own.
 LanguageProfileRegistry.Shared.Register(new LanguageProfile(
     id: "nl",
-    fallback: ["und"],
     parameters: new TypographyParameters
     {
         WritingMode = WritingMode.HorizontalTb,

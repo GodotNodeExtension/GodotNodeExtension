@@ -95,22 +95,32 @@ var elements = new[]
     },
 };
 
-long requestId = server.RequestFullLayout(handle, elements, new TypographySettings
+var region = new RegionLayout
+{
+    WritingMode = WritingMode.HorizontalTb,
+    BlockExtent = 320f,        // pixels: how far a line may run
+    Padding = 8f,              // pixels, applied around the region content
+    LineSpacing = 4f,          // pixels, added to the text's own line box
+    Expansion = RegionExpansion.GrowInline,
+};
+var paragraph = new ParagraphLayout();
+paragraph.Elements.AddRange(elements);
+region.Paragraphs.Add(paragraph);
+
+var document = new TypographyDocument
 {
     LanguageTag = "zh-Hans",   // BCP-47; null means "no language assumption"
-    MaxWidth = 320f,           // pixels: how far a line may run on the inline axis
-    LineSpacing = 4f,          // pixels, added to the text's own line box
-    Padding = 8f,              // pixels, applied around the whole content area
-});
+    Mode = TypographyDocumentMode.Flow,
+    FlowDirection = FlowDirection.Vertical,
+    Page = new PageStyle { Size = new Vector2(320f, 1f) },
+};
+document.Regions.Add(region);
+
+long requestId = server.RequestDocumentLayout(handle, document);
 ```
 
-返回值就是这次请求的 id。在同一个 handle 上提交新请求会取消上一个，所以只有最新的 id 可能产出结果。另外三个
-入口：
-
-- `RequestRelayout` 只重跑与宽度相关的那一半；它需要同一 handle 上先有一次 `RequestFullLayout`，缓存为空时
-  它会报错。
-- `RequestStreamAppend` 追加一个元素，`RequestStreamFlush` 收尾整份文档。它们的结果是渐进式的
-  （`IsProgressive`）：渐进结果的尾部还可能再长出几行。
+返回值就是这次请求的 id。在同一个 handle 上提交新请求会取消上一个，所以只有最新的 id 可能产出结果。
+宽度或文字变化时重新构建并提交文档；没有单独的重排请求。
 
 ## 取结果
 
@@ -124,7 +134,7 @@ long requestId = server.RequestFullLayout(handle, elements, new TypographySettin
 ```csharp compile
 TypographyServer server = TypographyServer.Instance;
 LayoutHandle handle = server.CreateHandle();
-long requestId = 0;                        // whatever RequestFullLayout returned
+long requestId = 0;                        // whatever RequestDocumentLayout returned
 
 // Once per frame, on the main thread:
 if (server.TryGetResult(handle, out LayoutResult result)
@@ -212,12 +222,27 @@ public sealed class OneParagraph : IDisposable
             },
         };
 
-        _requestId = _server.RequestFullLayout(_handle, elements, new TypographySettings
+        var region = new RegionLayout
+        {
+            WritingMode = WritingMode.HorizontalTb,
+            BlockExtent = maxWidth,
+            LineSpacing = 4f,       // pixels, on top of the text's own line box
+            Expansion = RegionExpansion.GrowInline,
+        };
+        var paragraph = new ParagraphLayout();
+        paragraph.Elements.AddRange(elements);
+        region.Paragraphs.Add(paragraph);
+
+        var document = new TypographyDocument
         {
             LanguageTag = "ja",     // BCP-47; null means "no language assumption"
-            MaxWidth = maxWidth,
-            LineSpacing = 4f,       // pixels, on top of the text's own line box
-        });
+            Mode = TypographyDocumentMode.Flow,
+            FlowDirection = FlowDirection.Vertical,
+            Page = new PageStyle { Size = new Vector2(maxWidth, 1f) },
+        };
+        document.Regions.Add(region);
+
+        _requestId = _server.RequestDocumentLayout(_handle, document);
     }
 
     /// <summary>Polls once; returns the elements when the current request has a finished layout.</summary>
@@ -356,21 +381,33 @@ public override void _ExitTree()
 
 private void Submit()
 {
-    _requestId = _server.RequestFullLayout(_handle, BuildElements(), Settings());
+    var region = new RegionLayout
+    {
+        WritingMode = WritingMode.HorizontalTb,
+        BlockExtent = (float)Size.X,   // the node's own width is the line length
+        Padding = 8f,
+        Expansion = RegionExpansion.GrowInline,
+    };
+    var paragraph = new ParagraphLayout();
+    paragraph.Elements.AddRange(BuildElements());
+    region.Paragraphs.Add(paragraph);
+
+    var document = new TypographyDocument
+    {
+        LanguageTag = "zh-Hans",
+        Mode = TypographyDocumentMode.Flow,
+        FlowDirection = FlowDirection.Vertical,
+        Page = new PageStyle { Size = new Vector2((float)Size.X, 1f) },
+    };
+    document.Regions.Add(region);
+    _requestId = _server.RequestDocumentLayout(_handle, document);
 }
 
 private void OnResized()
 {
-    // The same text at another width: reuse the preparation, re-run the cheap half.
-    _requestId = _server.RequestRelayout(_handle, Settings());
+    // 宽度属于文档页面，所以尺寸变化时重新构建并提交文档。
+    Submit();
 }
-
-private TypographySettings Settings() => new()
-{
-    LanguageTag = "zh-Hans",
-    MaxWidth = (float)Size.X,   // the node's own width is the line length
-    Padding = 8f,
-};
 
 private DrawElement[] BuildElements()
 {
@@ -391,10 +428,8 @@ private DrawElement[] BuildElements()
 }
 ```
 
-这个循环里有两个细节。`Resized` 可能在还没有任何排版之前就到了（节点在第一次排版之前被改了尺寸），此时
-`RequestRelayout` 会因为无内容可复用而报错：这种情况就提交一次 `RequestFullLayout`，或者用一个标志记住是否
-跑过一次完整排版。另外，渐进式结果（`IsProgressive`）的尾部还在生长：想画就画，但不要把它当成最终结果缓存
-起来。第一次请求也可能在节点有尺寸之前就发出去了——若结果回来的内容是空的，下一次 `Resized` 再提交一遍即可。
+`Resized` 可能在节点给出真实尺寸之前就到了；如果结果为空，下一次 `Resized` 再提交即可。每次请求都是自包含的，
+因为新文档自带页面几何。
 
 ## 常见坑
 

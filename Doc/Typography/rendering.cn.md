@@ -197,17 +197,17 @@ one line of the stream, in drawing order
   Text, with a HyphenRun      the hyphen the line broke with, drawn after that element's glyphs
   Text, with Emphasis         the emphasis mark, on its own side of the character
   Text, with Ruby             the annotation, in its band or beside its base character
-  Image / ExtensionRegion     the inline objects the caller owns
+  Image / ExtensionInline     the inline objects the caller owns
   Action                      nothing: a trigger point, not ink
 ```
 
-按 `Type` 分派，并且把不可见的元素当作不存在：尺寸为零的 `Rect`、`Line`、`Image` 或 `ExtensionRegion` 什么都
+按 `Type` 分派，并且把不可见的元素当作不存在：尺寸为零的 `Rect`、`Line`、`Image` 或 `ExtensionInline` 什么都
 不画，`Action` 永远不画，而没有字形串的文字元素在字形这条路上也什么都不画（它就是上面说的字符串路径例外）。
 
 ```csharp compile
 static bool NeedsDrawing(LayoutElement element) => element.Type switch
 {
-    DrawElement.ElementType.Action => false,                        // a trigger point, not ink
+    DrawElement.ElementType.ExtensionBlock => false,                // a block region is not ink on the line
     DrawElement.ElementType.Text => element.GlyphRun is not null,   // text with no run draws nothing
     _ => element.Size.X > 0f || element.Size.Y > 0f,                // a box needs a size to be visible
 };
@@ -348,11 +348,19 @@ static TextRange UnionOfOneSourceElement(LayoutLine line)
 ```text
 line boxes        LayoutLine.Y .. Y + Height, along the block axis
 baselines         BaselineY of every element that has one, and a column's centre line across it
-element boxes     Position, then Size along the inline axis and the block axis
+annotation lines  ruby 自己的基线：沿行时是贯穿 InkStart..InkEnd 的 BaselineY，沿列时是柱子中线上同一段墨迹范围
+unit ink boxes    the outer contour of every smallest unit the layout placed: an element's own glyphs, the
+                  annotation it carries, the emphasis mark on it - drawn from the glyph outlines, so each box
+                  holds exactly what is painted
 line intervals    Spans, plus LineLeft / LineRight / LineIndent for the first one
 labels            CharClass, SpanIndex, LineIndex and Reason on each box
 counters          LineCount, ProhibitedBreakSkips and Timings for the frame
 ```
+
+框标的是每个单元**画出来的范围**，不是布局给它的几何。这两个数字并不相同，而且恰好在读者最需要它们一致的地方分道
+扬镳：注音符号的注音落在字格的外侧半格，围着那半格的框就贴着格边，而注音的墨迹明明在格内；围着字宽的框也比字形本身
+宽。拿画面和框对照的人问的是「每样东西是不是落在排版想让它落的地方」，只有墨迹能回答。布局预留了什么——步进、旁注的
+半格、行上方的带——是 dump 里的数字，那里读它不会跟画面混淆。
 
 其中计数器最便宜、也解释得最多：`ProhibitedBreakSkips` 说明某一行结束得比它的宽度允许的更早，因为禁则拒绝了
 那个断点；`Timings.CompileMs` 说明一次重排到底有没有复用已准备的内容（为 `0` 就是复用了）。

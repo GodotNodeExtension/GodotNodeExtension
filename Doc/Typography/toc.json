@@ -1,6 +1,7 @@
 {
   "pages": [
     "README.md",
+    "document-model.md",
     "getting-started.md",
     "writing-modes.md",
     "layout-and-spacing.md",

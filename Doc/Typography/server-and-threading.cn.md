@@ -47,35 +47,43 @@
 
 一个**过期**句柄——已被释放的，或停机之前创建的——会被明确拒绝，而不是无声无息：
 
-- 提交返回 `TypographyServer.NotSubmitted`（`0`），并记一条警告，写明句柄号和世代差；
+- 提交返回 `TypographyServer.NotSubmitted`（`0`），并把警告交给注入的日志器，写明句柄号和世代差；
 - `RejectedRequests` 把它计入，所以即使使用者不看返回值，也会留下痕迹。
 
 `0` 永远不是合法的请求号，因此比较请求号的调用方可以区分"被拒"与"还在排队"——这两者以前根本无法区分，因为
 过期句柄上的请求根本不产出结果。
 
+## 日志
+
+Typography 组件**没有内置日志器**，也从不自己写 Godot 或控制台日志。它使用标准的 .NET 日志抽象
+（`Microsoft.Extensions.Logging`），等待宿主注入工厂：
+
+```csharp
+TypographyServer server = TypographyServer.Instance;
+server.ConfigureLoggerFactory(loggerFactory);   // 在 CreateHandle() 之前
+LayoutHandle handle = server.CreateHandle();
+```
+
+- 服务器及它创建的每个 `TypographyEngine` 都从该工厂取得 `ILogger<T>`；
+- 未注入时使用 `NullLoggerFactory`，不输出任何日志；
+- 直接构造 `TypographyEngine` 时也可以在构造函数里传入工厂；
+- `LayoutResult.Warnings` 仍是结构化数据；注入的日志器决定这些警告如何进入控制台、文件、Serilog 或宿主自己的
+  Godot 适配器。
+
 ## 发起排版请求
 
 | 请求 | 实际跑什么 | 什么时候用它 |
 |---|---|---|
-| `RequestFullLayout(handle, elements, settings)` | 编译提交的元素，然后排版 | 文本本身变了的一切情况：新文档、改过的文字、换了字体或语言 |
-| `RequestRelayout(handle, settings)` | 用**缓存的**编译产物排版 | 宽度变了（窗口缩放、换了 `MaxWidth`/`MaxHeight`），或改了设置但文本没动 |
-| `RequestStreamAppend(handle, element, sourceIndex)` | 编译并摆放多出来的一个元素 | 边产出边到达的文本：打字机效果、流式日志 |
-| `RequestStreamFlush(handle)` | 定稿已经排好的行 | 这种流的结尾 |
+| `RequestDocumentLayout(handle, document)` | 排版以区域为基本单元的文档模型 | 使用区域与页/栏组织的文档；滚动画布使用 `TypographyDocumentMode.Flow` |
 
 每个调用都返回一个 `long` 请求号；`NotSubmitted` 表示被拒（过期句柄）。**同一句柄上的新请求会取消前一个请求**：
 被顶掉的请求直接丢弃而不入队，它的结果是被替换而不是被留着，所以缩放的连击不会把队列塞满没人会读的几何。
 只有句柄上最新的那个请求号值得理会。
 
-`RequestFullLayout` 在**调用方线程**上解析每个元素的平台字体，然后请求才进入排版线程。这是刻意的：它是每一个
-生产者都必经的唯一入口，所以没有哪个生产者需要记得做这件事，而排版线程永远不碰字体资源。一个元素数为零的
-元素流不算错误——结果就是空的，没有元素，也没有错误消息。
+`RequestDocumentLayout` 在**调用方线程**上解析每个元素的平台字体，然后请求才进入排版线程。这是刻意的：
+排版线程永远不碰字体资源。空文档不算错误——结果就是空的，没有元素，也没有错误消息。
 
-`RequestRelayout` 变不出它要复用的内容。什么都没缓存时它照样作答，只是结果的 `Error` 写着
-`No PreparedContent cached. Call RequestFullLayout first.`；所以还没排过版就先缩放窗口的调用方，应该先提交一次
-全量排版。
-
-`RequestStreamAppend` 交出的是**流式**结果（`LayoutResult.IsProgressive` 为 `true`）：这些行在末尾还可能继续增长，
-使用者不应把它们冻结。`RequestStreamFlush` 交出的才是最终结果。
+改宽度或文本时重新构建并提交 `TypographyDocument`；文档请求在排版时创建各区域自己的引擎。
 
 ## 取回结果
 
@@ -182,12 +190,25 @@ DrawElement[] elements =
     },
 ];
 
-// 这段文本只编译一次；之后宽度变了也不必重新编译。
-long requestId = server.RequestFullLayout(handle, elements, new TypographySettings
+var flow = new RegionLayout
 {
-    MaxWidth = 320f,
+    WritingMode = WritingMode.HorizontalTb,
+    BlockExtent = 320f,
+    Expansion = RegionExpansion.GrowInline,
+};
+var paragraph = new ParagraphLayout();
+paragraph.Elements.AddRange(elements);
+flow.Paragraphs.Add(paragraph);
+var document = new TypographyDocument
+{
+    Mode = TypographyDocumentMode.Flow,
+    FlowDirection = FlowDirection.Vertical,
     LanguageTag = "zh-Hans",
-});
+    Page = new PageStyle { Size = new Vector2(320f, 1f) },
+};
+document.Regions.Add(flow);
+
+long requestId = server.RequestDocumentLayout(handle, document);
 
 // 每帧一次，在主线程上：
 if (server.TryGetResult(handle, out LayoutResult result) && result.RequestId == requestId)
@@ -196,14 +217,5 @@ if (server.TryGetResult(handle, out LayoutResult result) && result.RequestId == 
     {
         _ = element.GlyphRun;        // 画它：这里的东西都不必再量一遍、再塑形一遍
     }
-
-    _ = result.Timings.CompileMs;    // 重排复用了编译产物时为 0
 }
-
-// 改宽度只花便宜的那半。
-long resized = server.RequestRelayout(handle, new TypographySettings
-{
-    MaxWidth = 480f,
-    LanguageTag = "zh-Hans",
-});
 ```

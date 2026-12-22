@@ -96,7 +96,7 @@ can give it, and gives it back to the first place that can take it.
 | 1 | the punctuation that ends the line | trimmed to half width, and only where the language trims it (see below) |
 | 2 | the word spaces of Latin text | a bounded amount per space, an engine value rather than a figure a specification states |
 | 3 | the gap between a CJK run and a Latin one | the lower bound the convention states (below) |
-| 4 | the other punctuation on the line | each mark proportionally, up to half of its own width |
+| 4 | adjacent punctuation pairs with redundant blank space | the left mark gives up its trailing blank, up to half of its own width |
 
 The first priority of squeezing is a language decision, not an engine one. Chinese trims the trailing half em of a
 full-width mark that ends a line when the line needs the room (clreq §6.2.2.3); Japanese keeps the half em after a stop
@@ -104,6 +104,25 @@ uncompressible, because that half em is part of the mark, so a Japanese line tha
 (jlreq §3.1.9); Korean has already chosen a narrower character for the sentence marks of horizontal writing, which is a
 display form and not a width rule. `EnablePunctuationCompression` switches the punctuation half of squeezing off
 entirely, for a caller who wants a line to break rather than give up a mark's width.
+
+Only consecutive marks whose gap is redundant are compressed. A closing mark or pause/stop has blank space on its
+trailing side, so it gives that up when the next mark is another close, pause/stop or opening mark. An opening mark
+has its blank on the leading side and is handled at the line head, not as a pair.
+
+| Pair | Compressed? | Why |
+|---|---|---|
+| `」。` | yes | closing quote's trailing blank meets the stop's leading blank |
+| `。」` | yes | stop's trailing blank meets the closing quote's leading blank |
+| `」，` | yes | closing quote followed by a pause mark |
+| `」）` | yes | two closing marks |
+| `！？` | yes | two pause/stop marks |
+| `：「` | yes | a colon's trailing blank meets an opening quote's leading blank |
+| `」：` | yes | a closing quote followed by a colon |
+| `：」` | yes | a colon followed by a closing quote |
+| `「：` | no | the left mark is an opening quote; it has no trailing blank to give |
+| `「」` | no | opening mark's blank is leading; there is no trailing gap to remove |
+| `……` / `——` / `·` | no | ellipsis, dash and interpunct are not half-width punctuation pairs |
+| `「，` | no | the left mark is an opening mark, handled only at the line head |
 
 **The one gap whose range the conventions state** is the gap between CJK and Latin text: a quarter em by default
 (clreq §6.3.3, jlreq §3.2.6), compressible to an eighth of an em and stretchable to half an em. The layout inserts the
@@ -121,8 +140,22 @@ permits and takes the rest from the inter-character gaps of CJK text instead, an
 at the same convention's floor instead of closing it. This is the only gap whose range is read from the convention; for
 every other kind of gap the adjustment stage has its own priorities and no stated range.
 
+Every step of that order is bounded by the same measure: a Western word space and a CJK/Latin gap may each reach half a
+Han character, and the inter-character step that follows them is that clause's own measure applied "in the same way"
+(clreq §6.2.2.4). When the blank a line has to fill is wider than all of its gaps can take together, the line is left
+ragged instead: a line that cannot be filled is a line whose last item is a Western word that does not fit, so its end
+is Western text, and Western text is not pulled apart to reach a margin. The blank stays at the line end, which is what a
+reader of a mixed line sees as "the line ended because the word did not fit".
+
 A pair the convention may not separate further — the separation prohibition, jlreq §3.1.11 — is not a candidate for
 stretching at all, whatever the line would like to do with it.
+
+Another kind of gap is out of reach: **the inter-character spacing inside an annotated run**. jlreq §3.3.7's note
+excludes a jukugo run and its base characters from the line's space expansion, because the room between those characters
+was already settled by the annotations the run carries — each one borrowed what it needed — so stretching it would push
+the annotations off the characters they annotate. The room *around* the run is still the line's: §F.3 makes expanding
+the spacing at the compound's edges the last resort of the jukugo layout, and that is exactly where a justified line
+takes its slack.
 
 Two cases are deliberately not stretched: **the last line of a paragraph**, which ends where it ends, and **a line that
 offers more than one interval**, which is left-aligned per interval — distributing space across the gaps of what is

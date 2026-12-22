@@ -12,8 +12,11 @@ canvas, a texture or a pixel. What comes back is a flat stream of `LayoutElement
 glyphs and the geometry they were measured at, plus the lines they were placed on, so drawing is a walk
 over that stream — see [rendering.md](rendering.md).
 
-Page-level layout is out of scope as well: no pages, no magazine columns, no headers, footers, tables or
-figures. A document is a stream of paragraphs, inline objects and blocks inside one content box.
+Page layout is expressed through regions: a horizontal request with both `MaxWidth` and `MaxHeight`, or a vertical
+request with `Paginate = true`, is paginated into whole-line pages. A page body is a region; a columned body is one
+region per column slot. `PageCount`, `LayoutLine.PageIndex`, `LayoutLine.ColumnIndex` and
+`LayoutElement.PageIndex` identify the result. A page also has optional header/footer bands, which are regions with
+their own writing mode and separator rules; magazine columns and tables are outside the region model.
 
 ## What it can do
 
@@ -27,7 +30,7 @@ profile supplies by default — a request may override any of them.
 | **CJK/Latin spacing** | 1/4 em, 1/8–1/2 | 1/4 em, 1/8–1/2 | 1/4 em, 1/8–1/2 | 1/4 em, 1/8–1/2 | — | — | 1/4 em | same as `und` |
 | **Indent / alignment** | 2 characters / justified | 2 characters / justified | 1 character / justified | 1 character / justified | 0 / left | 0 / left, the line filling from its right edge | 0 / left | same as `und` |
 | **Punctuation width** | half em trimmed at the line end; opening bracket trimmed at the line head | same as simplified | the half em after a line-ending stop is preserved (jlreq §3.1.9); opening bracket trimmed | no line-end adjustment | — | — | compression only | same as `und` |
-| **Display forms** | — | corner brackets and the centred ellipsis | the Japanese forms (`「」` for quotation marks, `……`) | narrow sentence marks (`.` and `,` for `。` and `、`, klreq §6.1.2) | — | — | — | same as `und` |
+| **Display forms** | vertical corner brackets, horizontal curved quotes | corner brackets and the centred ellipsis | the Japanese forms (`「」` for quotation marks, `……`) | narrow sentence marks in horizontal writing (`.` and `,` for `。` and `、`, klreq §6.1.2) | — | — | — | same as `und` |
 | **Annotations** | a reading set above the character, along the line (pinyin) | Bopomofo beside the base character, set down a column (clreq §5.5.3.1) | furigana above the character, in the band between the lines (jlreq §3.3.9) | none declared (klreq leaves annotations to the ruby specification) | none declared | none declared | the band above the text box is reserved | same as `und` |
 | **Default writing mode** | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` | `HorizontalTb` |
 
@@ -55,6 +58,7 @@ line of renderer code.
 
 | Document | Content |
 |---|---|
+| [document-model.md](document-model.md) | Region-based document model, requirements and the document layout result |
 | [getting-started.md](getting-started.md) | From zero to the first drawn paragraph: handle, elements, request, result, drawing |
 | [design.md](design.md) | The model behind the engine: phases, the boundary model, profiles, caches |
 | [input-format.md](input-format.md) | The input side, field by field: `DrawElement`, `TypographySettings`, paragraphs and languages |

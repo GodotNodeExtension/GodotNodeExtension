@@ -24,23 +24,35 @@ language uses is in [`languages.md`](languages.md).
 - **The annotated run never breaks across lines.** Every position inside the base run of an annotation is refused
   as a break, and the output says why: the boundary that would have broken there reports the annotation group as
   its reason. A line that cannot hold the run moves the whole run down instead of splitting annotation from base.
+- **Whitespace in an annotation separates the readings of the base characters.** A reading written
+  `とう きょう` over 東京 or `hàn yǔ pīn yīn` over 汉语拼音 says which part belongs to which character; the
+  separators are not part of the reading, so they are neither drawn nor counted when the annotation is cut into
+  pieces, and an annotation with one group per character is cut where the caller already cut it.
 - **`Mono` with fewer annotation characters than base characters is measured as one group piece**, because cutting
   it per character would mean inventing text. In every distribution the annotation is centred on what it covers: on
   its character for `Mono` and `Jukugo`, and on the whole run for `Group` — or for a `Mono` annotation that was
-  widened into a single piece.
-- **`Jukugo` widens the base run.** When a character's annotation is wider than the character, the shortfall is
-  added to the base text's inter-character spacing so neighbouring annotations keep apart (jlreq §3.3.7), up to a
-  cap per position that is an engine value — the specification states the principle, not a number. The added room
-  is part of the base text's own advance, so line breaking, the element box and the pen all see it without knowing
-  that annotations exist. The cap is why a very wide annotation can still meet its neighbour; an unbounded stretch
-  would not.
+  widened into a single piece. A reading of more than two ruby characters does not fit over its character at the
+  half size, so `Mono` lets it reach over its neighbours: a reading that long belongs in a `Jukugo` run, which is
+  what gives the characters the room it needs.
+- **`Jukugo` gives the base text the room its readings ask for.** A reading wider than its character first reaches
+  over the characters around it — the other characters of the same compound word, then the kana and punctuation
+  beside it, up to an em of the ruby size (jlreq §3.3.8) — and only what none of them can take is added to the base
+  text's inter-character spacing (§F.3). It is given to the characters whose own reading is longer than two ruby
+  characters, in proportion to the length of those readings, half before each of them and half after: §F.4's worked
+  example asks one ruby character of room for a reading of three, which is a quarter em of the base size on either
+  side. That room is *between* characters, not part of any one of them: a reading stays centred on its own
+  character, which is why two readings wider than their characters are pushed apart rather than dragged together.
+  The room is part of the base text's own advance, so line breaking, the element box and the pen all see it without
+  knowing that annotations exist. One gap never grows by more than one ruby character — a cap that is an
+  engine value, since the convention states the principle rather than a number — so a reading long enough to ask for
+  more may still meet its neighbour, which is the one case where this method does not settle the annotation.
 - **The distribution that placed each annotation is reported**: an annotation element records it as its reason.
 
 ```text
             東 京                  base text, one annotated run
 Mono        と う | き ょ う        one piece per character, centred on it
 Group       と う き ょ う          one piece, centred over the two characters
-Jukugo      と う | き ょ う        per character, base run widened between the pieces
+Jukugo      と う | き ょ う        per character, base text given the room its readings ask for
 ```
 
 ## Where an annotation goes
@@ -54,7 +66,7 @@ independent values, and a language declares both.
 |---|---|---|
 | `ReserveAbove` | Above the text box, inside the line. | The line grows by the band, and its baselines move down together. |
 | `OverflowBetweenLines` | Above the text box as well, because that is where the space for it is: jlreq's 行間処理 sets an annotation between the lines. | The same band: the engine reserves it rather than trusting the author's line spacing, because a layout whose annotation overlaps the line above it is not a usable layout. |
-| `ReserveBeside` | Beside the base character. | The base text's own advance: the annotated characters grow by half an em of the base size each (clreq §5.5.3.2), and the annotation is placed inside that room, centred on it. The line's height does not change unless the column is taller than its base character. |
+| `ReserveBeside` | Beside the base character. | The base text's own advance: the annotated characters grow by half an em of the base size each (clreq §5.5.3.2), or by the width of the annotation's ink when that is wider — a Bopomofo tone mark reaches past the column it belongs to (clreq §5.5.3.3). The annotation is placed inside that room with its **ink** centred on it rather than its pen. The line's height does not change unless the column is taller than its base character. |
 
 The side is expressed along the block axis, so in vertical writing "above the text box" means the column's
 block-start side — its right (clreq §5.5.3.1, jlreq §3.3.9). Beside-set Bopomofo is what that placement is for
@@ -121,6 +133,34 @@ it at an edge.
 - **Two marks on the same character share the room, they do not add to each other.** An annotation and an emphasis
   mark on one character are given the larger of the two rooms on the side they both need, not the sum; a character
   under both is laid out to fit, not to stack.
+- **A paragraph that carries beside-set annotations keeps the space for its other characters too.** clreq §5.5.3.2's
+  note asks for at least half a character between the base characters where the annotations sit, and asks for the
+  characters that carry none — punctuation marks, Western words and the spaces of a first-line indent — to keep the
+  same space, which is what puts the whole paragraph on a grid. Every character of such a paragraph gets it; a Western
+  word counts as one character for this purpose, its letters keeping their own spacing and the space falling at the
+  word's end, and a first-line indent is counted in the same grid cells. A paragraph with no annotation, and every
+  vertical paragraph, is measured exactly as before: in vertical writing the annotation lives in the line gap instead,
+  which is the other note under that clause.
+- **An annotation never separates from the character it annotates.** clreq §5.5.3.5 forbids a reading from being left
+  at the line's head: it follows its own character. The engine has that by construction — a reading is geometry on the
+  character's element rather than an item the line is packed with, so a break can only move the character and its
+  reading together, and the room a reading needs at a line's edge is what the line's own overhang reserves.
+- **A run whose annotation is wider than itself, at the start of a line, is one of two things.** The conventions give
+  two ways to keep such an annotation inside the area (jlreq §3.3.9): line the *annotation's* start up with the line's
+  start and push the base text in behind it by the overhang, or line the *base text's* start up with the line's start
+  and change the two's relation. The engine can lay a run out either way; a language whose convention names the second
+  sets `SpreadRubyBaseAtLineStart`, and such a run is then laid out spread — JIS X 4051's distribution is one gap
+  between the base characters plus one after the run, all equal, so the run's extent is the annotation's width and the
+  gap sits in each character's own box. The total a line has to find is the same either way, so where lines break does
+  not depend on the choice. Both are only for an annotation the line can hold at all: one wider than the line itself
+  keeps the first method's result, which at least keeps it inside the line's start.
+- **Neighbouring annotations keep the gap their language asks for.** clreq §5.5.4.1 asks for at least the width of a
+  Western word space — about a quarter of a character — between two adjacent annotations, and allows them to reach over
+  the neighbouring base characters to get it, which is why the room goes into the base text rather than into the space
+  between the annotations' boxes. A language states the figure with `MinimumAnnotationGapEm`; Japanese states none,
+  because its own 熟語ルビ rule is about annotations borrowing room so each stays centred over its character. The engine
+  caps how far it will spread a paragraph for the gap: the convention states a minimum and its own text notes that
+  publications usually fail to keep it, so a paragraph is never stretched without limit for it.
 
 ## Bopomofo tone marks
 
@@ -198,11 +238,27 @@ var source = new DrawElement
 };
 
 // The language decides where the annotation goes and which way it reads; "ja" puts it above, along the line.
-var settings = new TypographySettings { LanguageTag = "ja", MaxWidth = 320f };
+var region = new RegionLayout
+{
+    WritingMode = WritingMode.HorizontalTb,
+    BlockExtent = 320f,
+    Expansion = RegionExpansion.GrowInline,
+};
+var paragraph = new ParagraphLayout();
+paragraph.Elements.Add(source);
+region.Paragraphs.Add(paragraph);
+var document = new TypographyDocument
+{
+    LanguageTag = "ja",
+    Mode = TypographyDocumentMode.Flow,
+    FlowDirection = FlowDirection.Vertical,
+    Page = new PageStyle { Size = new Vector2(320f, 1f) },
+};
+document.Regions.Add(region);
 
 TypographyServer server = TypographyServer.Instance;
 LayoutHandle handle = server.CreateHandle();
-long requestId = server.RequestFullLayout(handle, [source], settings);
+long requestId = server.RequestDocumentLayout(handle, document);
 
 if (server.TryGetResult(handle, out LayoutResult result) && result.RequestId == requestId)
 {
