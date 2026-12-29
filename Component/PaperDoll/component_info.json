@@ -1,0 +1,30 @@
+{
+  "name": "PaperDoll",
+  "version": "0.1.0-alpha",
+  "description": "A data-driven 2D character system: vector outlines bound to a 2D skeleton with linear blend skinning, body-shape parameters that drive bone transforms, and layered flat-colour rendering through a Skia surface on a Godot Control. Dolls, body parts and garments are one JSON asset format where every cross-reference is a name. The public example is an unclothed, project-owned adjustable male reference with height, weight and face-roundness controls.",
+  "author": "shitake2333",
+  "license": "MIT",
+  "requirements": {
+    "godot": ">=4.7.0",
+    "dotnet": ">=10.0"
+  },
+  "dependencies": {
+    "nuget": [
+      {
+        "name": "SkiaSharp",
+        "version": ">=3.119.0"
+      }
+    ],
+    "components": [
+      "GodotSkia"
+    ]
+  },
+  "compatibility": {
+    "godot_versions": [
+      "4.7"
+    ],
+    "dotnet_versions": [
+      "10.0"
+    ]
+  }
+}

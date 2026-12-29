@@ -1,0 +1,9 @@
+{
+  "demos": [
+    {
+      "scene": "CharacterCanvasDemo.tscn",
+      "title": "Dress-up, body shape and pose (scene)",
+      "description": "A [b]CharacterCanvas[/b] wearing the shipped sample doll, with the whole control panel built from the asset rather than from the page: one dress-up picker per garment slot, a variant picker per body slot that offers alternatives, a slider per body-shape parameter and a slider per movable joint. Dragging [code]height[/code] or [code]chestSize[/code] runs the same Linear Blend Skinning path the pose sliders do, and clicking the doll reports which slot is under the cursor."
+    }
+  ]
+}

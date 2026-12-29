@@ -1,0 +1,119 @@
+{
+  "formatVersion": 1,
+  "name": "PaperDollSampleWardrobe",
+
+  "items": [
+    {
+      "id": "top.blouse",
+      "slot": "top",
+      "tags": ["upper", "tight"],
+      "variants": [
+        {
+          "id": "top.blouse.A",
+          "outline": {
+            "points": [
+              445, 850, 555, 850, 575, 1010, 565, 1195,
+              435, 1195, 425, 1010
+            ],
+            "closed": true
+          },
+          "bones": ["hips", "spine", "chest"],
+          "colorSlots": ["main", "trim"]
+        }
+      ]
+    },
+    {
+      "id": "top.jacket",
+      "slot": "top",
+      "tags": ["upper", "loose"],
+      "variants": [
+        {
+          "id": "top.jacket.A",
+          "outline": {
+            "points": [
+              438, 830, 562, 830, 590, 1010, 580, 1250,
+              420, 1250, 410, 1010
+            ],
+            "closed": true
+          },
+          "bones": ["hips", "spine", "chest"],
+          "colorSlots": ["trim", "main"]
+        }
+      ]
+    },
+    {
+      "id": "skirt.pleated",
+      "slot": "skirt",
+      "tags": ["lower", "short"],
+      "variants": [
+        {
+          "id": "skirt.pleated.A",
+          "outline": {
+            "points": [
+              420, 1160, 580, 1160, 620, 1290, 560, 1330,
+              440, 1330, 380, 1290
+            ],
+            "closed": true
+          },
+          "bones": ["hips", "leg.L.thigh", "leg.R.thigh"],
+          "colorSlots": ["main"]
+        }
+      ]
+    },
+    {
+      "id": "skirt.long",
+      "slot": "skirt",
+      "tags": ["lower", "long"],
+      "variants": [
+        {
+          "id": "skirt.long.A",
+          "outline": {
+            "points": [
+              425, 1160, 575, 1160, 640, 1330, 590, 1400,
+              410, 1400, 360, 1330
+            ],
+            "closed": true
+          },
+          "bones": ["hips", "leg.L.thigh", "leg.R.thigh"],
+          "colorSlots": ["trim"]
+        }
+      ]
+    },
+    {
+      "id": "socks.knee.L",
+      "slot": "socks",
+      "tags": ["feet", "pair"],
+      "variants": [
+        {
+          "id": "socks.knee.L.a",
+          "outline": {
+            "points": [
+              500, 1300, 570, 1300, 555, 1395, 515, 1395
+            ],
+            "closed": true
+          },
+          "bones": ["leg.L.thigh", "leg.L.shin"],
+          "colorSlots": ["main"]
+        }
+      ]
+    },
+    {
+      "id": "socks.knee.R",
+      "slot": "socks",
+      "tags": ["feet", "pair"],
+      "variants": [
+        {
+          "id": "socks.knee.R.a",
+          "outline": {
+            "points": [
+              430, 1300, 500, 1300, 485, 1395, 445, 1395
+            ],
+            "closed": true
+          },
+          "bones": ["leg.R.thigh", "leg.R.shin"],
+          "colorSlots": ["main"]
+        }
+      ]
+    }
+  ]
+}

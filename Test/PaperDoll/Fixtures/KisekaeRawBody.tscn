@@ -1,0 +1,171 @@
+[gd_scene format=3 uid="uid://myndas1xib38"]
+
+[ext_resource type="Script" uid="uid://h4ruoi55fo1h" path="res://Example/PaperDoll/CharacterCanvasDemo.cs" id="1_demo"]
+[ext_resource type="Script" uid="uid://disofnsvldlm7" path="res://Component/PaperDoll/CharacterCanvas.cs" id="2_canvas"]
+
+[node name="CharacterCanvasDemo" type="MarginContainer" unique_id=667585468 node_paths=PackedStringArray("Canvas", "BodyOption", "GarmentList", "VariantList", "ShapeList", "PoseList", "GarmentColor", "SkinColor", "ResetButton", "StatusLabel", "OutfitLabel", "FitOption")]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+script = ExtResource("1_demo")
+Canvas = NodePath("Layout/DollColumn/Canvas")
+BodyOption = NodePath("Layout/ControlColumn/Scroll/Controls/BodyOption")
+GarmentList = NodePath("Layout/ControlColumn/Scroll/Controls/GarmentList")
+VariantList = NodePath("Layout/ControlColumn/Scroll/Controls/VariantList")
+ShapeList = NodePath("Layout/ControlColumn/Scroll/Controls/ShapeList")
+PoseList = NodePath("Layout/ControlColumn/Scroll/Controls/PoseList")
+GarmentColor = NodePath("Layout/ControlColumn/Scroll/Controls/ColourRow/GarmentColor")
+SkinColor = NodePath("Layout/ControlColumn/Scroll/Controls/ColourRow/SkinColor")
+ResetButton = NodePath("Layout/ControlColumn/Scroll/Controls/ResetButton")
+StatusLabel = NodePath("Layout/ControlColumn/Scroll/Controls/StatusLabel")
+OutfitLabel = NodePath("Layout/DollColumn/OutfitLabel")
+FitOption = NodePath("Layout/ControlColumn/Scroll/Controls/FitOption")
+
+[node name="Layout" type="HBoxContainer" parent="." unique_id=1971941736]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="DollColumn" type="VBoxContainer" parent="Layout" unique_id=1033825183]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.4
+
+[node name="Canvas" type="Control" parent="Layout/DollColumn" unique_id=147621220]
+layout_mode = 2
+size_flags_vertical = 3
+script = ExtResource("2_canvas")
+BodyAssetPaths = PackedStringArray("res://Test/PaperDoll/Fixtures/kisekae_body.json")
+WardrobeAssetPaths = PackedStringArray()
+Fit = 1
+BackgroundColor = Color(0.98, 0.97, 0.95, 1)
+OutlineWidth = 2.5
+Supersample = 2
+
+[node name="OutfitLabel" type="Label" parent="Layout/DollColumn" unique_id=1402617618]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "last rebuild: load"
+horizontal_alignment = 1
+
+[node name="ControlColumn" type="VBoxContainer" parent="Layout" unique_id=301290586]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Layout/ControlColumn" unique_id=1327796]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Controls" type="VBoxContainer" parent="Layout/ControlColumn/Scroll" unique_id=1121040883]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="GarmentTitle" type="Label" parent="Layout/ControlColumn/Scroll/Controls" unique_id=308482398]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Base body"
+
+[node name="BodyOption" type="OptionButton" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1178090283]
+layout_mode = 2
+
+[node name="WearTitle" type="Label" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1454211014]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Wear"
+
+[node name="GarmentList" type="VBoxContainer" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1370131061]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Sep1" type="HSeparator" parent="Layout/ControlColumn/Scroll/Controls" unique_id=860313970]
+layout_mode = 2
+
+[node name="VariantTitle" type="Label" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1118783051]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Body parts"
+
+[node name="VariantList" type="VBoxContainer" parent="Layout/ControlColumn/Scroll/Controls" unique_id=943610063]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Sep2" type="HSeparator" parent="Layout/ControlColumn/Scroll/Controls" unique_id=595681422]
+layout_mode = 2
+
+[node name="ShapeTitle" type="Label" parent="Layout/ControlColumn/Scroll/Controls" unique_id=928389227]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Body shape"
+
+[node name="ShapeList" type="VBoxContainer" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1507284961]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Sep3" type="HSeparator" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1758933182]
+layout_mode = 2
+
+[node name="PoseTitle" type="Label" parent="Layout/ControlColumn/Scroll/Controls" unique_id=932982843]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Pose"
+
+[node name="PoseList" type="VBoxContainer" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1310577659]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Sep4" type="HSeparator" parent="Layout/ControlColumn/Scroll/Controls" unique_id=2074544472]
+layout_mode = 2
+
+[node name="ColourTitle" type="Label" parent="Layout/ControlColumn/Scroll/Controls" unique_id=899237981]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Colour"
+
+[node name="ColourRow" type="HBoxContainer" parent="Layout/ControlColumn/Scroll/Controls" unique_id=463329291]
+layout_mode = 2
+
+[node name="GarmentCaption" type="Label" parent="Layout/ControlColumn/Scroll/Controls/ColourRow" unique_id=1205264982]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "main / trim"
+
+[node name="GarmentColor" type="ColorPickerButton" parent="Layout/ControlColumn/Scroll/Controls/ColourRow" unique_id=406845952]
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+
+[node name="SkinCaption" type="Label" parent="Layout/ControlColumn/Scroll/Controls/ColourRow" unique_id=1717412645]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "skin"
+
+[node name="SkinColor" type="ColorPickerButton" parent="Layout/ControlColumn/Scroll/Controls/ColourRow" unique_id=428171941]
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+
+[node name="Sep5" type="HSeparator" parent="Layout/ControlColumn/Scroll/Controls" unique_id=340679959]
+layout_mode = 2
+
+[node name="FitCaption" type="Label" parent="Layout/ControlColumn/Scroll/Controls" unique_id=274759802]
+layout_mode = 2
+text = "Fit mode"
+
+[node name="FitOption" type="OptionButton" parent="Layout/ControlColumn/Scroll/Controls" unique_id=569378769]
+layout_mode = 2
+
+[node name="ResetButton" type="Button" parent="Layout/ControlColumn/Scroll/Controls" unique_id=811485153]
+layout_mode = 2
+text = "Reset pose and shape"
+
+[node name="StatusLabel" type="RichTextLabel" parent="Layout/ControlColumn/Scroll/Controls" unique_id=1719276482]
+custom_minimum_size = Vector2(0, 140)
+layout_mode = 2
+bbcode_enabled = true

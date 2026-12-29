@@ -1,0 +1,9 @@
+{
+  "demos": [
+    {
+      "scene": "MaleReferenceDemo.tscn",
+      "title": "Male reference body - height, weight and face roundness (scene)",
+      "description": "A project-owned vector male base body with three macro controls: [code]height[/code] changes the figure from short to tall while keeping the feet grounded, [code]weight[/code] widens or narrows the whole body while the neck counter-scale keeps the head readable, and [code]faceRoundness[/code] reshapes the lower face through a jaw bone. A matching wardrobe adds a T-shirt, tank top, trousers and shorts; pose sliders, canvas zoom/pan and click-to-select stay live."
+    }
+  ]
+}

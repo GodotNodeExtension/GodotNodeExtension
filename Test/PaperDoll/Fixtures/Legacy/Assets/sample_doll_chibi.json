@@ -1,0 +1,205 @@
+{
+  "formatVersion": 1,
+  "name": "PaperDollChibiSample",
+
+  "body": {
+    "designWidth": 1000,
+    "designHeight": 1400,
+
+    "bones": [
+      { "name": "root",        "parent": null,          "head": [500, 1400], "tail": [500, 1370] },
+      { "name": "hips",        "parent": "root",        "head": [500, 1300], "tail": [500, 1180], "deformer": true },
+      { "name": "spine",       "parent": "hips",        "head": [500, 1180], "tail": [500, 1100], "deformer": true },
+      { "name": "chest",       "parent": "spine",       "head": [500, 1100], "tail": [500, 1030], "deformer": true },
+      { "name": "neck",        "parent": "chest",       "head": [500, 1030], "tail": [500, 1000] },
+      { "name": "head",        "parent": "neck",        "head": [500, 1000], "tail": [500,  840], "deformer": true },
+      { "name": "arm.L.up",    "parent": "chest",       "head": [545, 1075], "tail": [620, 1140] },
+      { "name": "arm.L.fore",  "parent": "arm.L.up",    "head": [620, 1140], "tail": [660, 1240] },
+      { "name": "arm.R.up",    "parent": "chest",       "head": [455, 1075], "tail": [380, 1140] },
+      { "name": "arm.R.fore",  "parent": "arm.R.up",    "head": [380, 1140], "tail": [340, 1240] },
+      { "name": "leg.L.thigh", "parent": "hips",        "head": [540, 1300], "tail": [535, 1355], "deformer": true },
+      { "name": "leg.L.shin",  "parent": "leg.L.thigh", "head": [535, 1355], "tail": [532, 1398], "deformer": true },
+      { "name": "leg.R.thigh", "parent": "hips",        "head": [460, 1300], "tail": [465, 1355], "deformer": true },
+      { "name": "leg.R.shin",  "parent": "leg.R.thigh", "head": [465, 1355], "tail": [468, 1398], "deformer": true }
+    ],
+
+    "joints": [
+      { "name": "waist",      "bone": "hips",        "at": [500, 1180], "dof": "fixed" },
+      { "name": "neck.base",  "bone": "neck",        "at": [500, 1030], "dof": "all",   "min": -35, "max": 35 },
+      { "name": "shoulder.L", "bone": "arm.L.up",    "at": [545, 1075], "dof": "all" },
+      { "name": "elbow.L",    "bone": "arm.L.fore",  "at": [620, 1140], "dof": "hinge", "min": 0,   "max": 150 },
+      { "name": "shoulder.R", "bone": "arm.R.up",    "at": [455, 1075], "dof": "all" },
+      { "name": "elbow.R",    "bone": "arm.R.fore",  "at": [380, 1140], "dof": "hinge", "min": -150, "max": 0 },
+      { "name": "hip.L",      "bone": "leg.L.thigh", "at": [540, 1300], "dof": "all" },
+      { "name": "knee.L",     "bone": "leg.L.shin",  "at": [535, 1355], "dof": "hinge", "min": -150, "max": 0 },
+      { "name": "hip.R",      "bone": "leg.R.thigh", "at": [460, 1300], "dof": "all" },
+      { "name": "knee.R",     "bone": "leg.R.shin",  "at": [465, 1355], "dof": "hinge", "min": 0,   "max": 150 }
+    ],
+
+    "bodyParams": [
+      { "name": "height",     "min": 0.85, "max": 1.15, "default": 1.0 },
+      { "name": "thighWidth", "min": 0.90, "max": 1.30, "default": 1.0 },
+      { "name": "chestSize",  "min": 0.80, "max": 1.40, "default": 1.0 }
+    ],
+
+    "bodyParamRules": [
+      { "param": "height",     "bone": "hips",        "kind": "scaleY", "atMin": 0.85, "atMax": 1.15 },
+      { "param": "height",     "bone": "leg.L.thigh", "kind": "scaleY", "atMin": 0.85, "atMax": 1.15 },
+      { "param": "height",     "bone": "leg.R.thigh", "kind": "scaleY", "atMin": 0.85, "atMax": 1.15 },
+      { "param": "thighWidth", "bone": "leg.L.thigh", "kind": "scaleX", "atMin": 0.90, "atMax": 1.30 },
+      { "param": "thighWidth", "bone": "leg.R.thigh", "kind": "scaleX", "atMin": 0.90, "atMax": 1.30 },
+      { "param": "chestSize",  "bone": "chest",       "kind": "scaleX", "atMin": 0.80, "atMax": 1.40 }
+    ],
+
+    "bodySlots": [
+      {
+        "name": "torso",
+        "drawOrder": 40,
+        "tags": ["upper"],
+        "variants": [
+          {
+            "id": "torso.A",
+            "outline": {
+              "points": [
+                452, 1035, 548, 1035, 565, 1180, 550, 1305,
+                450, 1305, 435, 1180
+              ],
+              "closed": true
+            },
+            "bones": ["hips", "spine", "chest", "neck"],
+            "colorSlots": ["skin"]
+          }
+        ]
+      },
+      {
+        "name": "head",
+        "drawOrder": 60,
+        "tags": ["head"],
+        "variants": [
+          {
+            "id": "head.A",
+            "outline": {
+              "points": [
+                425, 960, 500, 830, 575, 960, 585, 1035,
+                540, 1080, 460, 1080, 415, 1035
+              ],
+              "closed": true
+            },
+            "bones": ["head", "neck"],
+            "colorSlots": ["skin"]
+          },
+          {
+            "id": "head.B",
+            "outline": {
+              "points": [
+                420, 975, 500, 845, 580, 975, 592, 1045,
+                545, 1090, 455, 1090, 408, 1045
+              ],
+              "closed": true
+            },
+            "bones": ["head", "neck"],
+            "colorSlots": ["skin"]
+          }
+        ]
+      },
+      {
+        "name": "leg.L",
+        "drawOrder": 30,
+        "tags": ["lower"],
+        "variants": [
+          {
+            "id": "leg.L.A",
+            "outline": {
+              "points": [
+                500, 1300, 580, 1300, 556, 1355, 552, 1398,
+                512, 1398, 496, 1355
+              ],
+              "closed": true
+            },
+            "bones": ["hips", "leg.L.thigh", "leg.L.shin"],
+            "colorSlots": ["skin"]
+          }
+        ]
+      },
+      {
+        "name": "leg.R",
+        "drawOrder": 30,
+        "tags": ["lower"],
+        "variants": [
+          {
+            "id": "leg.R.A",
+            "outline": {
+              "points": [
+                504, 1355, 488, 1398, 448, 1398, 444, 1355,
+                420, 1300, 500, 1300
+              ],
+              "closed": true
+            },
+            "bones": ["hips", "leg.R.thigh", "leg.R.shin"],
+            "colorSlots": ["skin"]
+          }
+        ]
+      },
+      {
+        "name": "arm.L",
+        "drawOrder": 35,
+        "tags": ["upper"],
+        "variants": [
+          {
+            "id": "arm.L.A",
+            "outline": {
+              "points": [
+                530, 1080, 585, 1090, 655, 1150, 645, 1165,
+                675, 1230, 655, 1265, 615, 1235, 612, 1175,
+                545, 1105
+              ],
+              "closed": true
+            },
+            "bones": ["chest", "arm.L.up", "arm.L.fore"],
+            "colorSlots": ["skin"]
+          }
+        ]
+      },
+      {
+        "name": "arm.R",
+        "drawOrder": 35,
+        "tags": ["upper"],
+        "variants": [
+          {
+            "id": "arm.R.A",
+            "outline": {
+              "points": [
+                455, 1105, 388, 1175, 385, 1235, 345, 1265,
+                325, 1230, 355, 1165, 345, 1150, 415, 1090,
+                470, 1080
+              ],
+              "closed": true
+            },
+            "bones": ["chest", "arm.R.up", "arm.R.fore"],
+            "colorSlots": ["skin"]
+          }
+        ]
+      }
+    ],
+
+    "garmentSlots": [
+      {
+        "name": "top",
+        "layer": { "anchor": "torso", "side": "after", "tiebreak": 0 },
+        "exclusiveGroup": "upper",
+        "cover": ["torso"]
+      },
+      {
+        "name": "skirt",
+        "layer": { "anchor": "leg.L", "side": "after", "tiebreak": 1 },
+        "exclusiveGroup": "lower",
+        "hide": ["leg.L", "leg.R"]
+      },
+      {
+        "name": "socks",
+        "layer": { "anchor": "leg.L", "side": "after", "tiebreak": 0 },
+        "exclusiveGroup": "feet"
+      }
+    ]
+  }
+}
